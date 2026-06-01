@@ -118,6 +118,7 @@ pub enum Operator {
     Round { decimals: i32 },
     Min,  // element-wise min of two series
     Max,  // element-wise max of two series
+    Neg,  // element-wise negation of a single series
 
     // Comparison
     Gt,   // greater than
@@ -735,6 +736,13 @@ impl Operator {
                 description: "Element-wise min/max",
             },
 
+            Operator::Neg => OpSignature {
+                arity: Exact(1),
+                input_types: vec![TR::Numeric],
+                output_type: OT::SameAsFirst,
+                description: "Element-wise negation",
+            },
+
             // Comparison
             Operator::Gt | Operator::Lt | Operator::Ge | Operator::Le |
             Operator::Eq | Operator::Ne => OpSignature {
@@ -965,6 +973,7 @@ impl Operator {
             Operator::Round { .. } => "round",
             Operator::Min => "min",
             Operator::Max => "max",
+            Operator::Neg => "neg",
             Operator::Gt => "gt",
             Operator::Lt => "lt",
             Operator::Ge => "ge",

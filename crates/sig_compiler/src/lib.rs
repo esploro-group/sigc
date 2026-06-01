@@ -370,7 +370,10 @@ impl IrLowering {
                 let expr_id = self.lower_expr(&expr.node)?;
                 let id = self.alloc_id();
 
-                self.push_node(id, Operator::Mul, vec![expr_id]); // -x = -1 * x
+                // -x as a proper unary op; lowering it to Mul with a single
+                // input (the previous behaviour) was a latent bug — the
+                // runtime requires Mul to have two inputs.
+                self.push_node(id, Operator::Neg, vec![expr_id]);
 
                 Ok(id)
             }

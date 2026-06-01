@@ -124,6 +124,12 @@ impl Runtime {
         }
     }
 
+    /// Toggle the backtester's one-bar execution lag. The honest default is
+    /// `true`. Setting `false` is for comparative experiments only.
+    pub fn set_apply_execution_lag(&mut self, apply: bool) {
+        self.backtester.apply_execution_lag = apply;
+    }
+
     /// Execute IR and produce a backtest report (loads data per the plan).
     pub fn execute(&mut self, plan: &BacktestPlan) -> Result<BacktestReport> {
         tracing::info!("Executing backtest plan");

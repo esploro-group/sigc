@@ -23,14 +23,20 @@ fn compile(source: &str) -> PyResult<CompiledSignal> {
     })
 }
 
-/// Run a backtest on a .sig source string
+/// Run a backtest on a .sig source string.
+///
+/// `apply_execution_lag` defaults to True (the honest semantics). Set to
+/// False only for comparative experiments that measure the same-bar
+/// look-ahead inflation.
 #[pyfunction]
-fn backtest(source: &str) -> PyResult<BacktestResult> {
+#[pyo3(signature = (source, apply_execution_lag = true))]
+fn backtest(source: &str, apply_execution_lag: bool) -> PyResult<BacktestResult> {
     let compiler = sig_compiler::Compiler::new();
     let ir = compiler.compile(source)
         .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
 
     let mut runtime = sig_runtime::Runtime::new();
+    runtime.set_apply_execution_lag(apply_execution_lag);
     let report = runtime.run_ir(&ir)
         .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
 
@@ -68,9 +74,13 @@ impl CompiledSignal {
         )
     }
 
-    /// Run backtest on this compiled signal
-    fn backtest(&self) -> PyResult<BacktestResult> {
+    /// Run backtest on this compiled signal.
+    ///
+    /// `apply_execution_lag` defaults to True (the honest semantics).
+    #[pyo3(signature = (apply_execution_lag = true))]
+    fn backtest(&self, apply_execution_lag: bool) -> PyResult<BacktestResult> {
         let mut runtime = sig_runtime::Runtime::new();
+        runtime.set_apply_execution_lag(apply_execution_lag);
         let report = runtime.run_ir(&self.ir)
             .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
 

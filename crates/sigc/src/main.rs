@@ -105,6 +105,12 @@ enum Commands {
         /// search). See the "Statistical Rigor" section in the output.
         #[arg(long, default_value = "1")]
         trials: usize,
+
+        /// Disable the one-bar execution lag (use same-bar weights and
+        /// returns). For comparative experiments only — this is the textbook
+        /// look-ahead bias the lag exists to prevent.
+        #[arg(long)]
+        no_execution_lag: bool,
     },
 
     /// Fetch a daily price panel into a parquet file
@@ -338,8 +344,11 @@ fn main() -> Result<()> {
             print_success(&format!("Compiled {} nodes, {} outputs", ir.nodes.len(), ir.outputs.len()));
         }
 
-        Some(Commands::Run { input, output, trials }) => {
+        Some(Commands::Run { input, output, trials, no_execution_lag }) => {
             print_info(&format!("Running: {}", input.display()));
+            if no_execution_lag {
+                print_warning("same-bar trading enabled (--no-execution-lag); results will be inflated");
+            }
 
             let source = match std::fs::read_to_string(&input) {
                 Ok(s) => s,
@@ -359,6 +368,7 @@ fn main() -> Result<()> {
             };
 
             let mut runtime = sig_runtime::Runtime::with_cache(cache);
+            runtime.set_apply_execution_lag(!no_execution_lag);
             let report = match runtime.run_ir(&ir) {
                 Ok(r) => r,
                 Err(e) => {

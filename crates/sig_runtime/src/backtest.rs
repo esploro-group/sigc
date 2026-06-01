@@ -9,6 +9,12 @@ pub struct Backtester {
     pub cost_bps: f64,
     /// Slippage model coefficient
     pub slippage_coef: f64,
+    /// Apply a one-bar execution lag (`weights[t-1] . returns[t]`). Defaults
+    /// to `true` — the honest semantics. Setting this to `false` reproduces
+    /// the textbook same-bar `weights[t] . returns[t]` formula, exposed only
+    /// so comparative experiments (see the lag-sweep study) can measure the
+    /// inflation it produces.
+    pub apply_execution_lag: bool,
 }
 
 impl Backtester {
@@ -16,6 +22,16 @@ impl Backtester {
         Backtester {
             cost_bps: 5.0,
             slippage_coef: 0.1,
+            apply_execution_lag: true,
+        }
+    }
+
+    /// Backtester that intentionally omits the execution lag. For comparative
+    /// experiments only; not a recommended setting.
+    pub fn without_execution_lag() -> Self {
+        Backtester {
+            apply_execution_lag: false,
+            ..Self::new()
         }
     }
 
@@ -95,10 +111,12 @@ impl Backtester {
             .map(|s| s.to_string())
             .collect();
 
-        // One-bar execution lag: the position decided at the close of bar
-        // t can only earn the return from bar t+1, so portfolio return at
-        // bar t is `weights[t-1] . returns[t]`. Using same-bar weights *and*
-        // returns would be the textbook look-ahead bias.
+        // Default (honest): one-bar execution lag. The position decided at
+        // the close of bar t can only earn the return from bar t+1, so the
+        // portfolio return at bar t is `weights[t-1] . returns[t]`. The
+        // `apply_execution_lag = false` branch reproduces the textbook
+        // same-bar formula and exists only so comparative experiments can
+        // measure the inflation that pure same-bar trading produces.
         for t in 0..n_rows {
             let mut current_weights = Vec::with_capacity(weight_cols.len());
             for col_name in &weight_cols {
@@ -111,9 +129,15 @@ impl Backtester {
                 current_weights.push(weight);
             }
 
-            if let Some(ref prev) = prev_weights {
-                // Earn returns at bar t on the position held from bar t-1.
-                let mut period_return = 0.0;
+            // Choose which weights drive P&L at bar t.
+            let pnl_weights: Option<&Vec<f64>> = if self.apply_execution_lag {
+                prev_weights.as_ref()
+            } else {
+                Some(&current_weights)
+            };
+
+            let mut period_return = 0.0;
+            if let Some(w) = pnl_weights {
                 for (i, col_name) in weight_cols.iter().enumerate() {
                     let ret = returns
                         .column(col_name)
@@ -121,9 +145,13 @@ impl Backtester {
                         .and_then(|c| c.f64().ok())
                         .and_then(|ca| ca.get(t))
                         .unwrap_or(0.0);
-                    period_return += prev[i] * ret;
+                    period_return += w[i] * ret;
                 }
-                // Trading cost on the t-1 -> t rebalance.
+            }
+
+            // Trading costs always apply on the t-1 -> t rebalance, regardless
+            // of when the new weights start earning.
+            if let Some(ref prev) = prev_weights {
                 let turnover: f64 = current_weights
                     .iter()
                     .zip(prev.iter())
@@ -131,12 +159,9 @@ impl Backtester {
                     .sum();
                 total_turnover += turnover;
                 period_return -= turnover * self.cost_bps / 10000.0;
-                port_returns[t] = period_return;
-            } else {
-                // Bar 0: no prior position to earn anything.
-                port_returns[t] = 0.0;
             }
 
+            port_returns[t] = period_return;
             prev_weights = Some(current_weights);
         }
 
@@ -282,7 +307,7 @@ mod tests {
         // Same-bar trading would earn the 10% spike; the 1-bar lag must not.
         let weights = df!("A" => &[0.0, 1.0, 0.0]).unwrap();
         let returns = df!("A" => &[0.0, 0.10, 0.0]).unwrap();
-        let bt = Backtester { cost_bps: 0.0, slippage_coef: 0.0 };
+        let bt = Backtester { cost_bps: 0.0, slippage_coef: 0.0, apply_execution_lag: true };
         let (port, _) = bt.calculate_portfolio_returns(&weights, &returns).unwrap();
         let series: Vec<f64> = port
             .f64()
@@ -299,12 +324,29 @@ mod tests {
     }
 
     #[test]
+    fn disabling_lag_reproduces_same_bar_lookahead() {
+        // Same foresight scenario as the previous test, but with the lag
+        // intentionally disabled: the same-bar formula captures the 10%
+        // spike, which is exactly the inflation the default lag prevents.
+        let weights = df!("A" => &[0.0, 1.0, 0.0]).unwrap();
+        let returns = df!("A" => &[0.0, 0.10, 0.0]).unwrap();
+        let bt = Backtester {
+            cost_bps: 0.0,
+            slippage_coef: 0.0,
+            apply_execution_lag: false,
+        };
+        let (port, _) = bt.calculate_portfolio_returns(&weights, &returns).unwrap();
+        let series: Vec<f64> = port.f64().unwrap().into_iter().map(|v| v.unwrap()).collect();
+        assert_eq!(series, vec![0.0, 0.10, 0.0]);
+    }
+
+    #[test]
     fn execution_lag_earns_with_held_position() {
         // Holding A across bars 0..3 should earn the bar-1 and bar-2 returns,
         // proving the lag doesn't drop legitimate P&L.
         let weights = df!("A" => &[1.0, 1.0, 1.0]).unwrap();
         let returns = df!("A" => &[0.0, 0.10, 0.05]).unwrap();
-        let bt = Backtester { cost_bps: 0.0, slippage_coef: 0.0 };
+        let bt = Backtester { cost_bps: 0.0, slippage_coef: 0.0, apply_execution_lag: true };
         let (port, _) = bt.calculate_portfolio_returns(&weights, &returns).unwrap();
         let series: Vec<f64> = port.f64().unwrap().into_iter().map(|v| v.unwrap()).collect();
         // bar 0: no prior position -> 0; bar 1: prev=1*ret=0.10; bar 2: prev=1*ret=0.05

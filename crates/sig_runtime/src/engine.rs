@@ -122,6 +122,13 @@ impl Engine {
                 kernels::abs(&inputs[0])
             }
 
+            Operator::Neg => {
+                check_has_input("Neg", node.id, &inputs)?;
+                let neg_one = Series::new("".into(), vec![-1.0_f64; inputs[0].len()]);
+                (&inputs[0] * &neg_one)
+                    .map_err(|e| SigcError::Runtime(format!("Neg failed: {}", e)))
+            }
+
             Operator::Sign => {
                 check_has_input("Sign", node.id, &inputs)?;
                 kernels::sign(&inputs[0])
