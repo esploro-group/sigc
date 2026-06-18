@@ -119,6 +119,7 @@ pub enum Operator {
     Min,  // element-wise min of two series
     Max,  // element-wise max of two series
     Neg,  // element-wise negation of a single series
+    Const { value: f64 }, // numeric literal; produces a constant series of value
 
     // Comparison
     Gt,   // greater than
@@ -743,6 +744,13 @@ impl Operator {
                 description: "Element-wise negation",
             },
 
+            Operator::Const { .. } => OpSignature {
+                arity: Exact(0),
+                input_types: vec![],
+                output_type: OT::OutNumeric,
+                description: "Numeric literal",
+            },
+
             // Comparison
             Operator::Gt | Operator::Lt | Operator::Ge | Operator::Le |
             Operator::Eq | Operator::Ne => OpSignature {
@@ -974,6 +982,7 @@ impl Operator {
             Operator::Min => "min",
             Operator::Max => "max",
             Operator::Neg => "neg",
+            Operator::Const { .. } => "const",
             Operator::Gt => "gt",
             Operator::Lt => "lt",
             Operator::Ge => "ge",

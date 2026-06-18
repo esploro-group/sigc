@@ -322,9 +322,14 @@ impl IrLowering {
 
     fn lower_expr(&mut self, expr: &ast::Expr) -> Result<u64> {
         match expr {
-            ast::Expr::Number(_) => {
-                // Constants don't create IR nodes in this simple model
-                Ok(self.alloc_id())
+            ast::Expr::Number(n) => {
+                // Lower a numeric literal as a real Const IR node. The
+                // previous behaviour was to allocate an id without pushing a
+                // node, which left a dangling reference any time the literal
+                // appeared inside arithmetic (e.g. `0.5 * x`).
+                let id = self.alloc_id();
+                self.push_node(id, Operator::Const { value: *n }, vec![]);
+                Ok(id)
             }
 
             ast::Expr::Ident(name) => self.symbols.get(name).copied().ok_or_else(|| {

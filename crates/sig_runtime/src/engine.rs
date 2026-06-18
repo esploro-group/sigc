@@ -29,12 +29,16 @@ fn check_has_input(op: &str, node_id: u64, inputs: &[Series]) -> Result<()> {
 pub struct Engine {
     /// Cached intermediate results by node ID
     cache: HashMap<u64, Series>,
+    /// Length of the per-asset data series. Set by `execute` and used by
+    /// `Const` so numeric literals broadcast against the rest of the graph.
+    data_len: usize,
 }
 
 impl Engine {
     pub fn new() -> Self {
         Engine {
             cache: HashMap::new(),
+            data_len: 0,
         }
     }
 
@@ -42,6 +46,8 @@ impl Engine {
     pub fn execute(&mut self, ir: &Ir, inputs: &HashMap<String, Series>) -> Result<Vec<Series>> {
         // Clear cache for fresh execution
         self.cache.clear();
+        // Ambient series length, used by Const so literals broadcast.
+        self.data_len = inputs.values().next().map(|s| s.len()).unwrap_or(1);
 
         // Register parameters first (they get IDs 0, 1, 2, ...)
         // Then data sources follow
@@ -127,6 +133,10 @@ impl Engine {
                 let neg_one = Series::new("".into(), vec![-1.0_f64; inputs[0].len()]);
                 (&inputs[0] * &neg_one)
                     .map_err(|e| SigcError::Runtime(format!("Neg failed: {}", e)))
+            }
+
+            Operator::Const { value } => {
+                Ok(Series::new("const".into(), vec![*value; self.data_len]))
             }
 
             Operator::Sign => {
