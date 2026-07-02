@@ -1,4 +1,4 @@
-# sigc
+# sigc — The Quant's Compiler
 
 **The Quant's Compiler: From Alpha Idea to Production in Minutes**
 
@@ -13,6 +13,12 @@
 *Write signals like sentences. Backtest in milliseconds. Deploy with confidence.*
 
 [Documentation](https://docs.skelfresearch.com/sigc) | [Crates.io](https://crates.io/crates/sigc) | [GitHub](https://github.com/skelf-Research/sigc)
+
+<p align="center">
+  <a href="https://sigc.skelfresearch.com"><b>Website</b></a> •
+  <a href="https://docs.skelfresearch.com/sigc">Documentation</a> •
+  <a href="https://skelfresearch.com">Skelf Research</a>
+</p>
 
 ---
 
@@ -235,3 +241,15 @@ MIT License — see [LICENSE](LICENSE) for details.
 [Get Started](https://docs.skelfresearch.com/sigc/getting-started/quickstart/) | [View Strategies](https://docs.skelfresearch.com/sigc/strategies/) | [Join Discussions](https://github.com/skelf-Research/sigc/discussions)
 
 *Skelf Research — [skelfresearch.com](https://skelfresearch.com)*
+
+---
+
+## Part of Skelf Research
+
+`sigc` is built by **[Skelf Research](https://skelfresearch.com)** — an independent UK AI research lab publishing production-grade open-source projects.
+
+🌐 [Website](https://sigc.skelfresearch.com) · 📚 [Documentation](https://docs.skelfresearch.com/sigc) · 🔬 [All projects](https://skelfresearch.com/projects) · 🤗 [Hugging Face](https://huggingface.co/skelfresearch)
+
+**Related projects:** [numaperf](https://numaperf.skelfresearch.com) (NUMA-first Rust runtime) · [gpuemu](https://gpuemu.skelfresearch.com) (GPU kernel correctness) · [waremax](https://waremax.skelfresearch.com) (warehouse-robotics simulator)
+
+<sub>Released under MIT / Apache-2.0. © Skelf Research Limited.</sub>
