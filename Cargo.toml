@@ -14,9 +14,9 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/skelf-Research/sigc"
-homepage = "https://docs.skelfresearch.com/sigc"
-authors = ["Skelf Research <info@skelfresearch.com>"]
+repository = "https://github.com/esploro-group/sigc"
+homepage = "https://docs.esploro.group/sigc"
+authors = ["Esploro Group <hello@esploro.group>"]
 keywords = ["quant", "trading", "backtesting", "finance", "dsl"]
 categories = ["finance", "command-line-utilities", "development-tools"]
 

@@ -72,7 +72,7 @@ pagerduty_key = "${PAGERDUTY_KEY}"
 
 [logging]
 level = "info"
-file = "/var/log/sigc/sigc.log"
+file = "/var/log/esploro-group/sigc.log"
 max_size_mb = 100
 rotation_count = 10
 ```
@@ -598,7 +598,7 @@ health_check_port = 8080
 [logging]
 level = "info"
 format = "json"
-file = "/var/log/sigc/sigc.log"
+file = "/var/log/esploro-group/sigc.log"
 
 [audit]
 enabled = true

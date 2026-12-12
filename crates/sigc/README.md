@@ -20,7 +20,7 @@ cargo install sigc
 Or build from source:
 
 ```bash
-git clone https://github.com/skelf-Research/sigc.git
+git clone https://github.com/esploro-group/sigc.git
 cd sigc
 cargo build --release
 ```
@@ -58,7 +58,7 @@ portfolio main:
 
 ## Documentation
 
-Full documentation is available at [https://docs.skelfresearch.com/sigc](https://docs.skelfresearch.com/sigc)
+Full documentation is available at [https://docs.esploro.group/sigc](https://docs.esploro.group/sigc)
 
 ## License
 

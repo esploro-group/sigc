@@ -7,7 +7,7 @@
 Build, test, and deploy trading strategies with a type-safe DSL, deterministic backtester, and production-ready infrastructure.
 
 [Get Started](getting-started/quickstart.md){ .md-button .md-button--primary }
-[View on GitHub](https://github.com/skelf-Research/sigc){ .md-button }
+[View on GitHub](https://github.com/esploro-group/sigc){ .md-button }
 
 </div>
 
@@ -208,8 +208,8 @@ See the [Changelog](changelog.md) for release history.
 ## Getting Help
 
 - **Documentation**: You're reading it!
-- **GitHub Issues**: [Report bugs or request features](https://github.com/skelf-Research/sigc/issues)
-- **Discussions**: [Ask questions and share strategies](https://github.com/skelf-Research/sigc/discussions)
+- **GitHub Issues**: [Report bugs or request features](https://github.com/esploro-group/sigc/issues)
+- **Discussions**: [Ask questions and share strategies](https://github.com/esploro-group/sigc/discussions)
 
 ---
 

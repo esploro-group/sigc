@@ -211,7 +211,7 @@ Background and concepts:
 ### 1. Fork and Clone
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/sigc.git
+git clone https://github.com/esploro-group/sigc.git
 ```
 
 ### 2. Create Branch

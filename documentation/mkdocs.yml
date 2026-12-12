@@ -1,10 +1,10 @@
 site_name: sigc Documentation
-site_url: https://docs.skelfresearch.com/sigc/
+site_url: https://docs.esploro.group/sigc/
 site_description: Documentation for sigc - A Rust-based quantitative finance research platform with a DSL for writing trading signals
-site_author: Skelf Research
+site_author: Esploro Group
 
-repo_url: https://github.com/Skelf-Research/sigc
-repo_name: Skelf-Research/sigc
+repo_url: https://github.com/esploro-group/sigc
+repo_name: esploro-group/sigc
 edit_uri: edit/main/documentation/docs/
 
 copyright: Copyright &copy; 2024-2026 Skelf Research
@@ -60,7 +60,7 @@ theme:
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/Skelf-Research/sigc
+      link: https://github.com/esploro-group/sigc
       name: sigc on GitHub
 
   version:
@@ -111,7 +111,7 @@ markdown_extensions:
   - pymdownx.keys
   - pymdownx.magiclink:
       repo_url_shorthand: true
-      user: Skelf-Research
+      user: esploro-group
       repo: sigc
   - pymdownx.mark
   - pymdownx.smartsymbols

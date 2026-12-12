@@ -267,7 +267,7 @@ monitoring:
   logging:
     format: json
     level: info
-    file: /var/log/sigc/sigc.log
+    file: /var/log/esploro-group/sigc.log
 ```
 
 ### Log Format

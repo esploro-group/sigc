@@ -38,7 +38,7 @@ Building from source ensures you have the latest features and optimizations for 
 
 ```bash
 # Clone the repository
-git clone https://github.com/skelf-Research/sigc.git
+git clone https://github.com/esploro-group/sigc.git
 cd sigc
 
 # Build in release mode
@@ -77,14 +77,14 @@ To use `sigc` from anywhere, add it to your PATH:
 
 ### Pre-built Binaries
 
-Pre-built binaries are available for common platforms on the [GitHub Releases](https://github.com/skelf-Research/sigc/releases) page.
+Pre-built binaries are available for common platforms on the [GitHub Releases](https://github.com/esploro-group/sigc/releases) page.
 
 ```bash
 # Download for Linux x86_64
-curl -L https://github.com/skelf-Research/sigc/releases/latest/download/sigc-linux-x86_64.tar.gz | tar xz
+curl -L https://github.com/esploro-group/sigc/releases/latest/download/sigc-linux-x86_64.tar.gz | tar xz
 
 # Download for macOS (Apple Silicon)
-curl -L https://github.com/skelf-Research/sigc/releases/latest/download/sigc-darwin-arm64.tar.gz | tar xz
+curl -L https://github.com/esploro-group/sigc/releases/latest/download/sigc-darwin-arm64.tar.gz | tar xz
 ```
 
 ## Verify Installation

@@ -3,7 +3,7 @@
 **The Quant's Compiler: From Alpha Idea to Production in Minutes**
 
 [![Crates.io](https://img.shields.io/crates/v/sigc.svg)](https://crates.io/crates/sigc)
-[![Documentation](https://img.shields.io/badge/docs-skelfresearch.com-blue)](https://docs.skelfresearch.com/sigc)
+[![Documentation](https://img.shields.io/badge/docs-docs.esploro.group-blue)](https://docs.esploro.group/sigc)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.70%2B-orange.svg)](https://www.rust-lang.org)
 [![Downloads](https://img.shields.io/crates/d/sigc.svg)](https://crates.io/crates/sigc)
@@ -12,12 +12,12 @@
 
 *Write signals like sentences. Backtest in milliseconds. Deploy with confidence.*
 
-[Documentation](https://docs.skelfresearch.com/sigc) | [Crates.io](https://crates.io/crates/sigc) | [GitHub](https://github.com/skelf-Research/sigc)
+[Documentation](https://docs.esploro.group/sigc) | [Crates.io](https://crates.io/crates/sigc) | [GitHub](https://github.com/esploro-group/sigc)
 
 <p align="center">
-  <a href="https://sigc.skelfresearch.com"><b>Website</b></a> •
-  <a href="https://docs.skelfresearch.com/sigc">Documentation</a> •
-  <a href="https://skelfresearch.com">Skelf Research</a>
+  <a href="https://sigc.esploro.group"><b>Website</b></a> •
+  <a href="https://docs.esploro.group/sigc">Documentation</a> •
+  <a href="https://www.esploro.group">Esploro Group</a>
 </p>
 
 ---
@@ -41,7 +41,7 @@ Every quant team that scales past a handful of researchers eventually builds the
 cargo install sigc
 
 # Or build from source
-git clone https://github.com/skelf-Research/sigc.git
+git clone https://github.com/esploro-group/sigc.git
 cd sigc && cargo build --release
 ```
 
@@ -211,10 +211,10 @@ Memory-mapped data loading. Warm cache hits in microseconds.
 
 ## Documentation
 
-- **[Full Documentation](https://docs.skelfresearch.com/sigc)** — Tutorials, API reference, deployment guides
-- **[Quant Guide](https://docs.skelfresearch.com/sigc/quant-guide/)** — 9-chapter deep dive for researchers
-- **[Strategy Library](https://docs.skelfresearch.com/sigc/strategies/)** — 23 ready-to-use strategies
-- **[Operator Reference](https://docs.skelfresearch.com/sigc/operators/)** — All 120+ operators documented
+- **[Full Documentation](https://docs.esploro.group/sigc)** — Tutorials, API reference, deployment guides
+- **[Quant Guide](https://docs.esploro.group/sigc/quant-guide/)** — 9-chapter deep dive for researchers
+- **[Strategy Library](https://docs.esploro.group/sigc/strategies/)** — 23 ready-to-use strategies
+- **[Operator Reference](https://docs.esploro.group/sigc/operators/)** — All 120+ operators documented
 
 ## Contributing
 
@@ -222,7 +222,7 @@ We welcome contributions. Please open an issue to discuss before submitting larg
 
 ```bash
 # Development setup
-git clone https://github.com/skelf-Research/sigc.git
+git clone https://github.com/esploro-group/sigc.git
 cd sigc
 cargo build
 cargo test
@@ -238,18 +238,21 @@ MIT License — see [LICENSE](LICENSE) for details.
 
 **Built by quants, for quants.**
 
-[Get Started](https://docs.skelfresearch.com/sigc/getting-started/quickstart/) | [View Strategies](https://docs.skelfresearch.com/sigc/strategies/) | [Join Discussions](https://github.com/skelf-Research/sigc/discussions)
+[Get Started](https://docs.esploro.group/sigc/getting-started/quickstart/) | [View Strategies](https://docs.esploro.group/sigc/strategies/) | [Join Discussions](https://github.com/esploro-group/sigc/discussions)
 
-*Skelf Research — [skelfresearch.com](https://skelfresearch.com)*
+*Esploro Group — [esploro.group](https://www.esploro.group)*
 
 ---
 
-## Part of Skelf Research
+## Part of Esploro
 
-`sigc` is built by **[Skelf Research](https://skelfresearch.com)** — an independent UK AI research lab publishing production-grade open-source projects.
+`sigc` is built by **[Esploro](https://www.esploro.group)**, which does evidence-first investment research and open-sources the tools it builds to do it.
 
-🌐 [Website](https://sigc.skelfresearch.com) · 📚 [Documentation](https://docs.skelfresearch.com/sigc) · 🔬 [All projects](https://skelfresearch.com/projects) · 🤗 [Hugging Face](https://huggingface.co/skelfresearch)
+🌐 [Website](https://sigc.esploro.group) · 📚 [Documentation](https://docs.esploro.group/sigc)
 
-**Related projects:** [numaperf](https://numaperf.skelfresearch.com) (NUMA-first Rust runtime) · [gpuemu](https://gpuemu.skelfresearch.com) (GPU kernel correctness) · [waremax](https://waremax.skelfresearch.com) (warehouse-robotics simulator)
+| Project | Description |
+| --- | --- |
+| [closegate](https://github.com/esploro-group/closegate) | The policy chokepoint for finance AI agents: policy-as-code, HITL approval, audit log. |
+| [bondfoundry](https://github.com/esploro-group/bondfoundry) | AI assistant for the buy-side fixed-income desk; reference implementation of FINOS AIGF v2.0. |
 
 <sub>Released under MIT / Apache-2.0. © Skelf Research Limited.</sub>

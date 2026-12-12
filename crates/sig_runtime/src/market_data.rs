@@ -235,7 +235,7 @@ pub fn write_parquet(df: &mut DataFrame, path: &str) -> Result<()> {
 /// the body as text.
 fn fetch_url(url: &str) -> Result<String> {
     let client = reqwest::blocking::Client::builder()
-        .user_agent("Mozilla/5.0 (compatible; sigc/0.1; +https://github.com/skelf-Research/sigc)")
+        .user_agent("Mozilla/5.0 (compatible; sigc/0.1; +https://github.com/esploro-group/sigc)")
         .build()
         .map_err(|e| SigcError::Runtime(format!("http client: {e}")))?;
     let resp = client
