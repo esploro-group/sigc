@@ -15,7 +15,14 @@ readme = "README.md"
 name = "sigc"
 path = "src/main.rs"
 
+[features]
+default = ["mcp"]
+# `sigc mcp`: Model Context Protocol server. Needs Rust 1.88+; build with
+# `--no-default-features` to leave it out.
+mcp = ["dep:sig_mcp"]
+
 [dependencies]
+sig_mcp = { workspace = true, optional = true }
 sig_types.workspace = true
 sig_cache.workspace = true
 sig_compiler.workspace = true

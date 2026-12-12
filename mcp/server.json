@@ -1,0 +1,46 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.esploro-group/sigc",
+  "description": "Compile, check and backtest sigc quant strategies; look up DSL operators and examples.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/esploro-group/sigc",
+    "source": "github",
+    "subfolder": "crates/sig_mcp"
+  },
+  "websiteUrl": "https://docs.esploro.group/sigc/integrations/mcp/",
+  "packages": [
+    {
+      "registryType": "oci",
+      "registryBaseUrl": "https://ghcr.io",
+      "identifier": "esploro-group/sigc",
+      "version": "0.1.0",
+      "runtimeHint": "docker",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "install": {
+        "cargo": "cargo install --git https://github.com/esploro-group/sigc sigc",
+        "command": "sigc mcp"
+      },
+      "tools": [
+        { "name": "check_strategy", "readOnly": true, "description": "Compile a strategy and return structured diagnostics (look-ahead bias is a compile error)." },
+        { "name": "run_backtest", "readOnly": true, "description": "Backtest on the bundled sample, a synthetic panel, or the strategy's own data; returns metrics plus probabilistic/deflated Sharpe." },
+        { "name": "explain_operator", "readOnly": true, "description": "Look up one operator, or list all of them by category." },
+        { "name": "language_reference", "readOnly": true, "description": "The sigc language reference as Markdown." },
+        { "name": "list_examples", "readOnly": true, "description": "List the bundled strategy library." },
+        { "name": "get_example", "readOnly": true, "description": "Source of one example strategy." }
+      ]
+    }
+  }
+}
