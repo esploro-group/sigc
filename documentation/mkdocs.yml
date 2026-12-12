@@ -200,7 +200,9 @@ nav:
 
   - Integrations:
     - integrations/index.md
+    - MCP Server (AI assistants): integrations/mcp.md
     - Python (pysigc): integrations/python.md
+    - DuckDB and Parquet: integrations/duckdb.md
     - VS Code Extension: integrations/vscode.md
     - Alpaca Broker: integrations/alpaca.md
     - Yahoo Finance: integrations/yahoo-finance.md

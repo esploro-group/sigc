@@ -8,11 +8,24 @@ sigc integrates with:
 
 | Category | Integrations |
 |----------|--------------|
+| **AI assistants** | [MCP server](mcp.md) (Claude Code, Claude Desktop, Cursor, VS Code, agents) |
 | **Languages** | [Python](python.md) |
+| **Data tools** | [DuckDB and Parquet](duckdb.md) |
 | **IDEs** | [VSCode](vscode.md) |
 | **Brokers** | [Alpaca](alpaca.md) |
 | **Data** | [Yahoo Finance](yahoo-finance.md) |
 | **Streaming** | [Real-time data](streaming.md) |
+
+## MCP server
+
+`sigc mcp` lets AI assistants check, explain and backtest strategies over the
+Model Context Protocol:
+
+```bash
+claude mcp add sigc -- sigc mcp
+```
+
+[Learn more →](mcp.md)
 
 ## Python Integration
 
@@ -26,12 +39,9 @@ Use sigc from Python for:
 ```python
 import pysigc
 
-# Run a strategy
-results = pysigc.run("strategy.sig")
-print(f"Sharpe: {results.sharpe_ratio:.2f}")
-
-# Access weights
-weights = results.weights  # pandas DataFrame
+result = pysigc.backtest(open("examples/quickstart.sig").read())
+print(f"Sharpe: {result.sharpe_ratio:.2f}")
+print(result.rigor(num_trials=10))
 ```
 
 [Learn more →](python.md)
@@ -46,8 +56,8 @@ Full IDE support:
 - Hover documentation
 
 ```bash
-# Install extension
-code --install-extension skelf-Research.sigc-vscode
+# Install the bundled extension (marketplace listing pending)
+code --install-extension editors/vscode/sigc-0.1.0.vsix
 ```
 
 [Learn more →](vscode.md)
@@ -166,11 +176,9 @@ data:
 
 ```python
 try:
-    results = pysigc.run("strategy.sig")
-except pysigc.DataError as e:
-    print(f"Data issue: {e}")
-except pysigc.ExecutionError as e:
-    print(f"Execution issue: {e}")
+    result = pysigc.backtest(source)
+except RuntimeError as e:   # compile and runtime errors
+    print(f"sigc error: {e}")
 ```
 
 ## Next Steps

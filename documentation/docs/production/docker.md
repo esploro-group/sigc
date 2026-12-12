@@ -4,16 +4,25 @@ Run sigc in containers for reproducible, scalable deployments.
 
 ## Quick Start
 
-### Pull Image
+### Build the Image
 
 ```bash
-docker pull ghcr.io/skelf-Research/sigc:latest
+git clone https://github.com/esploro-group/sigc.git && cd sigc
+docker build -t sigc:latest .
 ```
+
+!!! note "Prebuilt images and the registry move"
+    No prebuilt image has been published yet. Earlier versions of this page
+    referred to `ghcr.io/skelf-Research/sigc`, where no image was ever published. From the
+    next tagged release, the release workflow publishes to
+    **`ghcr.io/esploro-group/sigc`** (`latest`, `X.Y.Z` and `X.Y` tags); once
+    it does, `docker pull ghcr.io/esploro-group/sigc:latest` replaces the
+    build step and you can use that name instead of `sigc:latest` below.
 
 ### Run Backtest
 
 ```bash
-docker run -v $(pwd):/data ghcr.io/skelf-Research/sigc:latest \
+docker run -v $(pwd):/data sigc:latest \
   run /data/strategy.sig
 ```
 
@@ -26,7 +35,7 @@ docker run -d \
   -v $(pwd)/data:/data \
   -p 5555:5555 \
   -p 9090:9090 \
-  ghcr.io/skelf-Research/sigc:latest \
+  sigc:latest \
   daemon --config /etc/esploro-group/sigc.yaml
 ```
 
@@ -36,7 +45,7 @@ docker run -d \
 
 ```dockerfile
 # Use official sigc image as base
-FROM ghcr.io/skelf-Research/sigc:latest
+FROM sigc:latest
 
 # Set working directory
 WORKDIR /app
@@ -70,7 +79,7 @@ version: '3.8'
 
 services:
   sigc:
-    image: ghcr.io/skelf-Research/sigc:latest
+    image: sigc:latest
     container_name: sigc-daemon
     restart: unless-stopped
     ports:
@@ -102,7 +111,7 @@ version: '3.8'
 
 services:
   sigc:
-    image: ghcr.io/skelf-Research/sigc:latest
+    image: sigc:latest
     container_name: sigc-daemon
     restart: unless-stopped
     ports:
@@ -193,7 +202,7 @@ spec:
     spec:
       containers:
         - name: sigc
-          image: ghcr.io/skelf-Research/sigc:latest
+          image: sigc:latest
           args: ["daemon", "--config", "/etc/esploro-group/sigc.yaml"]
           ports:
             - containerPort: 5555
@@ -487,7 +496,7 @@ services:
 docker logs sigc-daemon
 
 # Run interactively
-docker run -it --entrypoint /bin/sh ghcr.io/skelf-Research/sigc:latest
+docker run -it --entrypoint /bin/sh sigc:latest
 ```
 
 ### Health Check Failing
@@ -511,10 +520,10 @@ docker exec sigc-daemon ls -la /data
 
 ```yaml
 # Good
-image: ghcr.io/skelf-Research/sigc:0.10.0
+image: ghcr.io/esploro-group/sigc:0.2.0
 
 # Bad
-image: ghcr.io/skelf-Research/sigc:latest
+image: sigc:latest
 ```
 
 ### 2. Mount Secrets Securely
