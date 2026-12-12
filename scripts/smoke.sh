@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# End-to-end smoke test of the sigc binary: compile, look-ahead rejection,
+# backtest + JSON/CSV export, and the MCP server over stdio.
+#
+#   scripts/smoke.sh              # uses target/debug/sigc (builds it if missing)
+#   SIGC=/path/to/sigc scripts/smoke.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SIGC="${SIGC:-target/debug/sigc}"
+if [ ! -x "$SIGC" ]; then
+  cargo build -p sigc
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+pass() { printf 'ok   %s\n' "$1"; }
+fail() { printf 'FAIL %s\n' "$1"; exit 1; }
+
+"$SIGC" --version >/dev/null && pass "sigc --version: $("$SIGC" --version)"
+
+"$SIGC" compile examples/leaky/safe_momentum.sig >"$tmp/ok.txt" 2>&1 \
+  && pass "compile examples/leaky/safe_momentum.sig" || fail "safe_momentum should compile"
+
+if "$SIGC" compile examples/leaky/future_return.sig >"$tmp/leak.txt" 2>&1; then
+  fail "future_return.sig must be rejected"
+fi
+grep -qi "look-ahead" "$tmp/leak.txt" && pass "compile rejects look-ahead bias in future_return.sig" \
+  || { cat "$tmp/leak.txt"; fail "expected a look-ahead error"; }
+
+"$SIGC" run examples/realdata_parquet.sig --output "$tmp/report.json" >"$tmp/run.txt" 2>&1 \
+  || { cat "$tmp/run.txt"; fail "run examples/realdata_parquet.sig"; }
+python3 -c 'import json,sys; m=json.load(open(sys.argv[1]))["metrics"]; assert "sharpe_ratio" in m' "$tmp/report.json" \
+  && pass "run examples/realdata_parquet.sig -> JSON report"
+
+"$SIGC" run examples/realdata.sig --output "$tmp/report.csv" >/dev/null 2>&1
+head -1 "$tmp/report.csv" | grep -q "metric,value" && pass "run examples/realdata.sig -> CSV report"
+
+python3 scripts/mcp_smoke.py "$SIGC"
+echo "smoke test passed"

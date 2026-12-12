@@ -175,6 +175,16 @@ enum Commands {
         #[command(subcommand)]
         action: CacheAction,
     },
+
+    /// Run the Model Context Protocol (MCP) server on stdio, for AI assistants
+    /// such as Claude Code, Claude Desktop, Cursor and VS Code
+    #[cfg(feature = "mcp")]
+    Mcp {
+        /// Directory that relative .sig and data paths resolve against
+        /// (defaults to the current directory)
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -204,11 +214,28 @@ enum RequestAction {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    // The MCP server speaks JSON-RPC on stdout, so it must run before the
+    // stdout logger below is installed. Logs go to stderr instead.
+    #[cfg(feature = "mcp")]
+    if let Some(Commands::Mcp { root }) = &cli.command {
+        tracing_subscriber::registry()
+            .with(fmt::layer().with_writer(std::io::stderr).with_ansi(false))
+            .with(EnvFilter::try_from_env("SIGC_LOG").unwrap_or_else(|_| EnvFilter::new("warn")))
+            .init();
+        let root = match root {
+            Some(r) => r.clone(),
+            None => std::env::current_dir()?,
+        };
+        let runtime = tokio::runtime::Runtime::new()?;
+        return runtime.block_on(sig_mcp::serve_stdio(root));
+    }
+
     // Initialize tracing
     let filter = if cli.verbose {
         EnvFilter::new("debug")
     } else {
-        EnvFilter::new("info")
+        // Default stays `info`; RUST_LOG (e.g. RUST_LOG=warn) overrides it.
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))
     };
 
     tracing_subscriber::registry()
@@ -534,6 +561,12 @@ fn main() -> Result<()> {
         }
 
         Some(Commands::Request { .. }) => {
+            // Already handled above
+            unreachable!()
+        }
+
+        #[cfg(feature = "mcp")]
+        Some(Commands::Mcp { .. }) => {
             // Already handled above
             unreachable!()
         }

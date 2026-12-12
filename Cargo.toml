@@ -7,6 +7,7 @@ members = [
     "crates/sigc",
     "crates/sig_lsp",
     "crates/pysigc",
+    "crates/sig_mcp",
 ]
 resolver = "2"
 
@@ -75,3 +76,4 @@ sig_types = { version = "0.1.0", path = "crates/sig_types" }
 sig_cache = { version = "0.1.0", path = "crates/sig_cache" }
 sig_compiler = { version = "0.1.0", path = "crates/sig_compiler" }
 sig_runtime = { version = "0.1.0", path = "crates/sig_runtime" }
+sig_mcp = { version = "0.1.0", path = "crates/sig_mcp" }

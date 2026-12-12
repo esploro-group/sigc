@@ -1,0 +1,743 @@
+//! Transport-independent logic behind the MCP tools.
+//!
+//! Everything here is synchronous and side-effect free apart from reading
+//! files, so it can be unit-tested without an MCP client.
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::library_index::STRATEGIES;
+use crate::reference;
+
+/// Bundled sample price panel (copy of `docs/examples/data/sample_prices.csv`).
+pub const SAMPLE_PRICES_CSV: &str = include_str!("../assets/sample_prices.csv");
+/// Bundled language reference (copy of `docs/language-reference.md`).
+pub const LANGUAGE_REFERENCE: &str = include_str!("../assets/language-reference.md");
+
+/// Where a strategy comes from: inline text or a `.sig` file.
+#[derive(Debug, Clone)]
+pub enum StrategyInput {
+    Source(String),
+    Path(PathBuf),
+}
+
+/// Resolves relative paths against a root directory.
+#[derive(Debug, Clone)]
+pub struct Workspace {
+    root: PathBuf,
+}
+
+impl Workspace {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn resolve(&self, p: &str) -> PathBuf {
+        let path = Path::new(p);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.root.join(path)
+        }
+    }
+
+    /// Load strategy text. Only `.sig` files are read, so the tool cannot be
+    /// used to read arbitrary files from disk.
+    pub fn load(&self, input: &StrategyInput) -> Result<(String, Option<PathBuf>), String> {
+        match input {
+            StrategyInput::Source(s) => Ok((s.clone(), None)),
+            StrategyInput::Path(p) => {
+                let full = self.resolve(&p.to_string_lossy());
+                if full.extension().and_then(|e| e.to_str()) != Some("sig") {
+                    return Err(format!(
+                        "refusing to read '{}': only .sig files can be loaded",
+                        full.display()
+                    ));
+                }
+                std::fs::read_to_string(&full)
+                    .map(|s| (s, Some(full.clone())))
+                    .map_err(|e| format!("failed to read '{}': {}", full.display(), e))
+            }
+        }
+    }
+}
+
+/// Build a `StrategyInput` from the two optional tool arguments.
+pub fn strategy_input(
+    source: Option<String>,
+    path: Option<String>,
+) -> Result<StrategyInput, String> {
+    match (source, path) {
+        (Some(s), None) => Ok(StrategyInput::Source(s)),
+        (None, Some(p)) => Ok(StrategyInput::Path(PathBuf::from(p))),
+        (Some(_), Some(_)) => Err("pass either `source` or `path`, not both".into()),
+        (None, None) => Err("pass `source` (strategy text) or `path` (a .sig file)".into()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// check_strategy
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct DiagnosticOut {
+    pub severity: String,
+    pub message: String,
+    /// 1-based line, when the compiler reported one.
+    pub line: Option<usize>,
+    /// 1-based column, when the compiler reported one.
+    pub column: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CheckOutput {
+    pub ok: bool,
+    pub file: Option<String>,
+    pub diagnostics: Vec<DiagnosticOut>,
+    /// Number of IR nodes (only when compilation succeeded).
+    pub nodes: Option<usize>,
+    pub outputs: Option<usize>,
+    pub parameters: Vec<ParamOut>,
+    pub data_sources: Vec<DataSourceOut>,
+    /// The compiler's own human-readable report (with source excerpt), if any.
+    pub rendered: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ParamOut {
+    pub name: String,
+    pub default: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DataSourceOut {
+    pub name: String,
+    pub path: String,
+}
+
+/// Split the compiler's error text into structured diagnostics.
+///
+/// The compiler renders each error as
+/// `error: <message>\n  --> line L:C\n ...source excerpt...`.
+pub fn parse_diagnostics(rendered: &str) -> Vec<DiagnosticOut> {
+    let mut out: Vec<DiagnosticOut> = Vec::new();
+    // Whether the last diagnostic is still collecting message lines (parser
+    // messages can contain a literal newline, e.g. "Expected '\n' or ...").
+    let mut open = false;
+    for line in rendered.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("--> line ") {
+            if let Some(d) = out.last_mut() {
+                let mut it = rest.split(':');
+                d.line = it.next().and_then(|v| v.trim().parse().ok());
+                d.column = it.next().and_then(|v| v.trim().parse().ok());
+            }
+            open = false;
+        } else if let Some(idx) = trimmed.find("error: ") {
+            let mut msg = &trimmed[idx + "error: ".len()..];
+            while let Some(m) = msg.strip_prefix("error: ") {
+                msg = m;
+            }
+            out.push(DiagnosticOut {
+                severity: "error".into(),
+                message: msg.to_string(),
+                line: None,
+                column: None,
+            });
+            open = true;
+        } else if open {
+            if let Some(d) = out.last_mut() {
+                d.message.push('\n');
+                d.message.push_str(line);
+            }
+        }
+    }
+    if out.is_empty() && !rendered.trim().is_empty() {
+        // Errors without the `error:` framing (e.g. type errors).
+        out.push(DiagnosticOut {
+            severity: "error".into(),
+            message: rendered.trim().to_string(),
+            line: None,
+            column: None,
+        });
+    }
+    out
+}
+
+pub fn check(ws: &Workspace, input: &StrategyInput) -> Result<CheckOutput, String> {
+    let (source, file) = ws.load(input)?;
+    let file = file.map(|p| p.display().to_string());
+    let compiler = sig_compiler::Compiler::new();
+    match compiler.compile(&source) {
+        Ok(ir) => Ok(CheckOutput {
+            ok: true,
+            file,
+            diagnostics: vec![],
+            nodes: Some(ir.nodes.len()),
+            outputs: Some(ir.outputs.len()),
+            parameters: ir
+                .metadata
+                .parameters
+                .iter()
+                .map(|p| ParamOut {
+                    name: p.name.clone(),
+                    default: p.default_value,
+                })
+                .collect(),
+            data_sources: ir
+                .metadata
+                .data_sources
+                .iter()
+                .map(|d| DataSourceOut {
+                    name: d.name.clone(),
+                    path: d.path.clone(),
+                })
+                .collect(),
+            rendered: None,
+        }),
+        Err(e) => {
+            let rendered = e.to_string();
+            Ok(CheckOutput {
+                ok: false,
+                file,
+                diagnostics: parse_diagnostics(&rendered),
+                nodes: None,
+                outputs: None,
+                parameters: vec![],
+                data_sources: vec![],
+                rendered: Some(rendered),
+            })
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// run_backtest
+// ---------------------------------------------------------------------------
+
+/// Which price panel to run against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dataset {
+    /// The bundled sample CSV (5 tickers, 105 trading days in 2024).
+    Sample,
+    /// Deterministic synthetic random walk (252 bars x 10 assets, fixed seed).
+    Synthetic,
+    /// The first data source declared in the strategy's `data:` block.
+    Declared,
+}
+
+impl Dataset {
+    pub fn parse(s: Option<&str>) -> Result<Self, String> {
+        match s.unwrap_or("sample") {
+            "sample" => Ok(Dataset::Sample),
+            "synthetic" => Ok(Dataset::Synthetic),
+            "declared" => Ok(Dataset::Declared),
+            other => Err(format!(
+                "unknown dataset '{other}': use 'sample', 'synthetic' or 'declared'"
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DatasetInfo {
+    pub kind: String,
+    pub description: String,
+    pub path: Option<String>,
+    pub rows: usize,
+    pub assets: Vec<String>,
+    pub first_date: Option<String>,
+    pub last_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MetricsOut {
+    pub total_return: f64,
+    pub annualized_return: f64,
+    pub sharpe_ratio: f64,
+    pub max_drawdown: f64,
+    pub turnover: f64,
+    pub sortino_ratio: f64,
+    pub calmar_ratio: f64,
+    pub win_rate: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RigorOut {
+    pub trials: usize,
+    pub trial_sharpe_variance: f64,
+    pub probabilistic_sharpe_ratio: f64,
+    pub deflated_sharpe_ratio: f64,
+    pub haircut_sharpe: f64,
+    pub haircut_pct: f64,
+    pub permutation_pvalue: f64,
+    pub min_track_record_length: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BacktestOutput {
+    pub file: Option<String>,
+    pub dataset: DatasetInfo,
+    pub periods: usize,
+    pub metrics: MetricsOut,
+    pub rigor: RigorOut,
+    pub note: String,
+}
+
+fn column_as_strings(df: &polars::prelude::DataFrame, name: &str) -> Option<(String, String)> {
+    let col = df.column(name).ok()?;
+    let n = col.len();
+    if n == 0 {
+        return None;
+    }
+    let first = col.get(0).ok()?.to_string();
+    let last = col.get(n - 1).ok()?.to_string();
+    Some((
+        first.trim_matches('"').to_string(),
+        last.trim_matches('"').to_string(),
+    ))
+}
+
+fn describe(
+    kind: Dataset,
+    description: String,
+    path: Option<String>,
+    df: &polars::prelude::DataFrame,
+) -> DatasetInfo {
+    let assets = df
+        .get_column_names()
+        .iter()
+        .filter(|n| n.as_str() != "date")
+        .map(|n| n.to_string())
+        .collect();
+    let dates = column_as_strings(df, "date");
+    DatasetInfo {
+        kind: match kind {
+            Dataset::Sample => "sample",
+            Dataset::Synthetic => "synthetic",
+            Dataset::Declared => "declared",
+        }
+        .into(),
+        description,
+        path,
+        rows: df.height(),
+        assets,
+        first_date: dates.as_ref().map(|d| d.0.clone()),
+        last_date: dates.map(|d| d.1),
+    }
+}
+
+/// Load a file exactly the way `sigc run` does (date-filtered first, then
+/// unfiltered), but fail loudly instead of falling back to synthetic data.
+fn load_like_cli(
+    path: &str,
+    plan: &sig_types::BacktestPlan,
+) -> Result<polars::prelude::DataFrame, String> {
+    let loader = sig_runtime::DataLoader::new();
+    let range = sig_runtime::DateRange {
+        start: Some(plan.start_date.clone()),
+        end: Some(plan.end_date.clone()),
+    };
+    match loader.load_with_dates(path, "date", &range) {
+        Ok(df) => Ok(df),
+        Err(_) => loader
+            .load(path)
+            .map_err(|e| format!("failed to load data from '{path}': {e}")),
+    }
+}
+
+fn sample_csv_path() -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join(format!("sig_mcp-{}", env!("CARGO_PKG_VERSION")));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("sample_prices.csv");
+    let needs_write = std::fs::read_to_string(&path)
+        .map(|s| s != SAMPLE_PRICES_CSV)
+        .unwrap_or(true);
+    if needs_write {
+        std::fs::write(&path, SAMPLE_PRICES_CSV).map_err(|e| e.to_string())?;
+    }
+    Ok(path)
+}
+
+pub fn backtest(
+    ws: &Workspace,
+    input: &StrategyInput,
+    dataset: Dataset,
+    trials: usize,
+    trial_sharpe_variance: f64,
+) -> Result<BacktestOutput, String> {
+    let (source, file) = ws.load(input)?;
+    let compiler = sig_compiler::Compiler::new();
+    let ir = compiler
+        .compile(&source)
+        .map_err(|e| format!("compilation failed:\n{e}"))?;
+
+    // Same plan `sigc run` builds in `Runtime::run_ir`.
+    let plan = sig_types::BacktestPlan {
+        ir: ir.clone(),
+        start_date: "2020-01-01".to_string(),
+        end_date: "2024-12-31".to_string(),
+        universe: "default".to_string(),
+        parameters: Default::default(),
+    };
+
+    let (prices, info) = match dataset {
+        Dataset::Sample => {
+            let path = sample_csv_path()?;
+            let df = load_like_cli(&path.to_string_lossy(), &plan)?;
+            let info = describe(
+                dataset,
+                "Bundled illustrative sample (docs/examples/data/sample_prices.csv): \
+                 5 large-cap tickers, daily closes. For trying the toolchain, not for \
+                 judging a strategy."
+                    .into(),
+                Some("docs/examples/data/sample_prices.csv".into()),
+                &df,
+            );
+            (df, info)
+        }
+        Dataset::Synthetic => {
+            let df = sig_runtime::DataLoader::sample_prices(252, 10).map_err(|e| e.to_string())?;
+            let info = describe(
+                dataset,
+                "Deterministic synthetic random walk (252 bars x 10 assets, fixed seed); \
+                 the same panel `sigc run` falls back to when a data file is missing."
+                    .into(),
+                None,
+                &df,
+            );
+            (df, info)
+        }
+        Dataset::Declared => {
+            let declared = ir
+                .metadata
+                .data_sources
+                .first()
+                .ok_or("the strategy declares no data source")?;
+            let p = &declared.path;
+            let resolved = if p.contains("://") {
+                p.clone()
+            } else {
+                // Relative paths resolve against the strategy file's directory
+                // tree root (the workspace), like running `sigc run` from it.
+                let r = ws.resolve(p);
+                if !r.exists() {
+                    return Err(format!(
+                        "declared data file '{}' not found (resolved to '{}'). \
+                         Use dataset='sample' or start the server with --root <dir>.",
+                        p,
+                        r.display()
+                    ));
+                }
+                r.to_string_lossy().into_owned()
+            };
+            let df = load_like_cli(&resolved, &plan)?;
+            let info = describe(
+                dataset,
+                format!("Data source '{}' declared in the strategy", declared.name),
+                Some(resolved),
+                &df,
+            );
+            (df, info)
+        }
+    };
+
+    let mut runtime = sig_runtime::Runtime::new();
+    let report = runtime
+        .execute_on_prices(&plan, prices)
+        .map_err(|e| format!("execution failed: {e}"))?;
+    let rigor = sig_runtime::RigorReport::compute(
+        &report.returns_series,
+        trials.max(1),
+        trial_sharpe_variance,
+        252.0,
+    );
+    let m = &report.metrics;
+
+    Ok(BacktestOutput {
+        file: file.map(|p| p.display().to_string()),
+        dataset: info,
+        periods: report.returns_series.len(),
+        metrics: MetricsOut {
+            total_return: m.total_return,
+            annualized_return: m.annualized_return,
+            sharpe_ratio: m.sharpe_ratio,
+            max_drawdown: m.max_drawdown,
+            turnover: m.turnover,
+            sortino_ratio: m.sortino_ratio,
+            calmar_ratio: m.calmar_ratio,
+            win_rate: m.win_rate,
+        },
+        rigor: RigorOut {
+            trials: trials.max(1),
+            trial_sharpe_variance,
+            probabilistic_sharpe_ratio: rigor.psr,
+            deflated_sharpe_ratio: rigor.deflated_sharpe,
+            haircut_sharpe: rigor.haircut.haircut_sharpe,
+            haircut_pct: rigor.haircut.haircut_pct,
+            permutation_pvalue: rigor.permutation_pvalue,
+            min_track_record_length: rigor.min_track_record,
+        },
+        note: "Historical simulation on the dataset above. Returns are fractions \
+               (0.05 = 5%). Not a forecast and not investment advice; pass `trials` \
+               (variants tried) and `trial_sharpe_variance` (variance of their per-period \
+               Sharpe ratios) so the deflated Sharpe accounts for the search."
+            .into(),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Operators, language reference, examples
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OperatorList {
+    pub count: usize,
+    pub categories: Vec<CategoryOut>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CategoryOut {
+    pub category: String,
+    pub operators: Vec<String>,
+}
+
+pub fn list_operators(category: Option<&str>) -> OperatorList {
+    let ops = reference::operators();
+    let mut cats: Vec<CategoryOut> = Vec::new();
+    for op in ops {
+        if let Some(c) = category {
+            if !op.category.eq_ignore_ascii_case(c) {
+                continue;
+            }
+        }
+        match cats.iter_mut().find(|c| c.category == op.category) {
+            Some(c) => c.operators.push(op.name.clone()),
+            None => cats.push(CategoryOut {
+                category: op.category.clone(),
+                operators: vec![op.name.clone()],
+            }),
+        }
+    }
+    OperatorList {
+        count: cats.iter().map(|c| c.operators.len()).sum(),
+        categories: cats,
+    }
+}
+
+pub fn explain_operator(name: &str) -> Result<Vec<reference::Operator>, String> {
+    let wanted = name.trim().trim_matches('`').trim_end_matches("()");
+    let matches: Vec<_> = reference::operators()
+        .iter()
+        .filter(|o| o.name.eq_ignore_ascii_case(wanted))
+        .cloned()
+        .collect();
+    if !matches.is_empty() {
+        return Ok(matches);
+    }
+    let close: Vec<String> = reference::operators()
+        .iter()
+        .filter(|o| o.name.contains(wanted) || wanted.contains(o.name.as_str()))
+        .map(|o| o.name.clone())
+        .take(8)
+        .collect();
+    Err(if close.is_empty() {
+        format!("no operator named '{wanted}'. Call explain_operator without a name to list all operators.")
+    } else {
+        format!(
+            "no operator named '{wanted}'. Did you mean: {}?",
+            close.join(", ")
+        )
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExampleSummary {
+    pub name: String,
+    pub category: String,
+    pub description: String,
+    pub repo_path: String,
+}
+
+fn header_comment(src: &str) -> String {
+    src.lines()
+        .take_while(|l| l.trim_start().starts_with("//"))
+        .map(|l| l.trim_start().trim_start_matches('/').trim())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn list_examples(category: Option<&str>) -> Vec<ExampleSummary> {
+    STRATEGIES
+        .iter()
+        .filter(|(c, _, _)| category.map(|w| c.eq_ignore_ascii_case(w)).unwrap_or(true))
+        .map(|(c, n, src)| ExampleSummary {
+            name: n.to_string(),
+            category: c.to_string(),
+            description: header_comment(src),
+            repo_path: format!("strategies/{c}/{n}.sig"),
+        })
+        .collect()
+}
+
+pub fn get_example(name: &str) -> Result<(String, String, String), String> {
+    let wanted = name.trim().trim_end_matches(".sig");
+    let wanted = wanted.rsplit('/').next().unwrap_or(wanted);
+    STRATEGIES
+        .iter()
+        .find(|(_, n, _)| *n == wanted)
+        .map(|(c, n, s)| (c.to_string(), n.to_string(), s.to_string()))
+        .ok_or_else(|| {
+            format!("no example named '{wanted}'. Call list_examples to see the library.")
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GOOD: &str = "data:\n  prices: load csv from \"data/prices.csv\"\n\nparams:\n  lookback = 5\n\nsignal momentum:\n  r = ret(prices, periods=5)\n  emit zscore(r)\n\nportfolio main:\n  weights = rank(momentum).long_short(top=0.2, bottom=0.2)\n  backtest from 2024-01-01 to 2024-12-31\n";
+
+    fn ws() -> Workspace {
+        Workspace::new(std::env::temp_dir())
+    }
+
+    #[test]
+    fn check_ok() {
+        let out = check(&ws(), &StrategyInput::Source(GOOD.into())).unwrap();
+        assert!(out.ok, "{out:?}");
+        assert!(out.nodes.unwrap() > 0);
+        assert_eq!(out.parameters[0].name, "lookback");
+        assert_eq!(out.data_sources[0].path, "data/prices.csv");
+    }
+
+    #[test]
+    fn check_reports_lookahead_with_location() {
+        let src = "data:\n  px: load csv from \"p.csv\"\n\nsignal leak:\n  fut = ret(px, periods=-1)\n  emit zscore(fut)\n";
+        let out = check(&ws(), &StrategyInput::Source(src.into())).unwrap();
+        assert!(!out.ok);
+        assert!(!out.diagnostics.is_empty());
+        assert!(out.rendered.unwrap().to_lowercase().contains("look-ahead"));
+    }
+
+    #[test]
+    fn check_reports_parse_error_location() {
+        let out = check(
+            &ws(),
+            &StrategyInput::Source("signal x:\n  emit zscore(\n".into()),
+        )
+        .unwrap();
+        assert!(!out.ok);
+        let d = &out.diagnostics[0];
+        assert_eq!(d.severity, "error");
+        assert!(d.line.is_some(), "expected a line number: {d:?}");
+    }
+
+    #[test]
+    fn path_must_be_sig() {
+        let err = ws()
+            .load(&StrategyInput::Path("/etc/passwd".into()))
+            .unwrap_err();
+        assert!(err.contains("only .sig"));
+    }
+
+    #[test]
+    fn parse_diagnostics_extracts_line_and_column() {
+        let d = parse_diagnostics(
+            "Parse error: error: Expected ')', found end of input\n  --> line 3:7\n   |\n",
+        );
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].line, Some(3));
+        assert_eq!(d[0].column, Some(7));
+        assert_eq!(d[0].message, "Expected ')', found end of input");
+    }
+
+    #[test]
+    fn backtest_on_sample_is_deterministic() {
+        let a = backtest(
+            &ws(),
+            &StrategyInput::Source(GOOD.into()),
+            Dataset::Sample,
+            1,
+            0.0,
+        )
+        .unwrap();
+        let b = backtest(
+            &ws(),
+            &StrategyInput::Source(GOOD.into()),
+            Dataset::Sample,
+            1,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(a.dataset.rows, 105);
+        assert_eq!(a.dataset.assets.len(), 5);
+        assert!(a.metrics.sharpe_ratio.is_finite());
+        assert_eq!(
+            a.metrics.total_return.to_bits(),
+            b.metrics.total_return.to_bits()
+        );
+    }
+
+    #[test]
+    fn backtest_synthetic() {
+        let out = backtest(
+            &ws(),
+            &StrategyInput::Source(GOOD.into()),
+            Dataset::Synthetic,
+            10,
+            0.0001,
+        )
+        .unwrap();
+        assert_eq!(out.dataset.rows, 252);
+        assert_eq!(out.dataset.assets.len(), 10);
+        assert_eq!(out.rigor.trials, 10);
+        assert!(out.rigor.deflated_sharpe_ratio <= out.rigor.probabilistic_sharpe_ratio);
+    }
+
+    #[test]
+    fn backtest_declared_missing_file_errors_instead_of_faking_data() {
+        let err = backtest(
+            &ws(),
+            &StrategyInput::Source(GOOD.replace("data/prices.csv", "definitely/missing.csv")),
+            Dataset::Declared,
+            1,
+            0.0,
+        )
+        .unwrap_err();
+        assert!(err.contains("not found"), "{err}");
+    }
+
+    #[test]
+    fn operators_and_examples() {
+        let all = list_operators(None);
+        assert!(
+            all.count > 50,
+            "operator table looks truncated: {}",
+            all.count
+        );
+        let z = explain_operator("zscore").unwrap();
+        assert!(
+            z[0].description.to_lowercase().contains("z-score") || !z[0].description.is_empty()
+        );
+        assert!(explain_operator("zscor").unwrap_err().contains("zscore"));
+        let ex = list_examples(None);
+        assert_eq!(ex.len(), STRATEGIES.len());
+        let (_, _, src) = get_example("strategies/momentum/cross_sectional_momentum.sig").unwrap();
+        assert!(src.contains("signal"));
+    }
+
+    #[test]
+    fn every_bundled_example_compiles() {
+        for (c, n, src) in STRATEGIES {
+            let out = check(&ws(), &StrategyInput::Source(src.to_string())).unwrap();
+            assert!(out.ok, "{c}/{n} failed: {:?}", out.diagnostics);
+        }
+    }
+}
