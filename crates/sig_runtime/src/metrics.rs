@@ -333,10 +333,7 @@ impl Drop for Timer {
     fn drop(&mut self) {
         let duration = self.start.elapsed();
         // Take the closure and call it
-        let record_fn = std::mem::replace(
-            &mut self.record_fn,
-            Box::new(|_| {}),
-        );
+        let record_fn = std::mem::replace(&mut self.record_fn, Box::new(|_| {}));
         record_fn(duration);
     }
 }

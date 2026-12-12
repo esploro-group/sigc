@@ -46,13 +46,29 @@ fn backtest_is_bit_exact_across_runs() {
     let r1 = rt1.run_ir(&ir).expect("run 1");
     let r2 = rt2.run_ir(&ir).expect("run 2");
 
-    assert_eq!(r1.returns_series, r2.returns_series, "returns differ across runs");
-    assert_eq!(digest(&r1.returns_series), digest(&r2.returns_series), "digests differ");
+    assert_eq!(
+        r1.returns_series, r2.returns_series,
+        "returns differ across runs"
+    );
+    assert_eq!(
+        digest(&r1.returns_series),
+        digest(&r2.returns_series),
+        "digests differ"
+    );
 
     // Metrics must match to the bit, not merely approximately.
-    assert_eq!(r1.metrics.sharpe_ratio.to_bits(), r2.metrics.sharpe_ratio.to_bits());
-    assert_eq!(r1.metrics.total_return.to_bits(), r2.metrics.total_return.to_bits());
-    assert_eq!(r1.metrics.max_drawdown.to_bits(), r2.metrics.max_drawdown.to_bits());
+    assert_eq!(
+        r1.metrics.sharpe_ratio.to_bits(),
+        r2.metrics.sharpe_ratio.to_bits()
+    );
+    assert_eq!(
+        r1.metrics.total_return.to_bits(),
+        r2.metrics.total_return.to_bits()
+    );
+    assert_eq!(
+        r1.metrics.max_drawdown.to_bits(),
+        r2.metrics.max_drawdown.to_bits()
+    );
 }
 
 #[test]

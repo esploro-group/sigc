@@ -175,12 +175,24 @@ impl SigcServer {
                         tags: None,
                         deprecated: None,
                         range: Range {
-                            start: Position { line: i as u32, character: 0 },
-                            end: Position { line: i as u32, character: line.len() as u32 },
+                            start: Position {
+                                line: i as u32,
+                                character: 0,
+                            },
+                            end: Position {
+                                line: i as u32,
+                                character: line.len() as u32,
+                            },
                         },
                         selection_range: Range {
-                            start: Position { line: i as u32, character: 7 },
-                            end: Position { line: i as u32, character: (7 + name.len()) as u32 },
+                            start: Position {
+                                line: i as u32,
+                                character: 7,
+                            },
+                            end: Position {
+                                line: i as u32,
+                                character: (7 + name.len()) as u32,
+                            },
                         },
                         children: None,
                     });
@@ -201,12 +213,24 @@ impl SigcServer {
                         tags: None,
                         deprecated: None,
                         range: Range {
-                            start: Position { line: i as u32, character: 0 },
-                            end: Position { line: i as u32, character: line.len() as u32 },
+                            start: Position {
+                                line: i as u32,
+                                character: 0,
+                            },
+                            end: Position {
+                                line: i as u32,
+                                character: line.len() as u32,
+                            },
                         },
                         selection_range: Range {
-                            start: Position { line: i as u32, character: 10 },
-                            end: Position { line: i as u32, character: (10 + name.len()) as u32 },
+                            start: Position {
+                                line: i as u32,
+                                character: 10,
+                            },
+                            end: Position {
+                                line: i as u32,
+                                character: (10 + name.len()) as u32,
+                            },
                         },
                         children: None,
                     });
@@ -225,12 +249,24 @@ impl SigcServer {
                         tags: None,
                         deprecated: None,
                         range: Range {
-                            start: Position { line: i as u32, character: 0 },
-                            end: Position { line: i as u32, character: line.len() as u32 },
+                            start: Position {
+                                line: i as u32,
+                                character: 0,
+                            },
+                            end: Position {
+                                line: i as u32,
+                                character: line.len() as u32,
+                            },
                         },
                         selection_range: Range {
-                            start: Position { line: i as u32, character: 3 },
-                            end: Position { line: i as u32, character: (3 + name.len()) as u32 },
+                            start: Position {
+                                line: i as u32,
+                                character: 3,
+                            },
+                            end: Position {
+                                line: i as u32,
+                                character: (3 + name.len()) as u32,
+                            },
                         },
                         children: None,
                     });
@@ -261,8 +297,14 @@ impl SigcServer {
                         return Some(Location {
                             uri: Url::parse("file:///").unwrap(), // Will be replaced with actual URI
                             range: Range {
-                                start: Position { line: i as u32, character: 7 },
-                                end: Position { line: i as u32, character: (7 + name.len()) as u32 },
+                                start: Position {
+                                    line: i as u32,
+                                    character: 7,
+                                },
+                                end: Position {
+                                    line: i as u32,
+                                    character: (7 + name.len()) as u32,
+                                },
                             },
                         });
                     }
@@ -279,8 +321,14 @@ impl SigcServer {
                         return Some(Location {
                             uri: Url::parse("file:///").unwrap(),
                             range: Range {
-                                start: Position { line: i as u32, character: 10 },
-                                end: Position { line: i as u32, character: (10 + name.len()) as u32 },
+                                start: Position {
+                                    line: i as u32,
+                                    character: 10,
+                                },
+                                end: Position {
+                                    line: i as u32,
+                                    character: (10 + name.len()) as u32,
+                                },
                             },
                         });
                     }
@@ -295,8 +343,14 @@ impl SigcServer {
                         return Some(Location {
                             uri: Url::parse("file:///").unwrap(),
                             range: Range {
-                                start: Position { line: i as u32, character: 3 },
-                                end: Position { line: i as u32, character: (3 + name.len()) as u32 },
+                                start: Position {
+                                    line: i as u32,
+                                    character: 3,
+                                },
+                                end: Position {
+                                    line: i as u32,
+                                    character: (3 + name.len()) as u32,
+                                },
                             },
                         });
                     }
@@ -312,8 +366,14 @@ impl SigcServer {
                     return Some(Location {
                         uri: Url::parse("file:///").unwrap(),
                         range: Range {
-                            start: Position { line: i as u32, character: start_char as u32 },
-                            end: Position { line: i as u32, character: (start_char + name.len()) as u32 },
+                            start: Position {
+                                line: i as u32,
+                                character: start_char as u32,
+                            },
+                            end: Position {
+                                line: i as u32,
+                                character: (start_char + name.len()) as u32,
+                            },
                         },
                     });
                 }
@@ -398,7 +458,10 @@ impl LanguageServer for SigcServer {
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        self.documents.write().await.remove(&params.text_document.uri);
+        self.documents
+            .write()
+            .await
+            .remove(&params.text_document.uri);
         // Clear diagnostics
         self.client
             .publish_diagnostics(params.text_document.uri, vec![], None)
@@ -601,27 +664,61 @@ fn get_function_completions() -> Vec<CompletionItem> {
         // Time-series
         ("ret", "Return calculation", "ret(${1:x}, ${2:periods})"),
         ("lag", "Lag by periods", "lag(${1:x}, ${2:n})"),
-        ("rolling_mean", "Rolling mean", "rolling_mean(${1:x}, ${2:window})"),
-        ("rolling_std", "Rolling std dev", "rolling_std(${1:x}, ${2:window})"),
-        ("rolling_sum", "Rolling sum", "rolling_sum(${1:x}, ${2:window})"),
-        ("rolling_min", "Rolling minimum", "rolling_min(${1:x}, ${2:window})"),
-        ("rolling_max", "Rolling maximum", "rolling_max(${1:x}, ${2:window})"),
+        (
+            "rolling_mean",
+            "Rolling mean",
+            "rolling_mean(${1:x}, ${2:window})",
+        ),
+        (
+            "rolling_std",
+            "Rolling std dev",
+            "rolling_std(${1:x}, ${2:window})",
+        ),
+        (
+            "rolling_sum",
+            "Rolling sum",
+            "rolling_sum(${1:x}, ${2:window})",
+        ),
+        (
+            "rolling_min",
+            "Rolling minimum",
+            "rolling_min(${1:x}, ${2:window})",
+        ),
+        (
+            "rolling_max",
+            "Rolling maximum",
+            "rolling_max(${1:x}, ${2:window})",
+        ),
         ("ema", "Exponential MA", "ema(${1:x}, ${2:span})"),
-        ("ts_rank", "Time-series rank", "ts_rank(${1:x}, ${2:window})"),
-        ("ts_zscore", "Time-series z-score", "ts_zscore(${1:x}, ${2:window})"),
-        ("decay_linear", "Linear decay", "decay_linear(${1:x}, ${2:window})"),
-
+        (
+            "ts_rank",
+            "Time-series rank",
+            "ts_rank(${1:x}, ${2:window})",
+        ),
+        (
+            "ts_zscore",
+            "Time-series z-score",
+            "ts_zscore(${1:x}, ${2:window})",
+        ),
+        (
+            "decay_linear",
+            "Linear decay",
+            "decay_linear(${1:x}, ${2:window})",
+        ),
         // Cross-sectional
         ("zscore", "Cross-sectional z-score", "zscore(${1:x})"),
         ("rank", "Cross-sectional rank", "rank(${1:x})"),
         ("demean", "Subtract mean", "demean(${1:x})"),
         ("scale", "Scale to sum=1", "scale(${1:x})"),
         ("winsor", "Winsorize", "winsor(${1:x}, p=${2:0.01})"),
-        ("neutralize", "Group neutralize", "neutralize(${1:x}, by=${2:sector})"),
+        (
+            "neutralize",
+            "Group neutralize",
+            "neutralize(${1:x}, by=${2:sector})",
+        ),
         ("quantile", "Quantile value", "quantile(${1:x}, q=${2:0.5})"),
         ("bucket", "Assign to buckets", "bucket(${1:x}, n=${2:5})"),
         ("median", "Cross-sectional median", "median(${1:x})"),
-
         // Arithmetic
         ("abs", "Absolute value", "abs(${1:x})"),
         ("sqrt", "Square root", "sqrt(${1:x})"),
@@ -631,19 +728,25 @@ fn get_function_completions() -> Vec<CompletionItem> {
         ("clip", "Clip to range", "clip(${1:x}, ${2:lo}, ${3:hi})"),
         ("min", "Minimum", "min(${1:a}, ${2:b})"),
         ("max", "Maximum", "max(${1:a}, ${2:b})"),
-
         // Data handling
         ("fill_nan", "Fill NaN values", "fill_nan(${1:x}, ${2:0})"),
         ("coalesce", "First non-NaN", "coalesce(${1:a}, ${2:b})"),
-        ("where", "Conditional", "where(${1:cond}, ${2:if_true}, ${3:if_false})"),
+        (
+            "where",
+            "Conditional",
+            "where(${1:cond}, ${2:if_true}, ${3:if_false})",
+        ),
         ("cumsum", "Cumulative sum", "cumsum(${1:x})"),
         ("cumprod", "Cumulative product", "cumprod(${1:x})"),
         ("cummax", "Cumulative max", "cummax(${1:x})"),
         ("cummin", "Cumulative min", "cummin(${1:x})"),
-
         // Technical
         ("rsi", "RSI indicator", "rsi(${1:px}, ${2:14})"),
-        ("macd", "MACD indicator", "macd(${1:px}, ${2:12}, ${3:26}, ${4:9})"),
+        (
+            "macd",
+            "MACD indicator",
+            "macd(${1:px}, ${2:12}, ${3:26}, ${4:9})",
+        ),
     ];
 
     functions

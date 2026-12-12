@@ -64,10 +64,10 @@ impl HiddenMarkovModel {
         let mut hmm = Self::new(2);
         // Bull state (0): positive mean, lower vol
         hmm.emission_means[0] = 0.0005; // ~12% annual
-        hmm.emission_stds[0] = 0.008;   // ~12% annual vol
-        // Bear state (1): negative mean, higher vol
+        hmm.emission_stds[0] = 0.008; // ~12% annual vol
+                                      // Bear state (1): negative mean, higher vol
         hmm.emission_means[1] = -0.001; // -25% annual
-        hmm.emission_stds[1] = 0.020;   // ~32% annual vol
+        hmm.emission_stds[1] = 0.020; // ~32% annual vol
 
         // Transition: tend to stay in current state
         hmm.transition = vec![
@@ -169,14 +169,15 @@ impl HiddenMarkovModel {
             let mut total = 0.0;
             for state in 0..self.n_states {
                 let prob = gaussian_pdf(val, self.emission_means[state], self.emission_stds[state]);
-                probs[t][state] = prob * if t == 0 {
-                    self.initial[state]
-                } else {
-                    // Sum of transition probs from previous states
-                    (0..self.n_states)
-                        .map(|prev| probs[t - 1][prev] * self.transition[prev][state])
-                        .sum()
-                };
+                probs[t][state] = prob
+                    * if t == 0 {
+                        self.initial[state]
+                    } else {
+                        // Sum of transition probs from previous states
+                        (0..self.n_states)
+                            .map(|prev| probs[t - 1][prev] * self.transition[prev][state])
+                            .sum()
+                    };
                 total += probs[t][state];
             }
             // Normalize
@@ -507,7 +508,8 @@ impl KMeansRegime {
         }
 
         // Sort centers by return (first feature)
-        self.centers.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap());
+        self.centers
+            .sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap());
 
         Ok(())
     }
@@ -608,8 +610,8 @@ mod tests {
         Series::new(
             "returns".into(),
             vec![
-                0.01, 0.02, -0.01, 0.015, 0.005, -0.02, 0.03, -0.01, 0.02, 0.01,
-                -0.015, 0.025, 0.01, -0.005, 0.02, 0.015, -0.01, 0.005, 0.02, -0.02,
+                0.01, 0.02, -0.01, 0.015, 0.005, -0.02, 0.03, -0.01, 0.02, 0.01, -0.015, 0.025,
+                0.01, -0.005, 0.02, 0.015, -0.01, 0.005, 0.02, -0.02,
             ],
         )
     }
@@ -642,8 +644,8 @@ mod tests {
         let prices = Series::new(
             "prices".into(),
             vec![
-                100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0, 109.0,
-                110.0, 109.0, 108.0, 107.0, 106.0, 105.0, 104.0, 103.0, 102.0, 101.0,
+                100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0, 109.0, 110.0, 109.0,
+                108.0, 107.0, 106.0, 105.0, 104.0, 103.0, 102.0, 101.0,
             ],
         );
         let detector = TrendRegime::new(5, 10);

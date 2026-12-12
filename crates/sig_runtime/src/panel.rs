@@ -20,7 +20,8 @@ pub struct Panel {
 impl Panel {
     /// Create a panel from a DataFrame
     pub fn new(data: DataFrame) -> Result<Self> {
-        let assets: Vec<String> = data.get_column_names()
+        let assets: Vec<String> = data
+            .get_column_names()
             .iter()
             .map(|s| s.to_string())
             .collect();
@@ -35,7 +36,8 @@ impl Panel {
 
     /// Create a panel from vectors (assets x time)
     pub fn from_vecs(asset_names: Vec<String>, values: Vec<Vec<f64>>) -> Result<Self> {
-        let columns: Vec<Column> = asset_names.iter()
+        let columns: Vec<Column> = asset_names
+            .iter()
             .zip(values.iter())
             .map(|(name, vals)| Column::new(name.clone().into(), vals.clone()))
             .collect();
@@ -56,12 +58,16 @@ impl Panel {
     where
         F: Fn(&Series) -> Result<Series> + Sync,
     {
-        let results: Vec<Result<Column>> = self.assets
+        let results: Vec<Result<Column>> = self
+            .assets
             .par_iter()
             .map(|asset| {
-                let col = self.data.column(asset)
+                let col = self
+                    .data
+                    .column(asset)
                     .map_err(|e| SigcError::Runtime(format!("Column not found: {}", e)))?;
-                let series = col.as_series()
+                let series = col
+                    .as_series()
                     .ok_or_else(|| SigcError::Runtime("Failed to convert to series".to_string()))?;
                 let result = f(series)?;
                 Ok(result.into_column())
@@ -87,9 +93,12 @@ impl Panel {
         // Extract all values
         let mut asset_values: Vec<Vec<f64>> = Vec::new();
         for asset in &self.assets {
-            let col = self.data.column(asset)
+            let col = self
+                .data
+                .column(asset)
                 .map_err(|e| SigcError::Runtime(format!("Column not found: {}", e)))?;
-            let values: Vec<f64> = col.f64()
+            let values: Vec<f64> = col
+                .f64()
                 .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
                 .into_iter()
                 .map(|v| v.unwrap_or(f64::NAN))
@@ -137,7 +146,8 @@ impl Panel {
     pub fn xs_rank(&self) -> Result<Panel> {
         self.apply_xs(|xs| {
             let n = xs.len();
-            let mut indexed: Vec<(usize, f64)> = xs.iter().enumerate().map(|(i, &v)| (i, v)).collect();
+            let mut indexed: Vec<(usize, f64)> =
+                xs.iter().enumerate().map(|(i, &v)| (i, v)).collect();
             indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
 
             let mut ranks = vec![0.0; n];
@@ -170,7 +180,9 @@ impl Panel {
 
     /// Get a single asset's time series
     pub fn get_asset(&self, name: &str) -> Result<Series> {
-        let col = self.data.column(name)
+        let col = self
+            .data
+            .column(name)
             .map_err(|e| SigcError::Runtime(format!("Asset not found: {}", e)))?;
         col.as_series()
             .map(|s| s.clone())
@@ -180,14 +192,20 @@ impl Panel {
     /// Get cross-section at a specific time index
     pub fn get_xs(&self, t: usize) -> Result<Vec<f64>> {
         if t >= self.n_periods {
-            return Err(SigcError::Runtime(format!("Time index {} out of bounds", t)));
+            return Err(SigcError::Runtime(format!(
+                "Time index {} out of bounds",
+                t
+            )));
         }
 
         let mut xs = Vec::new();
         for asset in &self.assets {
-            let col = self.data.column(asset)
+            let col = self
+                .data
+                .column(asset)
                 .map_err(|e| SigcError::Runtime(format!("Column not found: {}", e)))?;
-            let val = col.get(t)
+            let val = col
+                .get(t)
                 .map_err(|e| SigcError::Runtime(format!("Get failed: {}", e)))?;
             let f = match val {
                 AnyValue::Float64(v) => v,
@@ -214,9 +232,9 @@ mod tests {
     fn sample_panel() -> Panel {
         let assets = vec!["A".to_string(), "B".to_string(), "C".to_string()];
         let values = vec![
-            vec![1.0, 2.0, 3.0, 4.0, 5.0],  // Asset A
-            vec![5.0, 4.0, 3.0, 2.0, 1.0],  // Asset B
-            vec![3.0, 3.0, 3.0, 3.0, 3.0],  // Asset C
+            vec![1.0, 2.0, 3.0, 4.0, 5.0], // Asset A
+            vec![5.0, 4.0, 3.0, 2.0, 1.0], // Asset B
+            vec![3.0, 3.0, 3.0, 3.0, 3.0], // Asset C
         ];
         Panel::from_vecs(assets, values).unwrap()
     }
@@ -247,9 +265,9 @@ mod tests {
 
         // At t=0: values are [1, 5, 3], ranks should be [0.33, 1.0, 0.67]
         let xs = result.get_xs(0).unwrap();
-        assert!((xs[0] - 1.0/3.0).abs() < 0.01);
+        assert!((xs[0] - 1.0 / 3.0).abs() < 0.01);
         assert!((xs[1] - 1.0).abs() < 0.01);
-        assert!((xs[2] - 2.0/3.0).abs() < 0.01);
+        assert!((xs[2] - 2.0 / 3.0).abs() < 0.01);
     }
 
     #[test]

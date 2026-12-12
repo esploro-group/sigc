@@ -45,7 +45,8 @@ impl GridSearch {
     /// Generate all combinations of parameters
     fn generate_combinations(&self) -> Vec<HashMap<String, f64>> {
         let param_names: Vec<&String> = self.param_grid.keys().collect();
-        let param_values: Vec<&Vec<f64>> = param_names.iter().map(|k| &self.param_grid[*k]).collect();
+        let param_values: Vec<&Vec<f64>> =
+            param_names.iter().map(|k| &self.param_grid[*k]).collect();
 
         if param_names.is_empty() {
             return vec![HashMap::new()];
@@ -92,7 +93,10 @@ impl GridSearch {
     ) -> Result<Vec<OptimizationResult>> {
         let combinations = self.generate_combinations();
         let n_combos = combinations.len();
-        tracing::info!("Running grid search with {} parameter combinations", n_combos);
+        tracing::info!(
+            "Running grid search with {} parameter combinations",
+            n_combos
+        );
 
         let mut results = Vec::new();
 
@@ -132,7 +136,10 @@ impl GridSearch {
         tracing::info!(
             "Grid search complete. Best {}: {:.4} with params {:?}",
             metric,
-            results.first().map(|r| get_metric_value(&r.metrics, metric)).unwrap_or(0.0),
+            results
+                .first()
+                .map(|r| get_metric_value(&r.metrics, metric))
+                .unwrap_or(0.0),
             results.first().map(|r| &r.parameters)
         );
 
@@ -151,7 +158,7 @@ fn get_metric_value(metrics: &BacktestMetrics, name: &str) -> f64 {
         "sharpe" | "sharpe_ratio" => metrics.sharpe_ratio,
         "return" | "total_return" => metrics.total_return,
         "drawdown" | "max_drawdown" => -metrics.max_drawdown, // Negate so higher is better
-        "turnover" => -metrics.turnover, // Negate so lower is better
+        "turnover" => -metrics.turnover,                      // Negate so lower is better
         _ => metrics.sharpe_ratio,
     }
 }

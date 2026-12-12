@@ -1,7 +1,7 @@
 //! Parser for the sigc DSL using chumsky
 
-use chumsky::prelude::*;
 use crate::ast::*;
+use chumsky::prelude::*;
 
 /// Either type for distinguishing positional vs keyword args
 enum Either<L, R> {
@@ -20,14 +20,16 @@ pub fn parser() -> impl Parser<char, Program, Error = Simple<char>> {
         .then(portfolio_block().repeated())
         .then_ignore(blank_lines())
         .then_ignore(end())
-        .map(|(((((data, params), macros), functions), signals), portfolios)| Program {
-            data,
-            params: params.unwrap_or_default(),
-            macros,
-            functions,
-            signals,
-            portfolios,
-        });
+        .map(
+            |(((((data, params), macros), functions), signals), portfolios)| Program {
+                data,
+                params: params.unwrap_or_default(),
+                macros,
+                functions,
+                signals,
+                portfolios,
+            },
+        );
 
     program
 }
@@ -49,8 +51,7 @@ fn nl() -> impl Parser<char, (), Error = Simple<char>> + Clone {
 }
 
 fn blank_lines() -> impl Parser<char, (), Error = Simple<char>> + Clone {
-    ws()
-        .then(comment().or_not())
+    ws().then(comment().or_not())
         .then(nl())
         .repeated()
         .ignored()
@@ -115,9 +116,7 @@ fn expr() -> impl Parser<char, Spanned<Expr>, Error = Simple<char>> + Clone {
             .or(string_literal().map(Expr::String))
             .map_with_span(Spanned::new);
 
-        let ident_expr = ident()
-            .map(Expr::Ident)
-            .map_with_span(Spanned::new);
+        let ident_expr = ident().map(Expr::Ident).map_with_span(Spanned::new);
 
         // Keyword argument: name=expr
         let kwarg = ident()
@@ -126,7 +125,9 @@ fn expr() -> impl Parser<char, Spanned<Expr>, Error = Simple<char>> + Clone {
             .map(|(k, v)| (k, v));
 
         // Positional or keyword argument
-        let arg = kwarg.clone().map(Either::Right)
+        let arg = kwarg
+            .clone()
+            .map(Either::Right)
             .or(expr.clone().map(Either::Left));
 
         // Argument list (positional and keyword)
@@ -147,49 +148,39 @@ fn expr() -> impl Parser<char, Spanned<Expr>, Error = Simple<char>> + Clone {
 
         // Function call
         let call = ident()
-            .then(
-                args_list.clone()
-                    .delimited_by(just('('), just(')')),
-            )
-            .map(|(func, (args, kwargs))| Expr::Call {
-                func,
-                args,
-                kwargs,
-            })
+            .then(args_list.clone().delimited_by(just('('), just(')')))
+            .map(|(func, (args, kwargs))| Expr::Call { func, args, kwargs })
             .map_with_span(Spanned::new);
 
         // Parenthesized expression
-        let paren = expr
-            .clone()
-            .delimited_by(just('('), just(')'));
+        let paren = expr.clone().delimited_by(just('('), just(')'));
 
         // Atom: call, literal, ident, or parenthesized
-        let atom = call
-            .or(literal)
-            .or(ident_expr)
-            .or(paren);
+        let atom = call.or(literal).or(ident_expr).or(paren);
 
         // Method call: atom.method(args)
-        let with_methods = atom.then(
-            just('.')
-                .ignore_then(ident())
-                .then(args_list.delimited_by(just('('), just(')')))
-                .repeated()
-        ).map_with_span(|(base, methods), span| {
-            let mut result = base;
-            for (method, (args, kwargs)) in methods {
-                result = Spanned::new(
-                    Expr::MethodCall {
-                        object: Box::new(result),
-                        method,
-                        args,
-                        kwargs,
-                    },
-                    span.clone(),
-                );
-            }
-            result
-        });
+        let with_methods = atom
+            .then(
+                just('.')
+                    .ignore_then(ident())
+                    .then(args_list.delimited_by(just('('), just(')')))
+                    .repeated(),
+            )
+            .map_with_span(|(base, methods), span| {
+                let mut result = base;
+                for (method, (args, kwargs)) in methods {
+                    result = Spanned::new(
+                        Expr::MethodCall {
+                            object: Box::new(result),
+                            method,
+                            args,
+                            kwargs,
+                        },
+                        span.clone(),
+                    );
+                }
+                result
+            });
 
         // Unary minus
         let unary = just('-')
@@ -210,56 +201,61 @@ fn expr() -> impl Parser<char, Spanned<Expr>, Error = Simple<char>> + Clone {
             });
 
         // Binary operations with proper precedence
-        let product = unary.clone().then(
-            choice((just('*').to(BinOp::Mul), just('/').to(BinOp::Div)))
-                .padded()
-                .then(unary)
-                .repeated()
-        ).map_with_span(|(first, rest), span| {
-            let mut result = first;
-            for (op, right) in rest {
-                result = Spanned::new(
-                    Expr::BinOp {
-                        op,
-                        left: Box::new(result),
-                        right: Box::new(right),
-                    },
-                    span.clone(),
-                );
-            }
-            result
-        });
+        let product = unary
+            .clone()
+            .then(
+                choice((just('*').to(BinOp::Mul), just('/').to(BinOp::Div)))
+                    .padded()
+                    .then(unary)
+                    .repeated(),
+            )
+            .map_with_span(|(first, rest), span| {
+                let mut result = first;
+                for (op, right) in rest {
+                    result = Spanned::new(
+                        Expr::BinOp {
+                            op,
+                            left: Box::new(result),
+                            right: Box::new(right),
+                        },
+                        span.clone(),
+                    );
+                }
+                result
+            });
 
-        product.clone().then(
-            choice((just('+').to(BinOp::Add), just('-').to(BinOp::Sub)))
-                .padded()
-                .then(product)
-                .repeated()
-        ).map_with_span(|(first, rest), span| {
-            let mut result = first;
-            for (op, right) in rest {
-                result = Spanned::new(
-                    Expr::BinOp {
-                        op,
-                        left: Box::new(result),
-                        right: Box::new(right),
-                    },
-                    span.clone(),
-                );
-            }
-            result
-        })
+        product
+            .clone()
+            .then(
+                choice((just('+').to(BinOp::Add), just('-').to(BinOp::Sub)))
+                    .padded()
+                    .then(product)
+                    .repeated(),
+            )
+            .map_with_span(|(first, rest), span| {
+                let mut result = first;
+                for (op, right) in rest {
+                    result = Spanned::new(
+                        Expr::BinOp {
+                            op,
+                            left: Box::new(result),
+                            right: Box::new(right),
+                        },
+                        span.clone(),
+                    );
+                }
+                result
+            })
     })
 }
 
 fn data_section() -> impl Parser<char, Vec<Spanned<DataDecl>>, Error = Simple<char>> {
-    let option = ident()
-        .then_ignore(just('='))
-        .then(
-            ident().map(Expr::Ident)
-                .or(string_literal().map(Expr::String))
-                .or(number().map(Expr::Number)),
-        );
+    let option = ident().then_ignore(just('=')).then(
+        ident()
+            .map(Expr::Ident)
+            .or(string_literal().map(Expr::String))
+            .or(number().map(Expr::Number)),
+    );
 
     let data_line = indent()
         .ignore_then(ident())
@@ -330,7 +326,8 @@ fn statement() -> impl Parser<char, Spanned<Statement>, Error = Simple<char>> {
 ///           emit expr
 fn macro_def() -> impl Parser<char, Spanned<MacroDef>, Error = Simple<char>> {
     // Parameter type annotation
-    let param_kind = just("expr").to(MacroParamKind::Expr)
+    let param_kind = just("expr")
+        .to(MacroParamKind::Expr)
         .or(just("number").to(MacroParamKind::Number))
         .or(just("string").to(MacroParamKind::String))
         .or(just("ident").to(MacroParamKind::Ident));
@@ -343,13 +340,18 @@ fn macro_def() -> impl Parser<char, Spanned<MacroDef>, Error = Simple<char>> {
             just('=')
                 .padded()
                 .ignore_then(
-                    number().map(MacroValue::Number)
+                    number()
+                        .map(MacroValue::Number)
                         .or(string_literal().map(MacroValue::String))
-                        .or(ident().map(MacroValue::Ident))
+                        .or(ident().map(MacroValue::Ident)),
                 )
-                .or_not()
+                .or_not(),
         )
-        .map(|((name, kind), default)| MacroParam { name, kind, default });
+        .map(|((name, kind), default)| MacroParam {
+            name,
+            kind,
+            default,
+        });
 
     // Parameter list
     let param_list = macro_param
@@ -364,7 +366,10 @@ fn macro_def() -> impl Parser<char, Spanned<MacroDef>, Error = Simple<char>> {
         .then_ignore(ws().then(just('=')).then(ws()))
         .then(expr())
         .then_ignore(nl())
-        .map(|(name, value)| MacroStatement::Let { name, value: value.node })
+        .map(|(name, value)| MacroStatement::Let {
+            name,
+            value: value.node,
+        })
         .map_with_span(Spanned::new);
 
     let macro_emit = indent()
@@ -394,11 +399,12 @@ fn function_def() -> impl Parser<char, Spanned<FunctionDef>, Error = Simple<char
         .then(
             just('=')
                 .ignore_then(
-                    number().map(Expr::Number)
+                    number()
+                        .map(Expr::Number)
                         .or(string_literal().map(Expr::String))
-                        .or(ident().map(Expr::Ident))
+                        .or(ident().map(Expr::Ident)),
                 )
-                .or_not()
+                .or_not(),
         )
         .map(|(name, default)| FunctionParam { name, default });
 
@@ -583,7 +589,10 @@ portfolio test:
         assert_eq!(program.macros[0].node.params[0].name, "px");
         assert_eq!(program.macros[0].node.params[0].kind, MacroParamKind::Expr);
         assert_eq!(program.macros[0].node.params[1].name, "lookback");
-        assert_eq!(program.macros[0].node.params[1].kind, MacroParamKind::Number);
+        assert_eq!(
+            program.macros[0].node.params[1].kind,
+            MacroParamKind::Number
+        );
         assert!(program.macros[0].node.params[1].default.is_some());
         assert_eq!(program.macros[0].node.body.len(), 2);
     }

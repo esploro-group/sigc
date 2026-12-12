@@ -34,7 +34,9 @@ impl Shape {
     }
 
     pub fn matrix(rows: usize, cols: usize) -> Self {
-        Shape { dims: vec![rows, cols] }
+        Shape {
+            dims: vec![rows, cols],
+        }
     }
 }
 
@@ -110,32 +112,41 @@ pub enum Operator {
     Sign,
     Log,
     Exp,
-    Pow { exponent: f64 },
-    Clip { min: f64, max: f64 },
+    Pow {
+        exponent: f64,
+    },
+    Clip {
+        min: f64,
+        max: f64,
+    },
     Sqrt,
     Floor,
     Ceil,
-    Round { decimals: i32 },
-    Min,  // element-wise min of two series
-    Max,  // element-wise max of two series
+    Round {
+        decimals: i32,
+    },
+    Min, // element-wise min of two series
+    Max, // element-wise max of two series
 
     // Comparison
-    Gt,   // greater than
-    Lt,   // less than
-    Ge,   // greater or equal
-    Le,   // less or equal
-    Eq,   // equal
-    Ne,   // not equal
+    Gt, // greater than
+    Lt, // less than
+    Ge, // greater or equal
+    Le, // less or equal
+    Eq, // equal
+    Ne, // not equal
 
     // Logical
     And,
     Or,
     Not,
-    Where,  // conditional select
+    Where, // conditional select
 
     // Data handling
     IsNan,
-    FillNan { value: f64 },
+    FillNan {
+        value: f64,
+    },
     Coalesce,
     Cumsum,
     Cumprod,
@@ -143,24 +154,60 @@ pub enum Operator {
     Cummin,
 
     // Time series
-    Lag { periods: i32 },
-    Ret { periods: i32 },
-    Delta { periods: i32 },
-    RollingMean { window: usize },
-    RollingStd { window: usize },
-    RollingSum { window: usize },
-    RollingMin { window: usize },
-    RollingMax { window: usize },
-    RollingCorr { window: usize },
-    DecayLinear { window: usize },
-    Ema { span: usize },
-    TsArgmax { window: usize },
-    TsArgmin { window: usize },
-    TsRank { window: usize },
-    TsSkew { window: usize },
-    TsKurt { window: usize },
-    TsProduct { window: usize },
-    TsZscore { window: usize },
+    Lag {
+        periods: i32,
+    },
+    Ret {
+        periods: i32,
+    },
+    Delta {
+        periods: i32,
+    },
+    RollingMean {
+        window: usize,
+    },
+    RollingStd {
+        window: usize,
+    },
+    RollingSum {
+        window: usize,
+    },
+    RollingMin {
+        window: usize,
+    },
+    RollingMax {
+        window: usize,
+    },
+    RollingCorr {
+        window: usize,
+    },
+    DecayLinear {
+        window: usize,
+    },
+    Ema {
+        span: usize,
+    },
+    TsArgmax {
+        window: usize,
+    },
+    TsArgmin {
+        window: usize,
+    },
+    TsRank {
+        window: usize,
+    },
+    TsSkew {
+        window: usize,
+    },
+    TsKurt {
+        window: usize,
+    },
+    TsProduct {
+        window: usize,
+    },
+    TsZscore {
+        window: usize,
+    },
 
     // Cross-sectional
     Rank,
@@ -168,20 +215,40 @@ pub enum Operator {
     Zscore,
     Scale,
     Demean,
-    Winsor { lower: f64, upper: f64 },
-    Neutralize { groups: Vec<String> },
-    Quantile { q: f64 },
-    Bucket { n: usize },
+    Winsor {
+        lower: f64,
+        upper: f64,
+    },
+    Neutralize {
+        groups: Vec<String>,
+    },
+    Quantile {
+        q: f64,
+    },
+    Bucket {
+        n: usize,
+    },
     Median,
     Mad, // median absolute deviation
 
     // Portfolio
-    LongShort { long_pct: f64, short_pct: f64 },
+    LongShort {
+        long_pct: f64,
+        short_pct: f64,
+    },
 
     // Technical indicators
-    Rsi { window: usize },
-    Macd { fast: usize, slow: usize, signal: usize },
-    Atr { window: usize },
+    Rsi {
+        window: usize,
+    },
+    Macd {
+        fast: usize,
+        slow: usize,
+        signal: usize,
+    },
+    Atr {
+        window: usize,
+    },
     Vwap,
 }
 
@@ -316,7 +383,11 @@ impl PositionHistory {
             csv.push_str(date);
             for j in 0..self.assets.len() {
                 let weight = self.weights.get(i).and_then(|w| w.get(j)).unwrap_or(&0.0);
-                let ret = self.asset_returns.get(i).and_then(|r| r.get(j)).unwrap_or(&0.0);
+                let ret = self
+                    .asset_returns
+                    .get(i)
+                    .and_then(|r| r.get(j))
+                    .unwrap_or(&0.0);
                 csv.push_str(&format!(",{:.6},{:.6}", weight, ret));
             }
             csv.push('\n');
@@ -327,7 +398,8 @@ impl PositionHistory {
 
     /// Get weights for a specific date
     pub fn weights_on(&self, date: &str) -> Option<&Vec<f64>> {
-        self.dates.iter()
+        self.dates
+            .iter()
             .position(|d| d == date)
             .and_then(|i| self.weights.get(i))
     }
@@ -416,11 +488,20 @@ impl OperatorError {
 
     pub fn input_mismatch(operator: &str, node_id: usize, expected: usize, actual: usize) -> Self {
         let suggestion = if actual == 0 {
-            Some(format!("Check that '{}' has input connected in your signal definition", operator.to_lowercase()))
+            Some(format!(
+                "Check that '{}' has input connected in your signal definition",
+                operator.to_lowercase()
+            ))
         } else if actual < expected {
-            Some(format!("'{}' requires {} inputs but only {} provided. Check your expression.", operator, expected, actual))
+            Some(format!(
+                "'{}' requires {} inputs but only {} provided. Check your expression.",
+                operator, expected, actual
+            ))
         } else {
-            Some(format!("'{}' requires {} inputs but {} provided. Remove extra arguments.", operator, expected, actual))
+            Some(format!(
+                "'{}' requires {} inputs but {} provided. Remove extra arguments.",
+                operator, expected, actual
+            ))
         };
 
         Self {
@@ -439,11 +520,16 @@ impl OperatorError {
     }
 
     pub fn format(&self) -> String {
-        let mut result = format!("Operator '{}' error (node #{}): {}",
-            self.operator, self.node_id, self.message);
+        let mut result = format!(
+            "Operator '{}' error (node #{}): {}",
+            self.operator, self.node_id, self.message
+        );
 
         if let (Some(expected), Some(actual)) = (self.expected_inputs, self.actual_inputs) {
-            result.push_str(&format!("\n  Expected {} input(s), got {}", expected, actual));
+            result.push_str(&format!(
+                "\n  Expected {} input(s), got {}",
+                expected, actual
+            ));
         }
 
         if let Some(ref suggestion) = self.suggestion {
@@ -479,8 +565,10 @@ impl DataError {
     }
 
     pub fn format(&self) -> String {
-        let mut result = format!("Data error in '{}' ({}): {}",
-            self.source, self.operation, self.message);
+        let mut result = format!(
+            "Data error in '{}' ({}): {}",
+            self.source, self.operation, self.message
+        );
 
         if let Some(ref suggestion) = self.suggestion {
             result.push_str(&format!("\n  Suggestion: {}", suggestion));
@@ -491,7 +579,11 @@ impl DataError {
 }
 
 /// Format a source error with line context
-pub fn format_error_with_context(source: &str, span: std::ops::Range<usize>, message: &str) -> String {
+pub fn format_error_with_context(
+    source: &str,
+    span: std::ops::Range<usize>,
+    message: &str,
+) -> String {
     let mut line_num = 1;
     let mut line_start = 0;
     let mut col: usize = 1;
@@ -511,14 +603,17 @@ pub fn format_error_with_context(source: &str, span: std::ops::Range<usize>, mes
     }
 
     // Get the problematic line
-    let line_end = source[line_start..].find('\n')
+    let line_end = source[line_start..]
+        .find('\n')
         .map(|i| line_start + i)
         .unwrap_or(source.len());
     let line = &source[line_start..line_end];
 
     // Calculate underline length (at least 1, but follow span length within line)
     let span_len = span.end.saturating_sub(span.start).max(1);
-    let underline_len = span_len.min(line.len().saturating_sub(col.saturating_sub(1))).max(1);
+    let underline_len = span_len
+        .min(line.len().saturating_sub(col.saturating_sub(1)))
+        .max(1);
 
     // Build the error message
     let line_num_str = line_num.to_string();
@@ -528,7 +623,12 @@ pub fn format_error_with_context(source: &str, span: std::ops::Range<usize>, mes
     result.push_str(&format!("  --> line {}:{}\n", line_num, col));
     result.push_str(&format!("   {} |\n", padding));
     result.push_str(&format!("   {} | {}\n", line_num_str, line));
-    result.push_str(&format!("   {} | {}{}\n", padding, " ".repeat(col.saturating_sub(1)), "^".repeat(underline_len)));
+    result.push_str(&format!(
+        "   {} | {}{}\n",
+        padding,
+        " ".repeat(col.saturating_sub(1)),
+        "^".repeat(underline_len)
+    ));
 
     result
 }
@@ -565,31 +665,52 @@ pub struct InferredType {
 
 impl InferredType {
     pub fn scalar(dtype: DType) -> Self {
-        Self { dtype, category: TypeCategory::Scalar }
+        Self {
+            dtype,
+            category: TypeCategory::Scalar,
+        }
     }
 
     pub fn time_series(dtype: DType) -> Self {
-        Self { dtype, category: TypeCategory::TimeSeries }
+        Self {
+            dtype,
+            category: TypeCategory::TimeSeries,
+        }
     }
 
     pub fn cross_section(dtype: DType) -> Self {
-        Self { dtype, category: TypeCategory::CrossSection }
+        Self {
+            dtype,
+            category: TypeCategory::CrossSection,
+        }
     }
 
     pub fn panel(dtype: DType) -> Self {
-        Self { dtype, category: TypeCategory::Panel }
+        Self {
+            dtype,
+            category: TypeCategory::Panel,
+        }
     }
 
     pub fn boolean() -> Self {
-        Self { dtype: DType::Bool, category: TypeCategory::Boolean }
+        Self {
+            dtype: DType::Bool,
+            category: TypeCategory::Boolean,
+        }
     }
 
     pub fn numeric() -> Self {
-        Self { dtype: DType::Float64, category: TypeCategory::Panel }
+        Self {
+            dtype: DType::Float64,
+            category: TypeCategory::Panel,
+        }
     }
 
     pub fn unknown() -> Self {
-        Self { dtype: DType::Float64, category: TypeCategory::Unknown }
+        Self {
+            dtype: DType::Float64,
+            category: TypeCategory::Unknown,
+        }
     }
 }
 
@@ -655,7 +776,10 @@ pub enum TypeRequirement {
 impl TypeRequirement {
     pub fn check(&self, inferred: &InferredType) -> bool {
         match self {
-            TypeRequirement::Numeric => matches!(inferred.dtype, DType::Float32 | DType::Float64 | DType::Int32 | DType::Int64),
+            TypeRequirement::Numeric => matches!(
+                inferred.dtype,
+                DType::Float32 | DType::Float64 | DType::Int32 | DType::Int64
+            ),
             TypeRequirement::Boolean => inferred.dtype == DType::Bool,
             TypeRequirement::TimeSeries => inferred.category == TypeCategory::TimeSeries,
             TypeRequirement::CrossSection => inferred.category == TypeCategory::CrossSection,
@@ -686,8 +810,8 @@ impl Operator {
     /// Get the type signature for this operator
     pub fn signature(&self) -> OpSignature {
         use OpArity::*;
-        use TypeRequirement as TR;
         use OutputType as OT;
+        use TypeRequirement as TR;
 
         match self {
             // Arithmetic (binary)
@@ -699,8 +823,13 @@ impl Operator {
             },
 
             // Arithmetic (unary)
-            Operator::Abs | Operator::Sign | Operator::Log | Operator::Exp |
-            Operator::Sqrt | Operator::Floor | Operator::Ceil => OpSignature {
+            Operator::Abs
+            | Operator::Sign
+            | Operator::Log
+            | Operator::Exp
+            | Operator::Sqrt
+            | Operator::Floor
+            | Operator::Ceil => OpSignature {
                 arity: Exact(1),
                 input_types: vec![TR::Numeric],
                 output_type: OT::SameAsFirst,
@@ -736,8 +865,12 @@ impl Operator {
             },
 
             // Comparison
-            Operator::Gt | Operator::Lt | Operator::Ge | Operator::Le |
-            Operator::Eq | Operator::Ne => OpSignature {
+            Operator::Gt
+            | Operator::Lt
+            | Operator::Ge
+            | Operator::Le
+            | Operator::Eq
+            | Operator::Ne => OpSignature {
                 arity: Exact(2),
                 input_types: vec![TR::Any, TR::Any],
                 output_type: OT::OutBoolean,
@@ -788,12 +921,14 @@ impl Operator {
                 description: "Return first non-NaN value",
             },
 
-            Operator::Cumsum | Operator::Cumprod | Operator::Cummax | Operator::Cummin => OpSignature {
-                arity: Exact(1),
-                input_types: vec![TR::Numeric],
-                output_type: OT::OutTimeSeries,
-                description: "Cumulative operation",
-            },
+            Operator::Cumsum | Operator::Cumprod | Operator::Cummax | Operator::Cummin => {
+                OpSignature {
+                    arity: Exact(1),
+                    input_types: vec![TR::Numeric],
+                    output_type: OT::OutTimeSeries,
+                    description: "Cumulative operation",
+                }
+            }
 
             // Time series (unary with window)
             Operator::Lag { .. } | Operator::Ret { .. } | Operator::Delta { .. } => OpSignature {
@@ -803,10 +938,13 @@ impl Operator {
                 description: "Time series shift/return",
             },
 
-            Operator::RollingMean { .. } | Operator::RollingStd { .. } |
-            Operator::RollingSum { .. } | Operator::RollingMin { .. } |
-            Operator::RollingMax { .. } | Operator::DecayLinear { .. } |
-            Operator::Ema { .. } => OpSignature {
+            Operator::RollingMean { .. }
+            | Operator::RollingStd { .. }
+            | Operator::RollingSum { .. }
+            | Operator::RollingMin { .. }
+            | Operator::RollingMax { .. }
+            | Operator::DecayLinear { .. }
+            | Operator::Ema { .. } => OpSignature {
                 arity: Exact(1),
                 input_types: vec![TR::Numeric],
                 output_type: OT::OutTimeSeries,
@@ -820,10 +958,13 @@ impl Operator {
                 description: "Rolling correlation",
             },
 
-            Operator::TsArgmax { .. } | Operator::TsArgmin { .. } |
-            Operator::TsRank { .. } | Operator::TsSkew { .. } |
-            Operator::TsKurt { .. } | Operator::TsProduct { .. } |
-            Operator::TsZscore { .. } => OpSignature {
+            Operator::TsArgmax { .. }
+            | Operator::TsArgmin { .. }
+            | Operator::TsRank { .. }
+            | Operator::TsSkew { .. }
+            | Operator::TsKurt { .. }
+            | Operator::TsProduct { .. }
+            | Operator::TsZscore { .. } => OpSignature {
                 arity: Exact(1),
                 input_types: vec![TR::Numeric],
                 output_type: OT::OutTimeSeries,
@@ -831,9 +972,13 @@ impl Operator {
             },
 
             // Cross-sectional
-            Operator::Rank | Operator::RankPct | Operator::Zscore |
-            Operator::Scale | Operator::Demean | Operator::Median |
-            Operator::Mad => OpSignature {
+            Operator::Rank
+            | Operator::RankPct
+            | Operator::Zscore
+            | Operator::Scale
+            | Operator::Demean
+            | Operator::Median
+            | Operator::Mad => OpSignature {
                 arity: Exact(1),
                 input_types: vec![TR::Numeric],
                 output_type: OT::OutCrossSection,
@@ -1161,9 +1306,18 @@ macro quality(prices: expr, window: number = 60):
     /// Get individual macro names and descriptions
     pub fn list() -> Vec<(&'static str, &'static str)> {
         vec![
-            ("momentum", "Time-series momentum signal with z-score normalization"),
-            ("mean_reversion", "Mean reversion signal based on deviation from moving average"),
-            ("vol_adj_momentum", "Volatility-adjusted momentum (risk-parity style)"),
+            (
+                "momentum",
+                "Time-series momentum signal with z-score normalization",
+            ),
+            (
+                "mean_reversion",
+                "Mean reversion signal based on deviation from moving average",
+            ),
+            (
+                "vol_adj_momentum",
+                "Volatility-adjusted momentum (risk-parity style)",
+            ),
             ("trend", "Trend following based on EMA crossover"),
             ("rsi_signal", "RSI-based contrarian signal"),
             ("breakout", "Channel breakout signal"),

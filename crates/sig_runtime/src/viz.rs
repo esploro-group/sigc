@@ -64,18 +64,28 @@ impl ChartGenerator {
 
         let min_val = data.iter().cloned().fold(f64::INFINITY, f64::min);
         let max_val = data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let range = if (max_val - min_val).abs() < 1e-10 { 1.0 } else { max_val - min_val };
+        let range = if (max_val - min_val).abs() < 1e-10 {
+            1.0
+        } else {
+            max_val - min_val
+        };
 
         // Generate path
-        let points: Vec<String> = data.iter().enumerate().map(|(i, &val)| {
-            let x = self.padding + (i as f64 / (data.len() - 1).max(1) as f64 * chart_width as f64) as u32;
-            let y = self.padding + ((max_val - val) / range * chart_height as f64) as u32;
-            format!("{},{}", x, y)
-        }).collect();
+        let points: Vec<String> = data
+            .iter()
+            .enumerate()
+            .map(|(i, &val)| {
+                let x = self.padding
+                    + (i as f64 / (data.len() - 1).max(1) as f64 * chart_width as f64) as u32;
+                let y = self.padding + ((max_val - val) / range * chart_height as f64) as u32;
+                format!("{},{}", x, y)
+            })
+            .collect();
 
         let path = points.join(" L ");
 
-        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {} {}">
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {} {}">
   <style>
     .title {{ font: bold 16px sans-serif; }}
     .label {{ font: 12px sans-serif; fill: #666; }}
@@ -104,16 +114,30 @@ impl ChartGenerator {
   <text x="{}" y="{}" class="label" text-anchor="end">{:.2}</text>
   <text x="{}" y="{}" class="label" text-anchor="end">{:.2}</text>
 </svg>"#,
-            self.width, self.height,
+            self.width,
+            self.height,
             color,
-            self.width / 2, title,
-            self.height / 2, self.height / 2, y_label,
-            self.padding, self.padding, self.padding, self.height - self.padding,
-            self.padding, self.height - self.padding, self.width - self.padding, self.height - self.padding,
+            self.width / 2,
+            title,
+            self.height / 2,
+            self.height / 2,
+            y_label,
+            self.padding,
+            self.padding,
+            self.padding,
+            self.height - self.padding,
+            self.padding,
+            self.height - self.padding,
+            self.width - self.padding,
+            self.height - self.padding,
             self.generate_grid_lines(),
             path,
-            self.padding - 5, self.padding + 5, max_val,
-            self.padding - 5, self.height - self.padding, min_val
+            self.padding - 5,
+            self.padding + 5,
+            max_val,
+            self.padding - 5,
+            self.height - self.padding,
+            min_val
         )
     }
 
@@ -126,7 +150,10 @@ impl ChartGenerator {
             let y = self.padding + i * chart_height / 5;
             lines.push(format!(
                 r#"<line x1="{}" y1="{}" x2="{}" y2="{}" class="grid"/>"#,
-                self.padding, y, self.width - self.padding, y
+                self.padding,
+                y,
+                self.width - self.padding,
+                y
             ));
         }
 
@@ -135,11 +162,15 @@ impl ChartGenerator {
 
     /// Generate empty chart placeholder
     fn empty_chart(&self, title: &str) -> String {
-        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {} {}">
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {} {}">
   <text x="{}" y="{}" text-anchor="middle" font-family="sans-serif">{} - No data</text>
 </svg>"#,
-            self.width, self.height,
-            self.width / 2, self.height / 2, title
+            self.width,
+            self.height,
+            self.width / 2,
+            self.height / 2,
+            title
         )
     }
 
@@ -184,10 +215,18 @@ impl ChartGenerator {
         for i in window..=returns.len() {
             let window_returns = &returns[i - window..i];
             let mean: f64 = window_returns.iter().sum::<f64>() / window as f64;
-            let variance: f64 = window_returns.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / window as f64;
+            let variance: f64 = window_returns
+                .iter()
+                .map(|r| (r - mean).powi(2))
+                .sum::<f64>()
+                / window as f64;
             let std = variance.sqrt();
 
-            let sharpe = if std > 1e-10 { mean / std * sqrt_252 } else { 0.0 };
+            let sharpe = if std > 1e-10 {
+                mean / std * sqrt_252
+            } else {
+                0.0
+            };
             result.push(sharpe);
         }
 
@@ -212,11 +251,14 @@ impl ReportVisualizer {
     pub fn generate_html(&self, report: &BacktestReport, returns: &[f64]) -> String {
         let equity_svg = self.generator.equity_curve(returns, "Equity Curve");
         let drawdown_svg = self.generator.drawdown_chart(returns, "Drawdown");
-        let sharpe_svg = self.generator.rolling_sharpe(returns, 63, "Rolling Sharpe (63-day)");
+        let sharpe_svg = self
+            .generator
+            .rolling_sharpe(returns, 63, "Rolling Sharpe (63-day)");
 
         let metrics = &report.metrics;
 
-        format!(r#"<!DOCTYPE html>
+        format!(
+            r#"<!DOCTYPE html>
 <html>
 <head>
     <title>Backtest Report</title>
@@ -270,7 +312,11 @@ impl ReportVisualizer {
     </div>
 </body>
 </html>"#,
-            if metrics.total_return >= 0.0 { "positive" } else { "negative" },
+            if metrics.total_return >= 0.0 {
+                "positive"
+            } else {
+                "negative"
+            },
             metrics.total_return * 100.0,
             metrics.sharpe_ratio,
             metrics.max_drawdown * 100.0,
@@ -301,7 +347,9 @@ mod tests {
     use sig_types::BacktestMetrics;
 
     fn sample_returns() -> Vec<f64> {
-        vec![0.01, -0.005, 0.02, 0.015, -0.01, 0.008, -0.003, 0.012, 0.005, -0.007]
+        vec![
+            0.01, -0.005, 0.02, 0.015, -0.01, 0.008, -0.003, 0.012, 0.005, -0.007,
+        ]
     }
 
     #[test]

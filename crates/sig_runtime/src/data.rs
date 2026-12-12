@@ -102,21 +102,17 @@ impl DataLoader {
         }
 
         match format {
-            DataFormat::Parquet => {
-                LazyFrame::scan_parquet(path, ScanArgsParquet::default())
-                    .map_err(|e| SigcError::Runtime(format!("Failed to scan parquet: {}", e)))?
-                    .collect()
-                    .map_err(|e| SigcError::Runtime(format!("Failed to collect parquet: {}", e)))
-            }
-            DataFormat::Csv => {
-                CsvReadOptions::default()
-                    .with_infer_schema_length(Some(10000))
-                    .with_has_header(true)
-                    .try_into_reader_with_file_path(Some(path.to_path_buf()))
-                    .map_err(|e| SigcError::Runtime(format!("Failed to read CSV: {}", e)))?
-                    .finish()
-                    .map_err(|e| SigcError::Runtime(format!("Failed to parse CSV: {}", e)))
-            }
+            DataFormat::Parquet => LazyFrame::scan_parquet(path, ScanArgsParquet::default())
+                .map_err(|e| SigcError::Runtime(format!("Failed to scan parquet: {}", e)))?
+                .collect()
+                .map_err(|e| SigcError::Runtime(format!("Failed to collect parquet: {}", e))),
+            DataFormat::Csv => CsvReadOptions::default()
+                .with_infer_schema_length(Some(10000))
+                .with_has_header(true)
+                .try_into_reader_with_file_path(Some(path.to_path_buf()))
+                .map_err(|e| SigcError::Runtime(format!("Failed to read CSV: {}", e)))?
+                .finish()
+                .map_err(|e| SigcError::Runtime(format!("Failed to parse CSV: {}", e))),
         }
     }
 
@@ -124,11 +120,12 @@ impl DataLoader {
     fn load_s3(&self, path: &str, format: DataFormat) -> Result<DataFrame> {
         self.runtime.block_on(async {
             // Parse S3 URL: s3://bucket/key
-            let path = path.strip_prefix("s3://")
+            let path = path
+                .strip_prefix("s3://")
                 .ok_or_else(|| SigcError::Runtime("Invalid S3 URL format".to_string()))?;
-            let (bucket, key) = path.split_once('/').ok_or_else(|| {
-                SigcError::Runtime("Invalid S3 path format".to_string())
-            })?;
+            let (bucket, key) = path
+                .split_once('/')
+                .ok_or_else(|| SigcError::Runtime("Invalid S3 path format".to_string()))?;
 
             tracing::info!("Loading from S3: bucket={}, key={}", bucket, key);
 
@@ -138,7 +135,8 @@ impl DataLoader {
                 .build()
                 .map_err(|e| SigcError::Runtime(format!("Failed to create S3 client: {}", e)))?;
 
-            self.load_from_object_store(Arc::new(store), key, format).await
+            self.load_from_object_store(Arc::new(store), key, format)
+                .await
         })
     }
 
@@ -203,12 +201,7 @@ impl DataLoader {
     }
 
     /// Filter DataFrame by date range
-    fn filter_dates(
-        &self,
-        df: DataFrame,
-        date_col: &str,
-        range: &DateRange,
-    ) -> Result<DataFrame> {
+    fn filter_dates(&self, df: DataFrame, date_col: &str, range: &DateRange) -> Result<DataFrame> {
         let mut lazy = df.lazy();
 
         if let Some(start) = &range.start {
@@ -227,9 +220,9 @@ impl DataLoader {
     pub fn list_s3(&self, prefix: &str) -> Result<Vec<String>> {
         self.runtime.block_on(async {
             let prefix = prefix.strip_prefix("s3://").unwrap_or(prefix);
-            let (bucket, key) = prefix.split_once('/').ok_or_else(|| {
-                SigcError::Runtime("Invalid S3 path format".to_string())
-            })?;
+            let (bucket, key) = prefix
+                .split_once('/')
+                .ok_or_else(|| SigcError::Runtime("Invalid S3 path format".to_string()))?;
 
             let store = AmazonS3Builder::from_env()
                 .with_bucket_name(bucket)
@@ -322,7 +315,9 @@ impl DataManager {
 
     /// Load a specific source by name
     pub fn load_source(&self, name: &str) -> Result<DataFrame> {
-        let source = self.sources.iter()
+        let source = self
+            .sources
+            .iter()
             .find(|s| s.name == name)
             .ok_or_else(|| SigcError::Runtime(format!("Data source '{}' not found", name)))?;
 
@@ -349,9 +344,15 @@ mod tests {
 
     #[test]
     fn test_format_detection() {
-        assert!(matches!(DataFormat::from_path("data.parquet"), DataFormat::Parquet));
+        assert!(matches!(
+            DataFormat::from_path("data.parquet"),
+            DataFormat::Parquet
+        ));
         assert!(matches!(DataFormat::from_path("data.csv"), DataFormat::Csv));
-        assert!(matches!(DataFormat::from_path("s3://bucket/key.parquet"), DataFormat::Parquet));
+        assert!(matches!(
+            DataFormat::from_path("s3://bucket/key.parquet"),
+            DataFormat::Parquet
+        ));
     }
 
     #[test]

@@ -28,7 +28,9 @@ impl VaRCalculator {
 
         let n = sorted.len();
         if n == 0 {
-            return Err(SigcError::Runtime("No valid returns for VaR calculation".into()));
+            return Err(SigcError::Runtime(
+                "No valid returns for VaR calculation".into(),
+            ));
         }
 
         let index = ((1.0 - self.confidence) * n as f64).floor() as usize;
@@ -47,7 +49,8 @@ impl VaRCalculator {
         }
 
         let mean: f64 = clean.iter().sum::<f64>() / clean.len() as f64;
-        let variance: f64 = clean.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / clean.len() as f64;
+        let variance: f64 =
+            clean.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / clean.len() as f64;
         let std = variance.sqrt();
 
         // Z-score for confidence level
@@ -152,7 +155,8 @@ impl CVaRCalculator {
         let clean: Vec<f64> = values.iter().filter(|v| !v.is_nan()).copied().collect();
 
         let mean: f64 = clean.iter().sum::<f64>() / clean.len() as f64;
-        let variance: f64 = clean.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / clean.len() as f64;
+        let variance: f64 =
+            clean.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / clean.len() as f64;
         let std = variance.sqrt();
 
         // PDF of standard normal at quantile
@@ -272,9 +276,10 @@ impl StressTest {
         scenario_name: &str,
         factor_exposures: &HashMap<String, f64>,
     ) -> Result<f64> {
-        let scenario = self.scenarios.get(scenario_name).ok_or_else(|| {
-            SigcError::Runtime(format!("Scenario not found: {}", scenario_name))
-        })?;
+        let scenario = self
+            .scenarios
+            .get(scenario_name)
+            .ok_or_else(|| SigcError::Runtime(format!("Scenario not found: {}", scenario_name)))?;
 
         let mut impact = 0.0;
 
@@ -428,8 +433,7 @@ impl MarginalVaR {
 
             // Calculate new VaR
             let new_returns = Series::new("returns".into(), new_portfolio_returns);
-            let new_var = VaRCalculator::new(self.confidence, 252)
-                .historical_var(&new_returns)?;
+            let new_var = VaRCalculator::new(self.confidence, 252).historical_var(&new_returns)?;
 
             // Marginal VaR
             marginal_var[i] = (new_var - portfolio_var) / delta;
@@ -465,7 +469,9 @@ mod tests {
     fn sample_returns() -> Series {
         Series::new(
             "returns".into(),
-            vec![0.01, -0.02, 0.015, -0.005, 0.02, -0.03, 0.01, 0.005, -0.01, 0.008],
+            vec![
+                0.01, -0.02, 0.015, -0.005, 0.02, -0.03, 0.01, 0.005, -0.01, 0.008,
+            ],
         )
     }
 
@@ -496,7 +502,9 @@ mod tests {
     #[test]
     fn test_cvar_greater_than_var() {
         let returns = sample_returns();
-        let var = VaRCalculator::new(0.95, 10).historical_var(&returns).unwrap();
+        let var = VaRCalculator::new(0.95, 10)
+            .historical_var(&returns)
+            .unwrap();
         let cvar = CVaRCalculator::new(0.95).historical_cvar(&returns).unwrap();
         assert!(cvar >= var);
     }

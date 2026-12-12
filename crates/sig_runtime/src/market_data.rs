@@ -71,7 +71,11 @@ pub fn parse_stooq_csv(csv: &str, symbol: &str) -> Result<Bars> {
             "no parseable rows in Stooq CSV for {symbol}"
         )));
     }
-    Ok(Bars { symbol: symbol.to_string(), dates, close })
+    Ok(Bars {
+        symbol: symbol.to_string(),
+        dates,
+        close,
+    })
 }
 
 /// Assemble per-symbol bars into a wide price panel: a `date` column followed
@@ -79,7 +83,9 @@ pub fn parse_stooq_csv(csv: &str, symbol: &str) -> Result<Bars> {
 /// (missing observations become NaN). Date-sorted ascending.
 pub fn build_price_panel(bars: &[Bars]) -> Result<DataFrame> {
     if bars.is_empty() {
-        return Err(SigcError::Runtime("no symbols to build a panel from".into()));
+        return Err(SigcError::Runtime(
+            "no symbols to build a panel from".into(),
+        ));
     }
     // Sorted union of all dates (lexicographic == chronological for ISO dates).
     let mut all_dates: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -87,8 +93,11 @@ pub fn build_price_panel(bars: &[Bars]) -> Result<DataFrame> {
         all_dates.extend(b.dates.iter().cloned());
     }
     let dates: Vec<String> = all_dates.into_iter().collect();
-    let index: std::collections::HashMap<&str, usize> =
-        dates.iter().enumerate().map(|(i, d)| (d.as_str(), i)).collect();
+    let index: std::collections::HashMap<&str, usize> = dates
+        .iter()
+        .enumerate()
+        .map(|(i, d)| (d.as_str(), i))
+        .collect();
 
     let mut columns: Vec<Column> = Vec::with_capacity(bars.len() + 1);
     columns.push(Column::new("date".into(), dates.clone()));
@@ -128,7 +137,9 @@ pub fn parse_ken_french(csv: &str) -> Result<DataFrame> {
         }
     }
     if factor_names.is_empty() {
-        return Err(SigcError::Runtime("Ken French: factor header not found".into()));
+        return Err(SigcError::Runtime(
+            "Ken French: factor header not found".into(),
+        ));
     }
 
     let mut dates: Vec<String> = Vec::new();
@@ -153,7 +164,9 @@ pub fn parse_ken_french(csv: &str) -> Result<DataFrame> {
         }
     }
     if dates.is_empty() {
-        return Err(SigcError::Runtime("Ken French: no daily rows parsed".into()));
+        return Err(SigcError::Runtime(
+            "Ken French: no daily rows parsed".into(),
+        ));
     }
 
     let mut columns: Vec<Column> = Vec::with_capacity(factor_names.len() + 1);
@@ -214,7 +227,11 @@ pub fn parse_yahoo_chart_json(json: &str, symbol: &str) -> Result<Bars> {
             "Yahoo: no valid close rows for {symbol}"
         )));
     }
-    Ok(Bars { symbol: symbol.to_string(), dates, close })
+    Ok(Bars {
+        symbol: symbol.to_string(),
+        dates,
+        close,
+    })
 }
 
 /// Write a frame to parquet (used by `sigc fetch` to pin the data artifact).
@@ -243,7 +260,10 @@ fn fetch_url(url: &str) -> Result<String> {
         .send()
         .map_err(|e| SigcError::Runtime(format!("GET {url}: {e}")))?;
     if !resp.status().is_success() {
-        return Err(SigcError::Runtime(format!("GET {url}: HTTP {}", resp.status())));
+        return Err(SigcError::Runtime(format!(
+            "GET {url}: HTTP {}",
+            resp.status()
+        )));
     }
     resp.text()
         .map_err(|e| SigcError::Runtime(format!("reading {url}: {e}")))
@@ -330,14 +350,36 @@ mod tests {
 
     #[test]
     fn build_panel_aligns_and_fills_gaps() {
-        let a = Bars { symbol: "a".into(), dates: vec!["d1".into(), "d2".into()], close: vec![1.0, 2.0] };
-        let b = Bars { symbol: "b".into(), dates: vec!["d2".into(), "d3".into()], close: vec![20.0, 30.0] };
+        let a = Bars {
+            symbol: "a".into(),
+            dates: vec!["d1".into(), "d2".into()],
+            close: vec![1.0, 2.0],
+        };
+        let b = Bars {
+            symbol: "b".into(),
+            dates: vec!["d2".into(), "d3".into()],
+            close: vec![20.0, 30.0],
+        };
         let df = build_price_panel(&[a, b]).unwrap();
         assert_eq!(df.height(), 3); // union {d1,d2,d3}
         assert_eq!(df.get_column_names(), &["date", "a", "b"]);
 
-        let a_col: Vec<f64> = df.column("a").unwrap().f64().unwrap().into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
-        let b_col: Vec<f64> = df.column("b").unwrap().f64().unwrap().into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
+        let a_col: Vec<f64> = df
+            .column("a")
+            .unwrap()
+            .f64()
+            .unwrap()
+            .into_iter()
+            .map(|v| v.unwrap_or(f64::NAN))
+            .collect();
+        let b_col: Vec<f64> = df
+            .column("b")
+            .unwrap()
+            .f64()
+            .unwrap()
+            .into_iter()
+            .map(|v| v.unwrap_or(f64::NAN))
+            .collect();
         assert_eq!(a_col[0], 1.0);
         assert_eq!(a_col[1], 2.0);
         assert!(a_col[2].is_nan(), "a has no d3 -> NaN");
@@ -350,7 +392,10 @@ mod tests {
     fn yyyymmdd_to_unix_roundtrips() {
         assert_eq!(yyyymmdd_to_unix("19700101").unwrap(), 0);
         let ts = yyyymmdd_to_unix("20240102").unwrap();
-        let s = chrono::DateTime::from_timestamp(ts, 0).unwrap().format("%Y-%m-%d").to_string();
+        let s = chrono::DateTime::from_timestamp(ts, 0)
+            .unwrap()
+            .format("%Y-%m-%d")
+            .to_string();
         assert_eq!(s, "2024-01-02");
         assert!(yyyymmdd_to_unix("nonsense").is_err());
     }
@@ -384,8 +429,18 @@ mod tests {
             1926, 0.10, 0.20, 0.30, 0.40\n";
         let df = parse_ken_french(csv).unwrap();
         assert_eq!(df.height(), 2, "should read only the 2 daily rows");
-        assert_eq!(df.get_column_names(), &["date", "Mkt-RF", "SMB", "HML", "RF"]);
-        let mktrf: Vec<f64> = df.column("Mkt-RF").unwrap().f64().unwrap().into_iter().map(|v| v.unwrap()).collect();
+        assert_eq!(
+            df.get_column_names(),
+            &["date", "Mkt-RF", "SMB", "HML", "RF"]
+        );
+        let mktrf: Vec<f64> = df
+            .column("Mkt-RF")
+            .unwrap()
+            .f64()
+            .unwrap()
+            .into_iter()
+            .map(|v| v.unwrap())
+            .collect();
         assert_eq!(mktrf, vec![0.10, 0.45]);
     }
 }

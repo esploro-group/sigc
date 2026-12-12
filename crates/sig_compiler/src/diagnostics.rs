@@ -135,7 +135,9 @@ impl DiagnosticCollector {
     }
 
     pub fn has_errors(&self) -> bool {
-        self.diagnostics.iter().any(|d| d.severity == Severity::Error)
+        self.diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error)
     }
 
     pub fn diagnostics(&self) -> &[Diagnostic] {
@@ -167,7 +169,8 @@ pub fn format_diagnostic(source: &str, diagnostic: &Diagnostic) -> String {
         Severity::Hint => "hint",
     };
 
-    let code_str = diagnostic.code
+    let code_str = diagnostic
+        .code
         .as_ref()
         .map(|c| format!("[{}] ", c))
         .unwrap_or_default();

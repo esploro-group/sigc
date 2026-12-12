@@ -47,14 +47,17 @@ fn try_open_cache_with_retry(cache_dir: &PathBuf, max_attempts: u32) -> Result<s
                 return Ok(cache);
             }
             Err(e) => {
-                let is_lock_error = e.to_string().contains("lock") || e.to_string().contains("WouldBlock");
+                let is_lock_error =
+                    e.to_string().contains("lock") || e.to_string().contains("WouldBlock");
 
                 if is_lock_error && attempt < max_attempts {
                     // Exponential backoff: 100ms, 200ms, 400ms...
                     let wait_ms = 100 * 2_u64.pow(attempt - 1);
                     tracing::debug!(
                         "Cache lock conflict (attempt {}/{}), retrying in {}ms...",
-                        attempt, max_attempts, wait_ms
+                        attempt,
+                        max_attempts,
+                        wait_ms
                     );
                     thread::sleep(Duration::from_millis(wait_ms));
                 } else {
@@ -64,7 +67,10 @@ fn try_open_cache_with_retry(cache_dir: &PathBuf, max_attempts: u32) -> Result<s
         }
     }
 
-    Err(anyhow::anyhow!("Failed to open cache after {} attempts", max_attempts))
+    Err(anyhow::anyhow!(
+        "Failed to open cache after {} attempts",
+        max_attempts
+    ))
 }
 
 #[derive(Parser)]
@@ -263,7 +269,11 @@ fn main() -> Result<()> {
                 RequestAction::Compile { input } => {
                     let source = std::fs::read_to_string(&input)?;
                     match client.compile(&source).await? {
-                        daemon::Response::CompileResult { success, nodes, error } => {
+                        daemon::Response::CompileResult {
+                            success,
+                            nodes,
+                            error,
+                        } => {
                             if success {
                                 println!("Compiled successfully: {} nodes", nodes);
                             } else {
@@ -277,7 +287,13 @@ fn main() -> Result<()> {
                 RequestAction::Run { input } => {
                     let source = std::fs::read_to_string(&input)?;
                     match client.run(&source).await? {
-                        daemon::Response::RunResult { success, total_return, sharpe_ratio, max_drawdown, error } => {
+                        daemon::Response::RunResult {
+                            success,
+                            total_return,
+                            sharpe_ratio,
+                            max_drawdown,
+                            error,
+                        } => {
                             if success {
                                 println!();
                                 println!("=== Backtest Results (via daemon) ===");
@@ -293,17 +309,19 @@ fn main() -> Result<()> {
                     }
                 }
 
-                RequestAction::Status => {
-                    match client.status().await? {
-                        daemon::Response::Status { version, uptime_secs, requests_handled } => {
-                            println!("Daemon Status:");
-                            println!("  Version:  {}", version);
-                            println!("  Uptime:   {}s", uptime_secs);
-                            println!("  Requests: {}", requests_handled);
-                        }
-                        _ => println!("Unexpected response"),
+                RequestAction::Status => match client.status().await? {
+                    daemon::Response::Status {
+                        version,
+                        uptime_secs,
+                        requests_handled,
+                    } => {
+                        println!("Daemon Status:");
+                        println!("  Version:  {}", version);
+                        println!("  Uptime:   {}s", uptime_secs);
+                        println!("  Requests: {}", requests_handled);
                     }
-                }
+                    _ => println!("Unexpected response"),
+                },
 
                 RequestAction::Shutdown => {
                     client.shutdown().await?;
@@ -362,10 +380,18 @@ fn main() -> Result<()> {
                 print_info(&format!("Would emit IR to: {}", output_path.display()));
             }
 
-            print_success(&format!("Compiled {} nodes, {} outputs", ir.nodes.len(), ir.outputs.len()));
+            print_success(&format!(
+                "Compiled {} nodes, {} outputs",
+                ir.nodes.len(),
+                ir.outputs.len()
+            ));
         }
 
-        Some(Commands::Run { input, output, trials }) => {
+        Some(Commands::Run {
+            input,
+            output,
+            trials,
+        }) => {
             print_info(&format!("Running: {}", input.display()));
 
             let source = match std::fs::read_to_string(&input) {
@@ -399,25 +425,54 @@ fn main() -> Result<()> {
             println!("{}{}=== Backtest Results ==={}", BOLD, GREEN, RESET);
             println!();
 
-            let ret_color = if report.metrics.total_return >= 0.0 { GREEN } else { RED };
-            println!("  Total Return:      {}{:>8.2}%{}",
-                ret_color, report.metrics.total_return * 100.0, RESET);
-            println!("  Annualized Return: {}{:>8.2}%{}",
-                ret_color, report.metrics.annualized_return * 100.0, RESET);
+            let ret_color = if report.metrics.total_return >= 0.0 {
+                GREEN
+            } else {
+                RED
+            };
+            println!(
+                "  Total Return:      {}{:>8.2}%{}",
+                ret_color,
+                report.metrics.total_return * 100.0,
+                RESET
+            );
+            println!(
+                "  Annualized Return: {}{:>8.2}%{}",
+                ret_color,
+                report.metrics.annualized_return * 100.0,
+                RESET
+            );
 
-            let sharpe_color = if report.metrics.sharpe_ratio >= 1.0 { GREEN }
-                else if report.metrics.sharpe_ratio >= 0.0 { YELLOW }
-                else { RED };
-            println!("  Sharpe Ratio:      {}{:>8.2}{}",
-                sharpe_color, report.metrics.sharpe_ratio, RESET);
+            let sharpe_color = if report.metrics.sharpe_ratio >= 1.0 {
+                GREEN
+            } else if report.metrics.sharpe_ratio >= 0.0 {
+                YELLOW
+            } else {
+                RED
+            };
+            println!(
+                "  Sharpe Ratio:      {}{:>8.2}{}",
+                sharpe_color, report.metrics.sharpe_ratio, RESET
+            );
 
-            let dd_color = if report.metrics.max_drawdown <= 0.1 { GREEN }
-                else if report.metrics.max_drawdown <= 0.2 { YELLOW }
-                else { RED };
-            println!("  Max Drawdown:      {}{:>8.2}%{}",
-                dd_color, report.metrics.max_drawdown * 100.0, RESET);
+            let dd_color = if report.metrics.max_drawdown <= 0.1 {
+                GREEN
+            } else if report.metrics.max_drawdown <= 0.2 {
+                YELLOW
+            } else {
+                RED
+            };
+            println!(
+                "  Max Drawdown:      {}{:>8.2}%{}",
+                dd_color,
+                report.metrics.max_drawdown * 100.0,
+                RESET
+            );
 
-            println!("  Turnover:          {:>8.2}%", report.metrics.turnover * 100.0);
+            println!(
+                "  Turnover:          {:>8.2}%",
+                report.metrics.turnover * 100.0
+            );
             println!();
 
             // --- Statistical rigor -------------------------------------------------
@@ -431,29 +486,62 @@ fn main() -> Result<()> {
             );
             println!("{}{}=== Statistical Rigor ==={}", BOLD, GREEN, RESET);
             println!();
-            let psr_color = if rigor.psr >= 0.95 { GREEN } else if rigor.psr >= 0.9 { YELLOW } else { RED };
-            println!("  Prob. Sharpe Ratio:{}{:>8.2}{}  (P[true Sharpe > 0])",
-                psr_color, rigor.psr, RESET);
+            let psr_color = if rigor.psr >= 0.95 {
+                GREEN
+            } else if rigor.psr >= 0.9 {
+                YELLOW
+            } else {
+                RED
+            };
+            println!(
+                "  Prob. Sharpe Ratio:{}{:>8.2}{}  (P[true Sharpe > 0])",
+                psr_color, rigor.psr, RESET
+            );
             if trials > 1 {
-                let dsr_color = if rigor.deflated_sharpe >= 0.95 { GREEN }
-                    else if rigor.deflated_sharpe >= 0.9 { YELLOW } else { RED };
-                println!("  Deflated Sharpe:   {}{:>8.2}{}  (deflated for {} trials)",
-                    dsr_color, rigor.deflated_sharpe, RESET, trials);
-                println!("  Haircut Sharpe:    {:>8.2}   ({:.0}% haircut, Bonferroni)",
-                    rigor.haircut.haircut_sharpe, rigor.haircut.haircut_pct * 100.0);
+                let dsr_color = if rigor.deflated_sharpe >= 0.95 {
+                    GREEN
+                } else if rigor.deflated_sharpe >= 0.9 {
+                    YELLOW
+                } else {
+                    RED
+                };
+                println!(
+                    "  Deflated Sharpe:   {}{:>8.2}{}  (deflated for {} trials)",
+                    dsr_color, rigor.deflated_sharpe, RESET, trials
+                );
+                println!(
+                    "  Haircut Sharpe:    {:>8.2}   ({:.0}% haircut, Bonferroni)",
+                    rigor.haircut.haircut_sharpe,
+                    rigor.haircut.haircut_pct * 100.0
+                );
             }
-            let p_color = if rigor.permutation_pvalue <= 0.05 { GREEN } else { RED };
-            println!("  Permutation p-val: {}{:>8.3}{}  (1000 sign-flips)",
-                p_color, rigor.permutation_pvalue, RESET);
+            let p_color = if rigor.permutation_pvalue <= 0.05 {
+                GREEN
+            } else {
+                RED
+            };
+            println!(
+                "  Permutation p-val: {}{:>8.3}{}  (1000 sign-flips)",
+                p_color, rigor.permutation_pvalue, RESET
+            );
             match rigor.min_track_record {
-                Some(n) => println!("  Min Track Record:  {:>8.0}   periods for 95% confidence", n),
-                None => println!("  Min Track Record:  {:>8}   (Sharpe <= 0; never significant)", "n/a"),
+                Some(n) => println!(
+                    "  Min Track Record:  {:>8.0}   periods for 95% confidence",
+                    n
+                ),
+                None => println!(
+                    "  Min Track Record:  {:>8}   (Sharpe <= 0; never significant)",
+                    "n/a"
+                ),
             }
             println!();
 
             // Export report if requested
             if let Some(output_path) = output {
-                let ext = output_path.extension().and_then(|s| s.to_str()).unwrap_or("");
+                let ext = output_path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
                 match ext {
                     "json" => {
                         let json = serde_json::json!({
@@ -498,7 +586,14 @@ fn main() -> Result<()> {
             }
         }
 
-        Some(Commands::Fetch { symbols, source, apikey, start, end, out }) => {
+        Some(Commands::Fetch {
+            symbols,
+            source,
+            apikey,
+            start,
+            end,
+            out,
+        }) => {
             let syms: Vec<String> = symbols
                 .split(',')
                 .map(|s| s.trim().to_string())
@@ -510,7 +605,10 @@ fn main() -> Result<()> {
             }
             print_info(&format!(
                 "Fetching {} symbol(s) from {} ({}..{})",
-                syms.len(), source, start, end
+                syms.len(),
+                source,
+                start,
+                end
             ));
             let fetched = match source.as_str() {
                 "stooq" => {
@@ -537,7 +635,9 @@ fn main() -> Result<()> {
             match sig_runtime::write_parquet(&mut df, &out.to_string_lossy()) {
                 Ok(()) => print_success(&format!(
                     "Wrote {} rows x {} columns to {}",
-                    df.height(), df.width(), out.display()
+                    df.height(),
+                    df.width(),
+                    out.display()
                 )),
                 Err(e) => {
                     print_error(&format!("Write failed: {}", e));
@@ -586,15 +686,15 @@ fn main() -> Result<()> {
 
             println!("Node Graph:");
             for node in &ir.nodes {
-                let inputs_str = node.inputs.iter()
+                let inputs_str = node
+                    .inputs
+                    .iter()
                     .map(|i| format!("#{}", i))
                     .collect::<Vec<_>>()
                     .join(", ");
-                println!("  #{}: {:?} [{}] -> {:?}",
-                    node.id,
-                    node.operator,
-                    inputs_str,
-                    node.type_info.dtype
+                println!(
+                    "  #{}: {:?} [{}] -> {:?}",
+                    node.id, node.operator, inputs_str, node.type_info.dtype
                 );
             }
 
@@ -612,19 +712,25 @@ fn main() -> Result<()> {
 
             let (metrics_a, metrics_b) = if ext_a == "json" && ext_b == "json" {
                 // Load from JSON reports
-                let json_a: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&a)?)?;
-                let json_b: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&b)?)?;
+                let json_a: serde_json::Value =
+                    serde_json::from_str(&std::fs::read_to_string(&a)?)?;
+                let json_b: serde_json::Value =
+                    serde_json::from_str(&std::fs::read_to_string(&b)?)?;
 
                 let m_a = (
                     json_a["metrics"]["total_return"].as_f64().unwrap_or(0.0),
-                    json_a["metrics"]["annualized_return"].as_f64().unwrap_or(0.0),
+                    json_a["metrics"]["annualized_return"]
+                        .as_f64()
+                        .unwrap_or(0.0),
                     json_a["metrics"]["sharpe_ratio"].as_f64().unwrap_or(0.0),
                     json_a["metrics"]["max_drawdown"].as_f64().unwrap_or(0.0),
                     json_a["metrics"]["turnover"].as_f64().unwrap_or(0.0),
                 );
                 let m_b = (
                     json_b["metrics"]["total_return"].as_f64().unwrap_or(0.0),
-                    json_b["metrics"]["annualized_return"].as_f64().unwrap_or(0.0),
+                    json_b["metrics"]["annualized_return"]
+                        .as_f64()
+                        .unwrap_or(0.0),
                     json_b["metrics"]["sharpe_ratio"].as_f64().unwrap_or(0.0),
                     json_b["metrics"]["max_drawdown"].as_f64().unwrap_or(0.0),
                     json_b["metrics"]["turnover"].as_f64().unwrap_or(0.0),
@@ -670,10 +776,20 @@ fn main() -> Result<()> {
             println!("{}", "-".repeat(58));
 
             let metrics = [
-                ("Total Return", metrics_a.0 * 100.0, metrics_b.0 * 100.0, "%"),
+                (
+                    "Total Return",
+                    metrics_a.0 * 100.0,
+                    metrics_b.0 * 100.0,
+                    "%",
+                ),
                 ("Ann. Return", metrics_a.1 * 100.0, metrics_b.1 * 100.0, "%"),
                 ("Sharpe Ratio", metrics_a.2, metrics_b.2, ""),
-                ("Max Drawdown", metrics_a.3 * 100.0, metrics_b.3 * 100.0, "%"),
+                (
+                    "Max Drawdown",
+                    metrics_a.3 * 100.0,
+                    metrics_b.3 * 100.0,
+                    "%",
+                ),
                 ("Turnover", metrics_a.4 * 100.0, metrics_b.4 * 100.0, "%"),
             ];
 
@@ -684,8 +800,10 @@ fn main() -> Result<()> {
                 } else {
                     format!("{:.2}{}", delta, suffix)
                 };
-                println!("{:<20} {:>10.2}{} {:>10.2}{} {:>12}",
-                    name, val_a, suffix, val_b, suffix, delta_str);
+                println!(
+                    "{:<20} {:>10.2}{} {:>10.2}{} {:>12}",
+                    name, val_a, suffix, val_b, suffix, delta_str
+                );
             }
             println!();
         }
@@ -724,4 +842,3 @@ fn main() -> Result<()> {
 
     Ok(())
 }
-

@@ -10,13 +10,7 @@ use std::sync::Arc;
 /// Market data provider trait
 pub trait MarketDataProvider: Send + Sync {
     /// Get historical OHLCV data
-    fn get_ohlcv(
-        &self,
-        symbol: &str,
-        start: &str,
-        end: &str,
-        interval: &str,
-    ) -> Result<DataFrame>;
+    fn get_ohlcv(&self, symbol: &str, start: &str, end: &str, interval: &str) -> Result<DataFrame>;
 
     /// Get current quote
     fn get_quote(&self, symbol: &str) -> Result<Quote>;
@@ -74,13 +68,7 @@ impl Default for YahooFinance {
 }
 
 impl MarketDataProvider for YahooFinance {
-    fn get_ohlcv(
-        &self,
-        symbol: &str,
-        start: &str,
-        end: &str,
-        interval: &str,
-    ) -> Result<DataFrame> {
+    fn get_ohlcv(&self, symbol: &str, start: &str, end: &str, interval: &str) -> Result<DataFrame> {
         // Parse dates to Unix timestamps
         let start_ts = parse_date_to_timestamp(start)?;
         let end_ts = parse_date_to_timestamp(end)?;
@@ -170,23 +158,24 @@ impl AlpacaBroker {
         tracing::info!("Getting Alpaca positions");
 
         // Sample positions
-        Ok(vec![
-            AlpacaPosition {
-                symbol: "AAPL".to_string(),
-                qty: 100.0,
-                avg_entry_price: 145.0,
-                market_value: 15000.0,
-                unrealized_pl: 500.0,
-                side: "long".to_string(),
-            },
-        ])
+        Ok(vec![AlpacaPosition {
+            symbol: "AAPL".to_string(),
+            qty: 100.0,
+            avg_entry_price: 145.0,
+            market_value: 15000.0,
+            unrealized_pl: 500.0,
+            side: "long".to_string(),
+        }])
     }
 
     /// Submit an order
     pub fn submit_order(&self, order: &AlpacaOrder) -> Result<AlpacaOrderResponse> {
         tracing::info!(
             "Submitting {} order: {} {} @ {:?}",
-            order.side, order.qty, order.symbol, order.limit_price
+            order.side,
+            order.qty,
+            order.symbol,
+            order.limit_price
         );
 
         // Sample order response
@@ -220,7 +209,9 @@ impl AlpacaBroker {
     ) -> Result<DataFrame> {
         tracing::info!(
             "Getting Alpaca bars for {} from {} to {}",
-            symbol, start, end
+            symbol,
+            start,
+            end
         );
 
         let n_days = 252; // Default to 1 year
@@ -519,7 +510,9 @@ mod tests {
     fn test_integration_registry() {
         let registry = IntegrationRegistry::default();
         assert!(registry.get_provider("yahoo_finance").is_some());
-        assert!(registry.list_providers().contains(&"yahoo_finance".to_string()));
+        assert!(registry
+            .list_providers()
+            .contains(&"yahoo_finance".to_string()));
     }
 
     #[test]

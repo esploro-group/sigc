@@ -85,7 +85,9 @@ impl MeanVarianceOptimizer {
     ) -> Result<OptimalPortfolio> {
         let n = assets.len();
         if covariance.len() != n || covariance.iter().any(|row| row.len() != n) {
-            return Err(SigcError::Runtime("Invalid covariance matrix dimensions".into()));
+            return Err(SigcError::Runtime(
+                "Invalid covariance matrix dimensions".into(),
+            ));
         }
 
         // Analytical solution for unconstrained min variance:
@@ -147,12 +149,20 @@ impl MeanVarianceOptimizer {
     ) -> Result<OptimalPortfolio> {
         let n = assets.len();
         if expected_returns.len() != n {
-            return Err(SigcError::Runtime("Expected returns length mismatch".into()));
+            return Err(SigcError::Runtime(
+                "Expected returns length mismatch".into(),
+            ));
         }
 
         // Grid search over different target returns
-        let min_ret = expected_returns.iter().cloned().fold(f64::INFINITY, f64::min);
-        let max_ret = expected_returns.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let min_ret = expected_returns
+            .iter()
+            .cloned()
+            .fold(f64::INFINITY, f64::min);
+        let max_ret = expected_returns
+            .iter()
+            .cloned()
+            .fold(f64::NEG_INFINITY, f64::max);
 
         let mut best_sharpe = f64::NEG_INFINITY;
         let mut best_weights = vec![1.0 / n as f64; n];
@@ -160,12 +170,9 @@ impl MeanVarianceOptimizer {
         for i in 0..20 {
             let target_return = min_ret + (max_ret - min_ret) * i as f64 / 19.0;
 
-            if let Ok(portfolio) = self.efficient_portfolio(
-                assets,
-                expected_returns,
-                covariance,
-                target_return,
-            ) {
+            if let Ok(portfolio) =
+                self.efficient_portfolio(assets, expected_returns, covariance, target_return)
+            {
                 if portfolio.sharpe_ratio > best_sharpe {
                     best_sharpe = portfolio.sharpe_ratio;
                     best_weights = portfolio.weights;
@@ -284,11 +291,7 @@ impl RiskParityOptimizer {
     }
 
     /// Find risk parity portfolio (equal risk contribution)
-    pub fn optimize(
-        &self,
-        assets: &[String],
-        covariance: &[Vec<f64>],
-    ) -> Result<OptimalPortfolio> {
+    pub fn optimize(&self, assets: &[String], covariance: &[Vec<f64>]) -> Result<OptimalPortfolio> {
         let n = assets.len();
 
         // Initialize with equal volatility weights
@@ -389,11 +392,7 @@ impl BlackLitterman {
     }
 
     /// Calculate equilibrium returns from market cap weights
-    pub fn equilibrium_returns(
-        &self,
-        market_weights: &[f64],
-        covariance: &[Vec<f64>],
-    ) -> Vec<f64> {
+    pub fn equilibrium_returns(&self, market_weights: &[f64], covariance: &[Vec<f64>]) -> Vec<f64> {
         let n = market_weights.len();
         let mut pi = vec![0.0; n];
 
@@ -523,11 +522,7 @@ impl HierarchicalRiskParity {
     }
 
     /// Optimize using HRP
-    pub fn optimize(
-        &self,
-        assets: &[String],
-        covariance: &[Vec<f64>],
-    ) -> Result<OptimalPortfolio> {
+    pub fn optimize(&self, assets: &[String], covariance: &[Vec<f64>]) -> Result<OptimalPortfolio> {
         let n = assets.len();
 
         // Calculate correlation from covariance
@@ -642,11 +637,7 @@ impl Default for HierarchicalRiskParity {
 // Helper functions
 
 fn portfolio_return(weights: &[f64], returns: &[f64]) -> f64 {
-    weights
-        .iter()
-        .zip(returns.iter())
-        .map(|(w, r)| w * r)
-        .sum()
+    weights.iter().zip(returns.iter()).map(|(w, r)| w * r).sum()
 }
 
 fn portfolio_variance(weights: &[f64], covariance: &[Vec<f64>]) -> f64 {
@@ -695,7 +686,9 @@ mod tests {
     fn test_max_sharpe() {
         let (assets, returns, covariance) = sample_data();
         let optimizer = MeanVarianceOptimizer::new(0.02);
-        let portfolio = optimizer.max_sharpe(&assets, &returns, &covariance).unwrap();
+        let portfolio = optimizer
+            .max_sharpe(&assets, &returns, &covariance)
+            .unwrap();
 
         // Weights should sum to 1
         let sum: f64 = portfolio.weights.iter().sum();
@@ -742,7 +735,9 @@ mod tests {
         }];
 
         let bl = BlackLitterman::new(2.5, 0.05);
-        let portfolio = bl.optimize(&assets, &market_weights, &covariance, &views).unwrap();
+        let portfolio = bl
+            .optimize(&assets, &market_weights, &covariance, &views)
+            .unwrap();
 
         // Should favor asset A given the bullish view
         assert!(portfolio.weights[0] > 0.3);
@@ -771,7 +766,9 @@ mod tests {
         };
 
         let optimizer = MeanVarianceOptimizer::new(0.02).with_constraints(constraints);
-        let portfolio = optimizer.max_sharpe(&assets, &returns, &covariance).unwrap();
+        let portfolio = optimizer
+            .max_sharpe(&assets, &returns, &covariance)
+            .unwrap();
 
         // All weights should respect constraints
         for w in &portfolio.weights {
@@ -784,7 +781,9 @@ mod tests {
     fn test_optimal_portfolio_map() {
         let (assets, returns, covariance) = sample_data();
         let optimizer = MeanVarianceOptimizer::new(0.02);
-        let portfolio = optimizer.max_sharpe(&assets, &returns, &covariance).unwrap();
+        let portfolio = optimizer
+            .max_sharpe(&assets, &returns, &covariance)
+            .unwrap();
 
         let map = portfolio.weights_map();
         assert!(map.contains_key("A"));

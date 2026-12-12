@@ -245,9 +245,14 @@ impl MmapCache {
         for entry in std::fs::read_dir(&self.cache_dir)
             .map_err(|e| SigcError::Runtime(format!("Failed to read cache dir: {}", e)))?
         {
-            let entry = entry
-                .map_err(|e| SigcError::Runtime(format!("Failed to read entry: {}", e)))?;
-            if entry.path().extension().map(|e| e == "parquet").unwrap_or(false) {
+            let entry =
+                entry.map_err(|e| SigcError::Runtime(format!("Failed to read entry: {}", e)))?;
+            if entry
+                .path()
+                .extension()
+                .map(|e| e == "parquet")
+                .unwrap_or(false)
+            {
                 std::fs::remove_file(entry.path())
                     .map_err(|e| SigcError::Runtime(format!("Failed to remove: {}", e)))?;
             }
@@ -273,10 +278,8 @@ mod tests {
     fn test_chunk_dataframe() {
         let loader = MmapLoader::new().with_chunk_size(10);
 
-        let df = DataFrame::new(vec![
-            Column::new("a".into(), (0..25).collect::<Vec<i32>>()),
-        ])
-        .unwrap();
+        let df =
+            DataFrame::new(vec![Column::new("a".into(), (0..25).collect::<Vec<i32>>())]).unwrap();
 
         let chunks = loader.chunk_dataframe(&df);
         assert_eq!(chunks.len(), 3);
@@ -308,10 +311,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let cache = MmapCache::new(dir.path()).unwrap();
 
-        let df = DataFrame::new(vec![
-            Column::new("x".into(), vec![1.0, 2.0, 3.0]),
-        ])
-        .unwrap();
+        let df = DataFrame::new(vec![Column::new("x".into(), vec![1.0, 2.0, 3.0])]).unwrap();
 
         cache.cache("test", &df).unwrap();
         assert!(cache.contains("test"));

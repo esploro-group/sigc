@@ -81,7 +81,9 @@ impl Cache {
 
     /// Flush pending writes to disk
     pub fn flush(&self) -> Result<()> {
-        self.db.flush().map_err(|e| SigcError::Cache(e.to_string()))?;
+        self.db
+            .flush()
+            .map_err(|e| SigcError::Cache(e.to_string()))?;
         Ok(())
     }
 
@@ -101,7 +103,8 @@ impl Cache {
         match self.get(&key)? {
             Some(bytes) => {
                 let archived = unsafe { rkyv::archived_root::<Ir>(&bytes) };
-                let ir: Ir = archived.deserialize(&mut rkyv::Infallible)
+                let ir: Ir = archived
+                    .deserialize(&mut rkyv::Infallible)
                     .map_err(|_| SigcError::Cache("Deserialization failed".into()))?;
                 debug!(key = %key, "Cache hit for IR");
                 Ok(Some(ir))
@@ -114,7 +117,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sig_types::{IrMetadata, IrNode, Operator, TypeAnnotation, DType, Shape};
+    use sig_types::{DType, IrMetadata, IrNode, Operator, Shape, TypeAnnotation};
 
     #[test]
     fn test_cache_roundtrip() {
@@ -139,18 +142,16 @@ mod tests {
 
         // Create a simple IR
         let ir = Ir {
-            nodes: vec![
-                IrNode {
-                    id: 0,
-                    operator: Operator::Add,
-                    inputs: vec![1, 2],
-                    type_info: TypeAnnotation {
-                        dtype: DType::Float64,
-                        shape: Shape::scalar(),
-                        temporal: sig_types::Temporal::pit(),
-                    },
+            nodes: vec![IrNode {
+                id: 0,
+                operator: Operator::Add,
+                inputs: vec![1, 2],
+                type_info: TypeAnnotation {
+                    dtype: DType::Float64,
+                    shape: Shape::scalar(),
+                    temporal: sig_types::Temporal::pit(),
                 },
-            ],
+            }],
             outputs: vec![0],
             metadata: IrMetadata {
                 source_hash: "test123".to_string(),

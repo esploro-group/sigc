@@ -6,11 +6,11 @@ pub mod ast;
 pub mod diagnostics;
 pub mod parser;
 
-pub use diagnostics::{Diagnostic, DiagnosticCollector, Severity, Position, LocationRange};
+pub use diagnostics::{Diagnostic, DiagnosticCollector, LocationRange, Position, Severity};
 
 use chumsky::Parser;
 use sig_types::{
-    DataDecl as IrDataDecl, DType, Ir, IrMetadata, IrNode, Operator, ParamDecl as IrParamDecl,
+    DType, DataDecl as IrDataDecl, Ir, IrMetadata, IrNode, Operator, ParamDecl as IrParamDecl,
     Result, Shape, SigcError, Temporal, TypeAnnotation,
 };
 use std::collections::HashMap;
@@ -41,13 +41,15 @@ impl Compiler {
                 .iter()
                 .map(|e| {
                     let span = e.span();
-                    let expected: Vec<String> = e.expected()
+                    let expected: Vec<String> = e
+                        .expected()
                         .map(|c| match c {
                             Some(c) => format!("'{}'", c),
                             None => "end of input".to_string(),
                         })
                         .collect();
-                    let found = e.found()
+                    let found = e
+                        .found()
                         .map(|c| format!("'{}'", c))
                         .unwrap_or_else(|| "end of input".to_string());
 
@@ -179,7 +181,10 @@ struct UserMacro {
 fn const_number(expr: &ast::Expr) -> Option<f64> {
     match expr {
         ast::Expr::Number(n) => Some(*n),
-        ast::Expr::UnaryOp { op: ast::UnaryOp::Neg, expr } => const_number(&expr.node).map(|v| -v),
+        ast::Expr::UnaryOp {
+            op: ast::UnaryOp::Neg,
+            expr,
+        } => const_number(&expr.node).map(|v| -v),
         _ => None,
     }
 }
@@ -329,12 +334,15 @@ impl IrLowering {
 
             ast::Expr::Ident(name) => self.symbols.get(name).copied().ok_or_else(|| {
                 // Find similar names for suggestion
-                let similar: Vec<&String> = self.symbols.keys()
+                let similar: Vec<&String> = self
+                    .symbols
+                    .keys()
                     .filter(|k| {
                         // Simple similarity: same prefix or contains
                         k.starts_with(&name.chars().take(2).collect::<String>())
                             || name.starts_with(&k.chars().take(2).collect::<String>())
-                            || k.contains(name) || name.contains(k.as_str())
+                            || k.contains(name)
+                            || name.contains(k.as_str())
                     })
                     .take(3)
                     .collect();
@@ -342,9 +350,15 @@ impl IrLowering {
                 let msg = if similar.is_empty() {
                     format!("Undefined identifier: '{}'", name)
                 } else {
-                    format!("Undefined identifier: '{}'. Did you mean: {}?",
+                    format!(
+                        "Undefined identifier: '{}'. Did you mean: {}?",
                         name,
-                        similar.iter().map(|s| format!("'{}'", s)).collect::<Vec<_>>().join(", "))
+                        similar
+                            .iter()
+                            .map(|s| format!("'{}'", s))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
                 };
                 SigcError::Type(msg)
             }),
@@ -436,7 +450,9 @@ impl IrLowering {
                 Ok(Operator::Pow { exponent: exp })
             }
             "clip" => {
-                let min = self.get_float_kwarg(kwargs, "min").unwrap_or(f64::NEG_INFINITY);
+                let min = self
+                    .get_float_kwarg(kwargs, "min")
+                    .unwrap_or(f64::NEG_INFINITY);
                 let max = self.get_float_kwarg(kwargs, "max").unwrap_or(f64::INFINITY);
                 Ok(Operator::Clip { min, max })
             }
@@ -597,18 +613,75 @@ impl IrLowering {
             _ => {
                 // Suggest similar function names
                 let known = vec![
-                    "abs", "sign", "log", "exp", "pow", "clip", "sqrt", "floor", "ceil", "round",
-                    "min", "max", "gt", "lt", "ge", "le", "eq", "ne", "and", "or", "not", "where",
-                    "is_nan", "fill_nan", "coalesce", "cumsum", "cumprod", "cummax", "cummin",
-                    "lag", "ret", "delta", "rolling_mean", "rolling_std", "rolling_sum",
-                    "rolling_min", "rolling_max", "decay_linear", "ema", "ts_argmax", "ts_argmin",
-                    "ts_rank", "ts_skew", "ts_kurt", "ts_product", "ts_zscore",
-                    "zscore", "rank", "rank_pct", "scale", "demean", "winsor", "neutralize",
-                    "quantile", "bucket", "median", "mad", "rsi", "macd", "atr", "vwap",
+                    "abs",
+                    "sign",
+                    "log",
+                    "exp",
+                    "pow",
+                    "clip",
+                    "sqrt",
+                    "floor",
+                    "ceil",
+                    "round",
+                    "min",
+                    "max",
+                    "gt",
+                    "lt",
+                    "ge",
+                    "le",
+                    "eq",
+                    "ne",
+                    "and",
+                    "or",
+                    "not",
+                    "where",
+                    "is_nan",
+                    "fill_nan",
+                    "coalesce",
+                    "cumsum",
+                    "cumprod",
+                    "cummax",
+                    "cummin",
+                    "lag",
+                    "ret",
+                    "delta",
+                    "rolling_mean",
+                    "rolling_std",
+                    "rolling_sum",
+                    "rolling_min",
+                    "rolling_max",
+                    "decay_linear",
+                    "ema",
+                    "ts_argmax",
+                    "ts_argmin",
+                    "ts_rank",
+                    "ts_skew",
+                    "ts_kurt",
+                    "ts_product",
+                    "ts_zscore",
+                    "zscore",
+                    "rank",
+                    "rank_pct",
+                    "scale",
+                    "demean",
+                    "winsor",
+                    "neutralize",
+                    "quantile",
+                    "bucket",
+                    "median",
+                    "mad",
+                    "rsi",
+                    "macd",
+                    "atr",
+                    "vwap",
                 ];
-                let similar: Vec<&str> = known.iter()
-                    .filter(|k| k.contains(func) || func.contains(*k) ||
-                        k.starts_with(&func.chars().take(3).collect::<String>()))
+                let similar: Vec<&str> = known
+                    .iter()
+                    .filter(|k| {
+                        k.contains(func)
+                            || func.contains(*k)
+                            || k.starts_with(&func.chars().take(3).collect::<String>())
+                    })
                     .take(3)
                     .cloned()
                     .collect();
@@ -616,9 +689,15 @@ impl IrLowering {
                 let msg = if similar.is_empty() {
                     format!("Unknown function: '{}'", func)
                 } else {
-                    format!("Unknown function: '{}'. Did you mean: {}?",
+                    format!(
+                        "Unknown function: '{}'. Did you mean: {}?",
                         func,
-                        similar.iter().map(|s| format!("'{}'", s)).collect::<Vec<_>>().join(", "))
+                        similar
+                            .iter()
+                            .map(|s| format!("'{}'", s))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
                 };
                 Err(SigcError::Type(msg))
             }
@@ -643,7 +722,11 @@ impl IrLowering {
         }
     }
 
-    fn get_int_kwarg(&self, kwargs: &[(String, ast::Spanned<ast::Expr>)], name: &str) -> Option<i32> {
+    fn get_int_kwarg(
+        &self,
+        kwargs: &[(String, ast::Spanned<ast::Expr>)],
+        name: &str,
+    ) -> Option<i32> {
         kwargs.iter().find_map(|(k, v)| {
             if k == name {
                 const_number(&v.node).map(|n| n as i32)
@@ -701,7 +784,11 @@ impl IrLowering {
     }
 
     /// Recursively substitute parameters in an expression
-    fn substitute_expr(&self, expr: &ast::Expr, param_map: &HashMap<String, ast::Expr>) -> ast::Expr {
+    fn substitute_expr(
+        &self,
+        expr: &ast::Expr,
+        param_map: &HashMap<String, ast::Expr>,
+    ) -> ast::Expr {
         match expr {
             ast::Expr::Ident(name) => {
                 if let Some(replacement) = param_map.get(name) {
@@ -730,29 +817,54 @@ impl IrLowering {
             },
             ast::Expr::Call { func, args, kwargs } => ast::Expr::Call {
                 func: func.clone(),
-                args: args.iter().map(|a| ast::Spanned::new(
-                    self.substitute_expr(&a.node, param_map),
-                    a.span.clone(),
-                )).collect(),
-                kwargs: kwargs.iter().map(|(k, v)| (
-                    k.clone(),
-                    ast::Spanned::new(self.substitute_expr(&v.node, param_map), v.span.clone())
-                )).collect(),
+                args: args
+                    .iter()
+                    .map(|a| {
+                        ast::Spanned::new(self.substitute_expr(&a.node, param_map), a.span.clone())
+                    })
+                    .collect(),
+                kwargs: kwargs
+                    .iter()
+                    .map(|(k, v)| {
+                        (
+                            k.clone(),
+                            ast::Spanned::new(
+                                self.substitute_expr(&v.node, param_map),
+                                v.span.clone(),
+                            ),
+                        )
+                    })
+                    .collect(),
             },
-            ast::Expr::MethodCall { object, method, args, kwargs } => ast::Expr::MethodCall {
+            ast::Expr::MethodCall {
+                object,
+                method,
+                args,
+                kwargs,
+            } => ast::Expr::MethodCall {
                 object: Box::new(ast::Spanned::new(
                     self.substitute_expr(&object.node, param_map),
                     object.span.clone(),
                 )),
                 method: method.clone(),
-                args: args.iter().map(|a| ast::Spanned::new(
-                    self.substitute_expr(&a.node, param_map),
-                    a.span.clone(),
-                )).collect(),
-                kwargs: kwargs.iter().map(|(k, v)| (
-                    k.clone(),
-                    ast::Spanned::new(self.substitute_expr(&v.node, param_map), v.span.clone())
-                )).collect(),
+                args: args
+                    .iter()
+                    .map(|a| {
+                        ast::Spanned::new(self.substitute_expr(&a.node, param_map), a.span.clone())
+                    })
+                    .collect(),
+                kwargs: kwargs
+                    .iter()
+                    .map(|(k, v)| {
+                        (
+                            k.clone(),
+                            ast::Spanned::new(
+                                self.substitute_expr(&v.node, param_map),
+                                v.span.clone(),
+                            ),
+                        )
+                    })
+                    .collect(),
             },
             // Literals don't need substitution
             _ => expr.clone(),

@@ -131,7 +131,14 @@ impl ReturnStats {
     pub fn from_returns(returns: &[f64]) -> ReturnStats {
         let n = returns.len();
         if n == 0 {
-            return ReturnStats { n: 0, mean: 0.0, std: 0.0, skew: 0.0, kurt: 3.0, sharpe: 0.0 };
+            return ReturnStats {
+                n: 0,
+                mean: 0.0,
+                std: 0.0,
+                skew: 0.0,
+                kurt: 3.0,
+                sharpe: 0.0,
+            };
         }
         let nf = n as f64;
         let mean = returns.iter().sum::<f64>() / nf;
@@ -145,7 +152,14 @@ impl ReturnStats {
             (0.0, 3.0)
         };
         let sharpe = if std > 0.0 { mean / std } else { 0.0 };
-        ReturnStats { n, mean, std, skew, kurt, sharpe }
+        ReturnStats {
+            n,
+            mean,
+            std,
+            skew,
+            kurt,
+            sharpe,
+        }
     }
 }
 
@@ -256,7 +270,12 @@ pub fn bonferroni_haircut(stats: &ReturnStats, num_tests: usize) -> Haircut {
     } else {
         0.0
     };
-    Haircut { p_single, p_adjusted, haircut_sharpe, haircut_pct }
+    Haircut {
+        p_single,
+        p_adjusted,
+        haircut_sharpe,
+        haircut_pct,
+    }
 }
 
 /// Holm step-down adjusted p-values (controls family-wise error rate).
@@ -415,10 +434,7 @@ pub fn pbo_cscv(matrix: &[Vec<f64>], n_splits: usize) -> Result<PboResult> {
         let best = (0..n_configs)
             .max_by(|&a, &b| is_sharpe[a].partial_cmp(&is_sharpe[b]).unwrap())
             .unwrap();
-        let worse_oos = oos_sharpe
-            .iter()
-            .filter(|&&s| s < oos_sharpe[best])
-            .count();
+        let worse_oos = oos_sharpe.iter().filter(|&&s| s < oos_sharpe[best]).count();
         // Relative rank ω ∈ (0,1): fraction of configs the winner beats OOS.
         let omega = (worse_oos as f64 + 0.5) / n_configs as f64;
         let omega = omega.clamp(1e-6, 1.0 - 1e-6);
@@ -432,7 +448,11 @@ pub fn pbo_cscv(matrix: &[Vec<f64>], n_splits: usize) -> Result<PboResult> {
         0.0
     };
 
-    Ok(PboResult { pbo, n_combinations, logits })
+    Ok(PboResult {
+        pbo,
+        n_combinations,
+        logits,
+    })
 }
 
 /// All size-`k` subsets of `0..n`, as sorted index vectors.
@@ -550,7 +570,8 @@ mod tests {
 
     #[test]
     fn deflation_reduces_confidence_as_trials_grow() {
-        let stats = ReturnStats::from_returns(&vec![0.01, 0.005, 0.012, 0.003, 0.009, 0.007, 0.011]);
+        let stats =
+            ReturnStats::from_returns(&vec![0.01, 0.005, 0.012, 0.003, 0.009, 0.007, 0.011]);
         let dsr_few = deflated_sharpe_ratio(&stats, 2, 0.5);
         let dsr_many = deflated_sharpe_ratio(&stats, 1000, 0.5);
         assert!(dsr_many <= dsr_few, "more trials must not increase the DSR");
@@ -574,7 +595,10 @@ mod tests {
         let near_constant: Vec<f64> = (0..252).map(|i| 0.01 + 1e-6 * (i % 3) as f64).collect();
         let stats = ReturnStats::from_returns(&near_constant);
         let h = bonferroni_haircut(&stats, 100);
-        assert!(h.haircut_sharpe.is_finite(), "haircut Sharpe must be finite");
+        assert!(
+            h.haircut_sharpe.is_finite(),
+            "haircut Sharpe must be finite"
+        );
         assert!(h.haircut_sharpe.abs() <= stats.sharpe.abs() + 1e-9);
         assert!((0.0..=1.0).contains(&h.haircut_pct));
     }
@@ -594,7 +618,10 @@ mod tests {
     fn permutation_pvalue_small_for_strong_signal() {
         let r: Vec<f64> = (0..100).map(|i| 0.01 + 0.001 * (i % 3) as f64).collect();
         let p = permutation_sharpe_pvalue(&r, 2000, 42);
-        assert!(p < 0.01, "strong positive series should be significant, got {p}");
+        assert!(
+            p < 0.01,
+            "strong positive series should be significant, got {p}"
+        );
     }
 
     #[test]
@@ -625,7 +652,9 @@ mod tests {
             let series: Vec<f64> = (0..t)
                 .map(|_| {
                     // cheap deterministic LCG in [-0.5, 0.5)
-                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    seed = seed
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
                     ((seed >> 33) as f64 / (1u64 << 31) as f64) - 0.5
                 })
                 .collect();
@@ -633,7 +662,11 @@ mod tests {
         }
         let res = pbo_cscv(&matrix, 10).unwrap();
         assert_eq!(res.n_combinations, 252);
-        assert!(res.pbo > 0.3, "noise configs should overfit substantially, got {}", res.pbo);
+        assert!(
+            res.pbo > 0.3,
+            "noise configs should overfit substantially, got {}",
+            res.pbo
+        );
     }
 
     #[test]
@@ -644,7 +677,9 @@ mod tests {
 
     #[test]
     fn rigor_report_smoke() {
-        let r: Vec<f64> = (0..252).map(|i| 0.0005 + 0.002 * ((i as f64 * 0.3).sin())).collect();
+        let r: Vec<f64> = (0..252)
+            .map(|i| 0.0005 + 0.002 * ((i as f64 * 0.3).sin()))
+            .collect();
         let rep = RigorReport::compute(&r, 50, 0.25, 252.0);
         assert!(rep.psr >= 0.0 && rep.psr <= 1.0);
         assert!(rep.deflated_sharpe >= 0.0 && rep.deflated_sharpe <= 1.0);

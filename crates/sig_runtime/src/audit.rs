@@ -27,10 +27,7 @@ pub enum AuditEvent {
         cache_hit: bool,
     },
     /// Signal compilation failed
-    CompileFailed {
-        source_hash: String,
-        error: String,
-    },
+    CompileFailed { source_hash: String, error: String },
     /// Backtest started
     BacktestStart {
         signal_hash: String,
@@ -47,10 +44,7 @@ pub enum AuditEvent {
         duration_ms: u64,
     },
     /// Backtest failed
-    BacktestFailed {
-        signal_hash: String,
-        error: String,
-    },
+    BacktestFailed { signal_hash: String, error: String },
     /// Data loaded
     DataLoaded {
         source: String,
@@ -90,10 +84,13 @@ pub struct AuditLogger {
 impl AuditLogger {
     /// Create a new audit logger
     pub fn new() -> Self {
-        let session_id = format!("{:x}", SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0));
+        let session_id = format!(
+            "{:x}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
 
         AuditLogger {
             session_id,
@@ -104,15 +101,15 @@ impl AuditLogger {
 
     /// Create a logger that writes to a file
     pub fn with_file(path: PathBuf) -> std::io::Result<Self> {
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)?;
+        let file = OpenOptions::new().create(true).append(true).open(&path)?;
 
-        let session_id = format!("{:x}", SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0));
+        let session_id = format!(
+            "{:x}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
 
         Ok(AuditLogger {
             session_id,
@@ -146,7 +143,12 @@ impl AuditLogger {
             AuditEvent::CompileStart { source_hash, .. } => {
                 tracing::info!(target: "audit", event = "compile_start", source_hash = %source_hash);
             }
-            AuditEvent::CompileComplete { source_hash, node_count, duration_ms, cache_hit } => {
+            AuditEvent::CompileComplete {
+                source_hash,
+                node_count,
+                duration_ms,
+                cache_hit,
+            } => {
                 tracing::info!(target: "audit", event = "compile_complete",
                     source_hash = %source_hash, nodes = node_count,
                     duration_ms = duration_ms, cache_hit = cache_hit);
@@ -155,11 +157,21 @@ impl AuditLogger {
                 tracing::error!(target: "audit", event = "compile_failed",
                     source_hash = %source_hash, error = %error);
             }
-            AuditEvent::BacktestStart { signal_hash, start_date, end_date, .. } => {
+            AuditEvent::BacktestStart {
+                signal_hash,
+                start_date,
+                end_date,
+                ..
+            } => {
                 tracing::info!(target: "audit", event = "backtest_start",
                     signal_hash = %signal_hash, start = %start_date, end = %end_date);
             }
-            AuditEvent::BacktestComplete { signal_hash, total_return, sharpe_ratio, .. } => {
+            AuditEvent::BacktestComplete {
+                signal_hash,
+                total_return,
+                sharpe_ratio,
+                ..
+            } => {
                 tracing::info!(target: "audit", event = "backtest_complete",
                     signal_hash = %signal_hash,
                     return_pct = total_return * 100.0,
@@ -169,15 +181,28 @@ impl AuditLogger {
                 tracing::error!(target: "audit", event = "backtest_failed",
                     signal_hash = %signal_hash, error = %error);
             }
-            AuditEvent::DataLoaded { source, rows, columns } => {
+            AuditEvent::DataLoaded {
+                source,
+                rows,
+                columns,
+            } => {
                 tracing::debug!(target: "audit", event = "data_loaded",
                     source = %source, rows = rows, columns = columns);
             }
-            AuditEvent::CacheOperation { operation, key, hit } => {
+            AuditEvent::CacheOperation {
+                operation,
+                key,
+                hit,
+            } => {
                 tracing::debug!(target: "audit", event = "cache_op",
                     op = %operation, key = %key, hit = hit);
             }
-            AuditEvent::Optimization { signal_hash, combinations_tested, best_sharpe, .. } => {
+            AuditEvent::Optimization {
+                signal_hash,
+                combinations_tested,
+                best_sharpe,
+                ..
+            } => {
                 tracing::info!(target: "audit", event = "optimization",
                     signal_hash = %signal_hash,
                     combinations = combinations_tested,

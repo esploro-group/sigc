@@ -91,10 +91,8 @@ impl BenchmarkAnalyzer {
         };
 
         // Capture ratios
-        let (up_capture, down_capture) = Self::calculate_capture_ratios(
-            portfolio_returns,
-            benchmark_returns,
-        );
+        let (up_capture, down_capture) =
+            Self::calculate_capture_ratios(portfolio_returns, benchmark_returns);
 
         Ok(BenchmarkMetrics {
             alpha,
@@ -240,8 +238,12 @@ mod tests {
 
     fn sample_returns() -> (Vec<f64>, Vec<f64>) {
         // Portfolio slightly outperforming benchmark with higher beta
-        let benchmark = vec![0.01, -0.005, 0.02, -0.01, 0.015, -0.008, 0.012, 0.005, -0.003, 0.008];
-        let portfolio = vec![0.012, -0.006, 0.025, -0.012, 0.018, -0.01, 0.014, 0.006, -0.004, 0.01];
+        let benchmark = vec![
+            0.01, -0.005, 0.02, -0.01, 0.015, -0.008, 0.012, 0.005, -0.003, 0.008,
+        ];
+        let portfolio = vec![
+            0.012, -0.006, 0.025, -0.012, 0.018, -0.01, 0.014, 0.006, -0.004, 0.01,
+        ];
         (portfolio, benchmark)
     }
 

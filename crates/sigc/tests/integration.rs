@@ -110,7 +110,10 @@ portfolio main:
     // Create mock input data
     let mut inputs: HashMap<String, polars::prelude::Series> = HashMap::new();
     let prices: Vec<f64> = (0..100).map(|i| 100.0 + i as f64 * 0.5).collect();
-    inputs.insert("prices".to_string(), polars::prelude::Series::new("prices".into(), prices));
+    inputs.insert(
+        "prices".to_string(),
+        polars::prelude::Series::new("prices".into(), prices),
+    );
 
     // Execute IR
     let mut engine = sig_runtime::Engine::new();
@@ -179,10 +182,19 @@ portfolio main:
 fn test_data_format_detection() {
     use sig_runtime::DataFormat;
 
-    assert!(matches!(DataFormat::from_path("data.parquet"), DataFormat::Parquet));
+    assert!(matches!(
+        DataFormat::from_path("data.parquet"),
+        DataFormat::Parquet
+    ));
     assert!(matches!(DataFormat::from_path("data.csv"), DataFormat::Csv));
-    assert!(matches!(DataFormat::from_path("s3://bucket/key.parquet"), DataFormat::Parquet));
-    assert!(matches!(DataFormat::from_path("data.csv.gz"), DataFormat::Csv));
+    assert!(matches!(
+        DataFormat::from_path("s3://bucket/key.parquet"),
+        DataFormat::Parquet
+    ));
+    assert!(matches!(
+        DataFormat::from_path("data.csv.gz"),
+        DataFormat::Csv
+    ));
 }
 
 #[test]
@@ -210,9 +222,18 @@ portfolio p:
     let report = runtime.run_ir(&ir).unwrap();
 
     // Check that metrics are reasonable
-    assert!(report.metrics.max_drawdown >= 0.0, "Drawdown should be non-negative");
-    assert!(report.metrics.max_drawdown <= 1.0, "Drawdown should be <= 100%");
-    assert!(report.metrics.turnover >= 0.0, "Turnover should be non-negative");
+    assert!(
+        report.metrics.max_drawdown >= 0.0,
+        "Drawdown should be non-negative"
+    );
+    assert!(
+        report.metrics.max_drawdown <= 1.0,
+        "Drawdown should be <= 100%"
+    );
+    assert!(
+        report.metrics.turnover >= 0.0,
+        "Turnover should be non-negative"
+    );
 }
 
 #[test]
@@ -303,7 +324,11 @@ portfolio main:
 
     let mut runtime = sig_runtime::Runtime::new();
     let result = runtime.run_ir(&ir);
-    assert!(result.is_ok(), "All basic operators should work: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "All basic operators should work: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -333,7 +358,11 @@ portfolio main:
 
     let mut runtime = sig_runtime::Runtime::new();
     let result = runtime.run_ir(&ir);
-    assert!(result.is_ok(), "Rolling operators should work: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Rolling operators should work: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -361,7 +390,11 @@ portfolio main:
 
     let mut runtime = sig_runtime::Runtime::new();
     let result = runtime.run_ir(&ir);
-    assert!(result.is_ok(), "Arithmetic operators should work: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Arithmetic operators should work: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -391,7 +424,11 @@ portfolio main:
 
     let results = grid.optimize(&ir, &mut runtime, "sharpe").unwrap();
 
-    assert_eq!(results.len(), 3, "Should have result for each parameter value");
+    assert_eq!(
+        results.len(),
+        3,
+        "Should have result for each parameter value"
+    );
     // Results should be sorted by metric
     assert!(results[0].metrics.sharpe_ratio >= results[1].metrics.sharpe_ratio);
 }
@@ -582,13 +619,15 @@ fn test_turnover_calculation() {
     let weights = df! {
         "A" => &[0.5, 0.3, 0.4],
         "B" => &[-0.5, -0.3, -0.4]
-    }.unwrap();
+    }
+    .unwrap();
 
     // Create simple prices (constant returns)
     let prices = df! {
         "A" => &[100.0, 101.0, 102.0],
         "B" => &[100.0, 99.0, 98.0]
-    }.unwrap();
+    }
+    .unwrap();
 
     let plan = sig_types::BacktestPlan {
         ir: sig_types::Ir {
@@ -687,8 +726,10 @@ fn test_walk_forward_optimization() {
 
 #[test]
 fn test_simd_kernels() {
-    use sig_runtime::{rolling_mean_simd, rolling_std_simd, cumsum_simd, ema_simd, KernelDispatcher};
     use polars::prelude::*;
+    use sig_runtime::{
+        cumsum_simd, ema_simd, rolling_mean_simd, rolling_std_simd, KernelDispatcher,
+    };
 
     let values: Vec<f64> = (1..=100).map(|x| x as f64).collect();
     let series = Series::new("test".into(), values);
@@ -718,7 +759,7 @@ fn test_simd_kernels() {
 
 #[test]
 fn test_incremental_computation() {
-    use sig_runtime::{IncrementalCompute, RollingMeanState, EmaState};
+    use sig_runtime::{EmaState, IncrementalCompute, RollingMeanState};
 
     // Test rolling mean state
     let mut state = RollingMeanState::new(5);
@@ -769,14 +810,18 @@ fn test_runtime_config() {
 
 #[test]
 fn test_data_quality_validation() {
-    use sig_runtime::{DataQualityValidator, MissingDataCheck, OutlierCheck, OutlierMethod};
     use polars::prelude::*;
+    use sig_runtime::{DataQualityValidator, MissingDataCheck, OutlierCheck, OutlierMethod};
 
     // Create test data with some issues
     let df = DataFrame::new(vec![
         Column::new("price".into(), vec![100.0, 101.0, 102.0, 103.0, 104.0]),
-        Column::new("volume".into(), vec![1000.0, 1100.0, 1200.0, 1300.0, 1400.0]),
-    ]).unwrap();
+        Column::new(
+            "volume".into(),
+            vec![1000.0, 1100.0, 1200.0, 1300.0, 1400.0],
+        ),
+    ])
+    .unwrap();
 
     // Test missing data check
     let check = MissingDataCheck {
@@ -784,8 +829,7 @@ fn test_data_quality_validation() {
         columns: vec!["price".into()],
     };
 
-    let validator = DataQualityValidator::new()
-        .add(Box::new(check));
+    let validator = DataQualityValidator::new().add(Box::new(check));
 
     let result = validator.validate(&df).unwrap();
     assert!(result.passed);
@@ -797,8 +841,7 @@ fn test_data_quality_validation() {
         max_outlier_pct: 10.0,
     };
 
-    let validator2 = DataQualityValidator::new()
-        .add(Box::new(outlier_check));
+    let validator2 = DataQualityValidator::new().add(Box::new(outlier_check));
     let result2 = validator2.validate(&df).unwrap();
     assert!(result2.passed);
 }
