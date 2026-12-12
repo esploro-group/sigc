@@ -4,18 +4,31 @@ Full IDE support for sigc development.
 
 ## Installation
 
-### From Marketplace
-
-1. Open VSCode
-2. Go to Extensions (Ctrl+Shift+X)
-3. Search for "sigc"
-4. Click Install
-
-### From Command Line
+The extension is not on the Visual Studio Marketplace yet. Install the VSIX that
+ships in the repository, then point it at the language server:
 
 ```bash
-code --install-extension skelf-Research.sigc-vscode
+git clone https://github.com/esploro-group/sigc.git && cd sigc
+code --install-extension editors/vscode/sigc-0.1.0.vsix
+
+# Build the language server (sigc-lsp) and note its path
+cargo install --path crates/sig_lsp
+which sigc-lsp
 ```
+
+Then set `sigc.server.path` in your VS Code settings to that path, for example:
+
+```json
+{ "sigc.server.path": "/home/you/.cargo/bin/sigc-lsp" }
+```
+
+Without `sigc.server.path` you still get syntax highlighting and snippets;
+diagnostics, hover, completion and go-to-definition come from `sigc-lsp`.
+
+!!! note "Marketplace"
+    The marketplace identifier will be `skelf-Research.sigc-vscode` once the
+    extension is published. Until then, `code --install-extension
+    skelf-Research.sigc-vscode` will not find it.
 
 ## Features
 

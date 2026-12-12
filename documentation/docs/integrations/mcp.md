@@ -1,0 +1,132 @@
+# MCP server (AI assistants)
+
+`sigc mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io)
+server over stdio. Any MCP client (Claude Code, Claude Desktop, Cursor,
+VS Code, or your own agent) can then look up sigc syntax, compile strategies
+and run backtests without leaving the conversation.
+
+The server is built into the `sigc` binary (Rust 1.88+). It has no network
+listener, and every tool is read-only.
+
+## Tools
+
+| Tool | Arguments | Returns |
+|------|-----------|---------|
+| `check_strategy` | `source` (text) or `path` (a `.sig` file) | `ok`, structured diagnostics (message, line, column), node count, parameters, declared data sources. Look-ahead bias is a compile error. |
+| `run_backtest` | `source` or `path`; `dataset`: `sample` (default), `synthetic` or `declared`; `trials` and `trial_sharpe_variance` (for the deflated Sharpe) | Total/annualised return, Sharpe, max drawdown, turnover, Sortino, Calmar, win rate, plus probabilistic and deflated Sharpe and a permutation p-value. Always states which dataset was used. |
+| `explain_operator` | `name` (optional), `category` (optional) | One operator's syntax, description and example, or every documented operator by category |
+| `language_reference` | none | The language reference as Markdown |
+| `list_examples` | `category` (optional) | The bundled strategy library |
+| `get_example` | `name` | Source of one example strategy |
+
+**Datasets.** `sample` is the bundled illustrative file
+`docs/examples/data/sample_prices.csv` (5 tickers, 105 trading days in 2024).
+`synthetic` is a deterministic random walk (252 bars x 10 assets).
+`declared` loads the first file in the strategy's `data:` block, resolved
+against `--root`; if it is missing the tool returns an error rather than
+silently substituting synthetic data. None of these are a basis for judging a
+strategy; they exist to exercise the toolchain.
+
+**Safety.** `path` arguments only read files ending in `.sig`. The server never
+writes files, places orders or opens network connections, except that
+`dataset: "declared"` will fetch an `s3://` or `https://` data source if the
+strategy names one.
+
+## Install
+
+```bash
+cargo install --git https://github.com/esploro-group/sigc sigc
+sigc mcp --help
+```
+
+`--root <dir>` sets the directory that relative `.sig` and data paths resolve
+against (default: the directory the client starts the server in). Logs go to
+stderr; set `SIGC_LOG=debug` for more.
+
+## Client configuration
+
+=== "Claude Code"
+
+    ```bash
+    claude mcp add sigc -- sigc mcp
+    # or pin the project root
+    claude mcp add sigc -- sigc mcp --root /path/to/your/strategies
+    ```
+
+=== "Claude Desktop"
+
+    `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or
+    `%APPDATA%\Claude\claude_desktop_config.json` (Windows):
+
+    ```json
+    {
+      "mcpServers": {
+        "sigc": {
+          "command": "sigc",
+          "args": ["mcp", "--root", "/path/to/your/strategies"]
+        }
+      }
+    }
+    ```
+
+    Claude Desktop may not inherit your shell `PATH`; if `sigc` is not found,
+    use the absolute path (`which sigc`, usually `~/.cargo/bin/sigc`).
+
+=== "Cursor"
+
+    `.cursor/mcp.json` in your project (or `~/.cursor/mcp.json`):
+
+    ```json
+    {
+      "mcpServers": {
+        "sigc": {
+          "command": "sigc",
+          "args": ["mcp"]
+        }
+      }
+    }
+    ```
+
+=== "VS Code"
+
+    `.vscode/mcp.json` in your workspace:
+
+    ```json
+    {
+      "servers": {
+        "sigc": {
+          "type": "stdio",
+          "command": "sigc",
+          "args": ["mcp", "--root", "${workspaceFolder}"]
+        }
+      }
+    }
+    ```
+
+## Use it from code
+
+Python with the official MCP SDK, no LLM involved
+([`examples/agents/mcp_client.py`](https://github.com/esploro-group/sigc/blob/main/examples/agents/mcp_client.py)):
+
+```bash
+uv run examples/agents/mcp_client.py
+```
+
+A Claude Agent SDK agent that writes, checks and backtests a strategy through
+the server ([`examples/agents/claude_agent.py`](https://github.com/esploro-group/sigc/blob/main/examples/agents/claude_agent.py);
+needs the `claude` CLI and credentials, and makes billed model calls):
+
+```bash
+uv run examples/agents/claude_agent.py "Write a 20-day mean-reversion signal"
+```
+
+## Testing
+
+```bash
+cargo test -p sig_mcp            # unit tests + JSON-RPC protocol tests
+python3 scripts/mcp_smoke.py     # spawns `sigc mcp` and calls every tool over stdio
+```
+
+The registry manifest is
+[`mcp/server.json`](https://github.com/esploro-group/sigc/blob/main/mcp/server.json)
+(name `io.github.esploro-group/sigc`).

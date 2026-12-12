@@ -49,13 +49,13 @@ async def main() -> None:
             report = json.loads(check.content[0].text)
             print("compiles:", report["ok"], "| IR nodes:", report["nodes"])
 
-            bt = await session.call_tool("run_backtest", {"source": STRATEGY, "trials": 3})
+            bt = await session.call_tool("run_backtest", {"source": STRATEGY})
             result = json.loads(bt.content[0].text)
             d, m = result["dataset"], result["metrics"]
             print(f"dataset: {d['kind']} ({d['rows']} rows, {len(d['assets'])} assets, "
                   f"{d['first_date']}..{d['last_date']})")
             print(f"sharpe {m['sharpe_ratio']:.2f} | max drawdown {m['max_drawdown']:.2%} "
-                  f"| deflated Sharpe (3 trials) {result['rigor']['deflated_sharpe_ratio']:.2f}")
+                  f"| P(Sharpe > 0) {result['rigor']['probabilistic_sharpe_ratio']:.2f}")
 
 
 if __name__ == "__main__":
