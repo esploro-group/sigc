@@ -1,0 +1,100 @@
+# Contributing to sigc
+
+Thanks for helping. sigc is a Rust workspace (compiler, runtime, CLI, language
+server, MCP server, Python bindings) plus a VS Code extension and an MkDocs
+site. Bug reports, operator implementations, example strategies and doc fixes
+are all welcome.
+
+For anything larger than a bug fix, please open an issue or a
+[discussion](https://github.com/esploro-group/sigc/discussions) first so we
+can agree on the approach before you write code.
+
+## Development setup
+
+You need a recent stable Rust toolchain (the MCP server needs Rust 1.88 or
+newer) and, for the Python bindings, Python 3.9 to 3.12 with
+[maturin](https://www.maturin.rs/).
+
+```bash
+git clone https://github.com/esploro-group/sigc.git
+cd sigc
+cargo build
+cargo test --workspace --exclude pysigc
+```
+
+Run the same checks CI runs before you push:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy -p sig_mcp --all-targets -- -D warnings   # new code: no warnings
+cargo clippy --workspace --exclude pysigc --all-targets  # older crates: don't add new warnings
+cargo test --workspace --exclude pysigc
+scripts/smoke.sh            # CLI + MCP end-to-end smoke test
+```
+
+`pysigc` is a PyO3 extension module, so it is built and tested with maturin
+rather than plain `cargo test`:
+
+```bash
+uv venv --python 3.12 .venv && . .venv/bin/activate
+uv pip install maturin pytest
+maturin develop -m crates/pysigc/Cargo.toml
+pytest crates/pysigc/tests
+```
+
+## Where things live
+
+| Path | What |
+|------|------|
+| `crates/sig_compiler` | Parser, type checker, look-ahead (temporal) checks, IR lowering |
+| `crates/sig_runtime` | Operators, backtester, data loaders, production features |
+| `crates/sig_types` | Shared IR and error types |
+| `crates/sig_cache` | Content-addressed cache (sled + blake3) |
+| `crates/sigc` | The `sigc` CLI and daemon |
+| `crates/sig_lsp` | `sigc-lsp`, the language server |
+| `crates/sig_mcp` | The MCP server behind `sigc mcp` |
+| `crates/pysigc` | Python bindings |
+| `editors/vscode` | VS Code extension |
+| `strategies/`, `examples/` | Example `.sig` programs (all compiled in tests) |
+| `documentation/` | MkDocs source for docs.esploro.group/sigc |
+
+## Conventions
+
+- **Tests with every change.** New operators need a unit test in
+  `sig_runtime` and an entry in `docs/reference/operators-table.md`. New
+  example strategies must compile (`crates/sigc/tests/strategies.rs`).
+- **MCP assets.** The MCP server embeds copies of the operator table,
+  language reference, sample data and the strategy library. After editing any
+  of those, run `scripts/sync-mcp-assets.sh`; the `assets_match_repo` test
+  fails until you do.
+- **No unverifiable numbers.** Docs and READMEs must not quote performance or
+  backtest figures unless they come from a run you can reproduce, with the
+  dataset and command stated.
+- **Not investment advice.** Example strategies illustrate the language. Keep
+  wording descriptive ("ranks stocks by 12-month return"), not promotional.
+- **Commits.** Small, focused commits with an imperative subject line
+  ("Add ts_skew operator"), and a body that explains why.
+
+## Documentation
+
+The docs site is built with MkDocs Material from `documentation/`:
+
+```bash
+uv run --with mkdocs-material mkdocs serve -f documentation/mkdocs.yml
+```
+
+The built site in `documentation/site/` is committed. If you change pages
+under `documentation/docs/`, rebuild it with
+`mkdocs build -f documentation/mkdocs.yml` and commit the result.
+
+## Licence
+
+By contributing you agree that your contributions are dual-licensed under the
+MIT and Apache-2.0 licences, the same terms as the project (see
+[LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)).
+
+## Conduct and security
+
+Please follow the [code of conduct](CODE_OF_CONDUCT.md). Report security
+issues privately as described in [SECURITY.md](SECURITY.md), not in public
+issues.
