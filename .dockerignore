@@ -1,0 +1,6 @@
+target/
+.git/
+editors/vscode/node_modules/
+documentation/site/
+*.env
+.venv/
