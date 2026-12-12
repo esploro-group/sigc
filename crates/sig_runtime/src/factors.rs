@@ -68,7 +68,9 @@ impl FamaFrench {
     pub fn calculate_exposures(&self, returns: &Series, window: usize) -> Result<FactorExposures> {
         let n = returns.len();
         if n < window {
-            return Err(SigcError::Runtime("Not enough data for factor regression".into()));
+            return Err(SigcError::Runtime(
+                "Not enough data for factor regression".into(),
+            ));
         }
 
         let ret_values = series_to_vec(returns)?;
@@ -117,7 +119,11 @@ impl FamaFrench {
     }
 
     /// Decompose returns into factor contributions
-    pub fn decompose_returns(&self, returns: &Series, exposures: &FactorExposures) -> Result<ReturnDecomposition> {
+    pub fn decompose_returns(
+        &self,
+        returns: &Series,
+        exposures: &FactorExposures,
+    ) -> Result<ReturnDecomposition> {
         let n = returns.len();
 
         let ret_values = series_to_vec(returns)?;
@@ -238,7 +244,8 @@ impl BarraModel {
         self.style_factors.insert("momentum".to_string(), momentum);
         self.style_factors.insert("value".to_string(), value);
         self.style_factors.insert("size".to_string(), size);
-        self.style_factors.insert("volatility".to_string(), volatility);
+        self.style_factors
+            .insert("volatility".to_string(), volatility);
         self.style_factors.insert("quality".to_string(), quality);
         self.style_factors.insert("growth".to_string(), growth);
     }
@@ -352,10 +359,8 @@ impl FactorBuilder {
             .map(|(e, p)| if *p != 0.0 { e / p } else { 0.0 })
             .collect();
 
-        self.factors.insert(
-            "value".to_string(),
-            Series::new("value".into(), value),
-        );
+        self.factors
+            .insert("value".to_string(), Series::new("value".into(), value));
         Ok(self)
     }
 
@@ -364,10 +369,8 @@ impl FactorBuilder {
         let values = series_to_vec(market_cap)?;
         let size: Vec<f64> = values.iter().map(|v| v.ln()).collect();
 
-        self.factors.insert(
-            "size".to_string(),
-            Series::new("size".into(), size),
-        );
+        self.factors
+            .insert("size".to_string(), Series::new("size".into(), size));
         Ok(self)
     }
 
@@ -380,7 +383,8 @@ impl FactorBuilder {
         for i in (window - 1)..n {
             let slice = &values[(i + 1 - window)..=i];
             let mean: f64 = slice.iter().sum::<f64>() / window as f64;
-            let variance: f64 = slice.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (window - 1) as f64;
+            let variance: f64 =
+                slice.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (window - 1) as f64;
             vol.push(variance.sqrt());
         }
 
@@ -413,7 +417,10 @@ pub struct FactorAnalysis {
 }
 
 /// Analyze factor performance
-pub fn analyze_factors(factors: &HashMap<String, Series>, _window: usize) -> Result<FactorAnalysis> {
+pub fn analyze_factors(
+    factors: &HashMap<String, Series>,
+    _window: usize,
+) -> Result<FactorAnalysis> {
     let factor_names: Vec<String> = factors.keys().cloned().collect();
     let n_factors = factor_names.len();
 
@@ -426,13 +433,19 @@ pub fn analyze_factors(factors: &HashMap<String, Series>, _window: usize) -> Res
         let mean: f64 = values.iter().filter(|v| !v.is_nan()).sum::<f64>()
             / values.iter().filter(|v| !v.is_nan()).count() as f64;
 
-        let variance: f64 = values.iter()
+        let variance: f64 = values
+            .iter()
             .filter(|v| !v.is_nan())
             .map(|v| (v - mean).powi(2))
-            .sum::<f64>() / values.iter().filter(|v| !v.is_nan()).count() as f64;
+            .sum::<f64>()
+            / values.iter().filter(|v| !v.is_nan()).count() as f64;
 
         let std = variance.sqrt();
-        let sharpe = if std > 0.0 { mean / std * (252.0_f64).sqrt() } else { 0.0 };
+        let sharpe = if std > 0.0 {
+            mean / std * (252.0_f64).sqrt()
+        } else {
+            0.0
+        };
 
         factor_returns.insert(name.clone(), mean * 252.0);
         factor_sharpe.insert(name.clone(), sharpe);
@@ -576,9 +589,7 @@ mod tests {
     fn test_factor_builder() {
         let prices = Series::new("prices".into(), vec![100.0, 102.0, 101.0, 105.0, 103.0]);
 
-        let builder = FactorBuilder::new()
-            .momentum_factor(&prices, 2)
-            .unwrap();
+        let builder = FactorBuilder::new().momentum_factor(&prices, 2).unwrap();
 
         let factors = builder.build();
         assert!(factors.contains_key("momentum"));

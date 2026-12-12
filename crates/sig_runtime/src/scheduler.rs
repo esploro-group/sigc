@@ -188,14 +188,15 @@ impl MemoryScheduler {
             .unwrap()
             .as_secs();
 
-        let jobs = self.jobs.read()
+        let jobs = self
+            .jobs
+            .read()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
 
         let due: Vec<Job> = jobs
             .values()
             .filter(|job| {
-                job.status == JobStatus::Pending
-                    && job.next_run.map(|t| t <= now).unwrap_or(false)
+                job.status == JobStatus::Pending && job.next_run.map(|t| t <= now).unwrap_or(false)
             })
             .cloned()
             .collect();
@@ -205,7 +206,9 @@ impl MemoryScheduler {
 
     /// Update job status
     pub fn update_status(&self, job_id: &str, status: JobStatus) -> Result<()> {
-        let mut jobs = self.jobs.write()
+        let mut jobs = self
+            .jobs
+            .write()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
 
         if let Some(job) = jobs.get_mut(job_id) {
@@ -216,7 +219,7 @@ impl MemoryScheduler {
                     SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .unwrap()
-                        .as_secs()
+                        .as_secs(),
                 );
             }
         }
@@ -271,7 +274,9 @@ impl JobScheduler for MemoryScheduler {
         // Calculate initial next run
         job.next_run = self.calculate_next_run(&job);
 
-        let mut jobs = self.jobs.write()
+        let mut jobs = self
+            .jobs
+            .write()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
 
         jobs.insert(id.clone(), job);
@@ -279,7 +284,9 @@ impl JobScheduler for MemoryScheduler {
     }
 
     fn cancel(&self, job_id: &str) -> Result<bool> {
-        let mut jobs = self.jobs.write()
+        let mut jobs = self
+            .jobs
+            .write()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
 
         if let Some(job) = jobs.get_mut(job_id) {
@@ -291,21 +298,27 @@ impl JobScheduler for MemoryScheduler {
     }
 
     fn status(&self, job_id: &str) -> Result<Option<JobStatus>> {
-        let jobs = self.jobs.read()
+        let jobs = self
+            .jobs
+            .read()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
 
         Ok(jobs.get(job_id).map(|j| j.status))
     }
 
     fn get(&self, job_id: &str) -> Result<Option<Job>> {
-        let jobs = self.jobs.read()
+        let jobs = self
+            .jobs
+            .read()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
 
         Ok(jobs.get(job_id).cloned())
     }
 
     fn list(&self) -> Result<Vec<Job>> {
-        let jobs = self.jobs.read()
+        let jobs = self
+            .jobs
+            .read()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
 
         Ok(jobs.values().cloned().collect())
@@ -341,23 +354,33 @@ impl Default for CronScheduler {
 
 impl JobScheduler for CronScheduler {
     fn submit(&self, _job: Job) -> Result<String> {
-        Err(SigcError::Runtime("Cron scheduler not yet implemented".into()))
+        Err(SigcError::Runtime(
+            "Cron scheduler not yet implemented".into(),
+        ))
     }
 
     fn cancel(&self, _job_id: &str) -> Result<bool> {
-        Err(SigcError::Runtime("Cron scheduler not yet implemented".into()))
+        Err(SigcError::Runtime(
+            "Cron scheduler not yet implemented".into(),
+        ))
     }
 
     fn status(&self, _job_id: &str) -> Result<Option<JobStatus>> {
-        Err(SigcError::Runtime("Cron scheduler not yet implemented".into()))
+        Err(SigcError::Runtime(
+            "Cron scheduler not yet implemented".into(),
+        ))
     }
 
     fn get(&self, _job_id: &str) -> Result<Option<Job>> {
-        Err(SigcError::Runtime("Cron scheduler not yet implemented".into()))
+        Err(SigcError::Runtime(
+            "Cron scheduler not yet implemented".into(),
+        ))
     }
 
     fn list(&self) -> Result<Vec<Job>> {
-        Err(SigcError::Runtime("Cron scheduler not yet implemented".into()))
+        Err(SigcError::Runtime(
+            "Cron scheduler not yet implemented".into(),
+        ))
     }
 
     fn name(&self) -> &str {
@@ -479,8 +502,12 @@ mod tests {
     fn test_job_list() {
         let scheduler = MemoryScheduler::new();
 
-        scheduler.submit(Job::new("j1", "Job 1", Schedule::Interval(60), "cmd1")).unwrap();
-        scheduler.submit(Job::new("j2", "Job 2", Schedule::Interval(120), "cmd2")).unwrap();
+        scheduler
+            .submit(Job::new("j1", "Job 1", Schedule::Interval(60), "cmd1"))
+            .unwrap();
+        scheduler
+            .submit(Job::new("j2", "Job 2", Schedule::Interval(120), "cmd2"))
+            .unwrap();
 
         let jobs = scheduler.list().unwrap();
         assert_eq!(jobs.len(), 2);

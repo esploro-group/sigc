@@ -2,7 +2,7 @@
 //!
 //! Stores and retrieves backtest results from various backends.
 
-use sig_types::{BacktestReport, BacktestMetrics, Result, SigcError};
+use sig_types::{BacktestMetrics, BacktestReport, Result, SigcError};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -120,20 +120,26 @@ impl Default for MemoryResultStore {
 impl ResultStore for MemoryResultStore {
     fn store(&self, report: &BacktestReport, metadata: ResultMetadata) -> Result<ResultId> {
         let id = metadata.id.clone();
-        let mut results = self.results.write()
+        let mut results = self
+            .results
+            .write()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
         results.insert(id.clone(), (report.clone(), metadata));
         Ok(id)
     }
 
     fn get(&self, id: &ResultId) -> Result<Option<(BacktestReport, ResultMetadata)>> {
-        let results = self.results.read()
+        let results = self
+            .results
+            .read()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
         Ok(results.get(id).cloned())
     }
 
     fn query(&self, query: &ResultQuery) -> Result<Vec<ResultMetadata>> {
-        let results = self.results.read()
+        let results = self
+            .results
+            .read()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
 
         let mut matched: Vec<ResultMetadata> = results
@@ -183,10 +189,14 @@ impl ResultStore for MemoryResultStore {
         if let Some(ref order_by) = query.order_by {
             match order_by.as_str() {
                 "sharpe_ratio" => matched.sort_by(|a, b| {
-                    b.sharpe_ratio.partial_cmp(&a.sharpe_ratio).unwrap_or(std::cmp::Ordering::Equal)
+                    b.sharpe_ratio
+                        .partial_cmp(&a.sharpe_ratio)
+                        .unwrap_or(std::cmp::Ordering::Equal)
                 }),
                 "total_return" => matched.sort_by(|a, b| {
-                    b.total_return.partial_cmp(&a.total_return).unwrap_or(std::cmp::Ordering::Equal)
+                    b.total_return
+                        .partial_cmp(&a.total_return)
+                        .unwrap_or(std::cmp::Ordering::Equal)
                 }),
                 "created_at" => matched.sort_by(|a, b| b.created_at.cmp(&a.created_at)),
                 _ => {}
@@ -202,13 +212,17 @@ impl ResultStore for MemoryResultStore {
     }
 
     fn delete(&self, id: &ResultId) -> Result<bool> {
-        let mut results = self.results.write()
+        let mut results = self
+            .results
+            .write()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
         Ok(results.remove(id).is_some())
     }
 
     fn list_ids(&self) -> Result<Vec<ResultId>> {
-        let results = self.results.read()
+        let results = self
+            .results
+            .read()
             .map_err(|e| SigcError::Runtime(format!("Lock error: {}", e)))?;
         Ok(results.keys().cloned().collect())
     }
@@ -269,7 +283,9 @@ impl PostgresResultStore {
     pub fn init_schema(&self) -> Result<()> {
         let mut client = self.get_client()?;
 
-        client.batch_execute(r#"
+        client
+            .batch_execute(
+                r#"
             CREATE TABLE IF NOT EXISTS backtest_results (
                 id TEXT PRIMARY KEY,
                 strategy_name TEXT NOT NULL,
@@ -293,7 +309,9 @@ impl PostgresResultStore {
             CREATE INDEX IF NOT EXISTS idx_results_strategy ON backtest_results(strategy_name);
             CREATE INDEX IF NOT EXISTS idx_results_created ON backtest_results(created_at);
             CREATE INDEX IF NOT EXISTS idx_results_sharpe ON backtest_results(sharpe_ratio);
-        "#).map_err(|e| SigcError::Runtime(format!("Schema init failed: {}", e)))?;
+        "#,
+            )
+            .map_err(|e| SigcError::Runtime(format!("Schema init failed: {}", e)))?;
 
         Ok(())
     }
@@ -304,21 +322,24 @@ impl ResultStore for PostgresResultStore {
         let mut client = self.get_client()?;
 
         // Serialize returns_series as comma-separated string
-        let returns_str: String = report.returns_series
+        let returns_str: String = report
+            .returns_series
             .iter()
             .map(|r| r.to_string())
             .collect::<Vec<_>>()
             .join(",");
 
         // Serialize tags as key=value pairs
-        let tags_str: String = metadata.tags
+        let tags_str: String = metadata
+            .tags
             .iter()
             .map(|(k, v)| format!("{}={}", k, v))
             .collect::<Vec<_>>()
             .join(";");
 
-        client.execute(
-            r#"
+        client
+            .execute(
+                r#"
             INSERT INTO backtest_results
             (id, strategy_name, strategy_version, start_date, end_date,
              total_return, annualized_return, sharpe_ratio, max_drawdown,
@@ -329,25 +350,26 @@ impl ResultStore for PostgresResultStore {
                 returns_series = EXCLUDED.returns_series,
                 tags = EXCLUDED.tags
             "#,
-            &[
-                &metadata.id,
-                &metadata.strategy_name,
-                &metadata.strategy_version,
-                &metadata.start_date,
-                &metadata.end_date,
-                &report.metrics.total_return,
-                &report.metrics.annualized_return,
-                &report.metrics.sharpe_ratio,
-                &report.metrics.max_drawdown,
-                &report.metrics.sortino_ratio,
-                &report.metrics.calmar_ratio,
-                &report.metrics.win_rate,
-                &report.metrics.profit_factor,
-                &report.metrics.turnover,
-                &returns_str,
-                &tags_str,
-            ],
-        ).map_err(|e| SigcError::Runtime(format!("Insert failed: {}", e)))?;
+                &[
+                    &metadata.id,
+                    &metadata.strategy_name,
+                    &metadata.strategy_version,
+                    &metadata.start_date,
+                    &metadata.end_date,
+                    &report.metrics.total_return,
+                    &report.metrics.annualized_return,
+                    &report.metrics.sharpe_ratio,
+                    &report.metrics.max_drawdown,
+                    &report.metrics.sortino_ratio,
+                    &report.metrics.calmar_ratio,
+                    &report.metrics.win_rate,
+                    &report.metrics.profit_factor,
+                    &report.metrics.turnover,
+                    &returns_str,
+                    &tags_str,
+                ],
+            )
+            .map_err(|e| SigcError::Runtime(format!("Insert failed: {}", e)))?;
 
         Ok(metadata.id)
     }
@@ -355,16 +377,18 @@ impl ResultStore for PostgresResultStore {
     fn get(&self, id: &ResultId) -> Result<Option<(BacktestReport, ResultMetadata)>> {
         let mut client = self.get_client()?;
 
-        let row = client.query_opt(
-            r#"
+        let row = client
+            .query_opt(
+                r#"
             SELECT id, strategy_name, strategy_version, created_at::text,
                    start_date, end_date, total_return, annualized_return,
                    sharpe_ratio, max_drawdown, sortino_ratio, calmar_ratio,
                    win_rate, profit_factor, turnover, returns_series, tags
             FROM backtest_results WHERE id = $1
             "#,
-            &[id],
-        ).map_err(|e| SigcError::Runtime(format!("Query failed: {}", e)))?;
+                &[id],
+            )
+            .map_err(|e| SigcError::Runtime(format!("Query failed: {}", e)))?;
 
         match row {
             Some(row) => {
@@ -437,7 +461,7 @@ impl ResultStore for PostgresResultStore {
         let mut sql = String::from(
             "SELECT id, strategy_name, strategy_version, created_at::text,
                     start_date, end_date, total_return, sharpe_ratio, max_drawdown, tags
-             FROM backtest_results WHERE 1=1"
+             FROM backtest_results WHERE 1=1",
         );
 
         let mut params: Vec<Box<dyn postgres::types::ToSql + Sync>> = Vec::new();
@@ -487,7 +511,8 @@ impl ResultStore for PostgresResultStore {
         let param_refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
             params.iter().map(|p| p.as_ref()).collect();
 
-        let rows = client.query(&sql, &param_refs)
+        let rows = client
+            .query(&sql, &param_refs)
             .map_err(|e| SigcError::Runtime(format!("Query failed: {}", e)))?;
 
         let results: Vec<ResultMetadata> = rows
@@ -529,10 +554,9 @@ impl ResultStore for PostgresResultStore {
     fn delete(&self, id: &ResultId) -> Result<bool> {
         let mut client = self.get_client()?;
 
-        let rows_affected = client.execute(
-            "DELETE FROM backtest_results WHERE id = $1",
-            &[id],
-        ).map_err(|e| SigcError::Runtime(format!("Delete failed: {}", e)))?;
+        let rows_affected = client
+            .execute("DELETE FROM backtest_results WHERE id = $1", &[id])
+            .map_err(|e| SigcError::Runtime(format!("Delete failed: {}", e)))?;
 
         Ok(rows_affected > 0)
     }
@@ -540,10 +564,12 @@ impl ResultStore for PostgresResultStore {
     fn list_ids(&self) -> Result<Vec<ResultId>> {
         let mut client = self.get_client()?;
 
-        let rows = client.query(
-            "SELECT id FROM backtest_results ORDER BY created_at DESC",
-            &[],
-        ).map_err(|e| SigcError::Runtime(format!("Query failed: {}", e)))?;
+        let rows = client
+            .query(
+                "SELECT id FROM backtest_results ORDER BY created_at DESC",
+                &[],
+            )
+            .map_err(|e| SigcError::Runtime(format!("Query failed: {}", e)))?;
 
         Ok(rows.iter().map(|row| row.get("id")).collect())
     }
@@ -668,10 +694,17 @@ impl ResultComparison {
              | Return | {:.2}% | {:.2}% | {:+.2}% |\n\
              | Sharpe | {:.2} | {:.2} | {:+.2} |\n\
              | MaxDD | {:.2}% | {:.2}% | {:+.2}% |",
-            self.result_a.id, self.result_b.id,
-            self.result_a.total_return * 100.0, self.result_b.total_return * 100.0, self.return_diff * 100.0,
-            self.result_a.sharpe_ratio, self.result_b.sharpe_ratio, self.sharpe_diff,
-            self.result_a.max_drawdown * 100.0, self.result_b.max_drawdown * 100.0, self.drawdown_diff * 100.0
+            self.result_a.id,
+            self.result_b.id,
+            self.result_a.total_return * 100.0,
+            self.result_b.total_return * 100.0,
+            self.return_diff * 100.0,
+            self.result_a.sharpe_ratio,
+            self.result_b.sharpe_ratio,
+            self.sharpe_diff,
+            self.result_a.max_drawdown * 100.0,
+            self.result_b.max_drawdown * 100.0,
+            self.drawdown_diff * 100.0
         )
     }
 }
@@ -695,14 +728,18 @@ impl PerformanceHistory {
     /// Get best result by Sharpe ratio
     pub fn best_by_sharpe(&self) -> Option<&ResultMetadata> {
         self.results.iter().max_by(|a, b| {
-            a.sharpe_ratio.partial_cmp(&b.sharpe_ratio).unwrap_or(std::cmp::Ordering::Equal)
+            a.sharpe_ratio
+                .partial_cmp(&b.sharpe_ratio)
+                .unwrap_or(std::cmp::Ordering::Equal)
         })
     }
 
     /// Get best result by total return
     pub fn best_by_return(&self) -> Option<&ResultMetadata> {
         self.results.iter().max_by(|a, b| {
-            a.total_return.partial_cmp(&b.total_return).unwrap_or(std::cmp::Ordering::Equal)
+            a.total_return
+                .partial_cmp(&b.total_return)
+                .unwrap_or(std::cmp::Ordering::Equal)
         })
     }
 
@@ -728,8 +765,16 @@ impl PerformanceHistory {
 
         // Compare first half to second half
         let mid = self.results.len() / 2;
-        let first_half: f64 = self.results[..mid].iter().map(|r| r.sharpe_ratio).sum::<f64>() / mid as f64;
-        let second_half: f64 = self.results[mid..].iter().map(|r| r.sharpe_ratio).sum::<f64>() / (self.results.len() - mid) as f64;
+        let first_half: f64 = self.results[..mid]
+            .iter()
+            .map(|r| r.sharpe_ratio)
+            .sum::<f64>()
+            / mid as f64;
+        let second_half: f64 = self.results[mid..]
+            .iter()
+            .map(|r| r.sharpe_ratio)
+            .sum::<f64>()
+            / (self.results.len() - mid) as f64;
 
         let diff = second_half - first_half;
         if diff > 0.2 {
@@ -871,9 +916,7 @@ mod tests {
         assert_eq!(results.len(), 3); // sharpe >= 1.0
 
         // Query with limit and order
-        let query = ResultQuery::new()
-            .order_by("sharpe_ratio")
-            .limit(2);
+        let query = ResultQuery::new().order_by("sharpe_ratio").limit(2);
         let results = store.query(&query).unwrap();
         assert_eq!(results.len(), 2);
         assert!(results[0].sharpe_ratio >= results[1].sharpe_ratio);

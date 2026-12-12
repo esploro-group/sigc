@@ -20,15 +20,15 @@ pub enum ActionType {
     /// Spinoff
     Spinoff {
         new_symbol: String,
-        ratio: f64,  // shares of new company per share
+        ratio: f64, // shares of new company per share
     },
     /// Symbol change
     SymbolChange { new_symbol: String },
     /// Merger
     Merger {
         acquirer: String,
-        ratio: f64,  // shares of acquirer per share
-        cash: f64,   // cash per share
+        ratio: f64, // shares of acquirer per share
+        cash: f64,  // cash per share
     },
 }
 
@@ -73,7 +73,9 @@ impl CorporateAction {
         CorporateAction {
             symbol: old_symbol.to_string(),
             date: date.to_string(),
-            action_type: ActionType::SymbolChange { new_symbol: new_symbol.to_string() },
+            action_type: ActionType::SymbolChange {
+                new_symbol: new_symbol.to_string(),
+            },
             ex_date: None,
             record_date: None,
             payment_date: None,
@@ -110,7 +112,12 @@ impl StandardAdjuster {
             adjust_dividends: true,
             adjust_splits: true,
             date_column: "date".to_string(),
-            price_columns: vec!["open".to_string(), "high".to_string(), "low".to_string(), "close".to_string()],
+            price_columns: vec![
+                "open".to_string(),
+                "high".to_string(),
+                "low".to_string(),
+                "close".to_string(),
+            ],
             volume_column: Some("volume".to_string()),
         }
     }
@@ -136,11 +143,7 @@ impl StandardAdjuster {
     }
 
     /// Calculate cumulative adjustment factor for a date
-    fn calculate_adjustment_factor(
-        &self,
-        date: &str,
-        actions: &[CorporateAction],
-    ) -> (f64, f64) {
+    fn calculate_adjustment_factor(&self, date: &str, actions: &[CorporateAction]) -> (f64, f64) {
         let mut price_factor = 1.0;
         let mut volume_factor = 1.0;
 
@@ -192,7 +195,8 @@ impl CorporateActionAdjuster for StandardAdjuster {
         let height = df.height();
 
         // Get date column
-        let dates = df.column(&self.date_column)
+        let dates = df
+            .column(&self.date_column)
             .map_err(|e| SigcError::Runtime(format!("Date column error: {}", e)))?;
 
         // Calculate adjustment factors for each row
@@ -200,9 +204,7 @@ impl CorporateActionAdjuster for StandardAdjuster {
         let mut volume_factors = Vec::with_capacity(height);
 
         for i in 0..height {
-            let date = dates.get(i)
-                .map(|v| format!("{:?}", v))
-                .unwrap_or_default();
+            let date = dates.get(i).map(|v| format!("{:?}", v)).unwrap_or_default();
 
             let (pf, vf) = self.calculate_adjustment_factor(&date, actions);
             price_factors.push(pf);
@@ -212,7 +214,8 @@ impl CorporateActionAdjuster for StandardAdjuster {
         // Adjust price columns
         for col_name in &self.price_columns {
             if let Ok(col) = df.column(col_name) {
-                let adjusted: Vec<f64> = col.f64()
+                let adjusted: Vec<f64> = col
+                    .f64()
                     .map_err(|e| SigcError::Runtime(format!("Column cast error: {}", e)))?
                     .into_iter()
                     .enumerate()
@@ -220,7 +223,8 @@ impl CorporateActionAdjuster for StandardAdjuster {
                     .collect();
 
                 let new_col = Column::new(col_name.into(), adjusted);
-                result = result.with_column(new_col)
+                result = result
+                    .with_column(new_col)
                     .map_err(|e| SigcError::Runtime(format!("Column replace error: {}", e)))?
                     .clone();
             }
@@ -229,7 +233,8 @@ impl CorporateActionAdjuster for StandardAdjuster {
         // Adjust volume column
         if let Some(ref vol_col) = self.volume_column {
             if let Ok(col) = df.column(vol_col) {
-                let adjusted: Vec<f64> = col.f64()
+                let adjusted: Vec<f64> = col
+                    .f64()
                     .map_err(|e| SigcError::Runtime(format!("Volume cast error: {}", e)))?
                     .into_iter()
                     .enumerate()
@@ -237,7 +242,8 @@ impl CorporateActionAdjuster for StandardAdjuster {
                     .collect();
 
                 let new_col = Column::new(vol_col.into(), adjusted);
-                result = result.with_column(new_col)
+                result = result
+                    .with_column(new_col)
                     .map_err(|e| SigcError::Runtime(format!("Volume replace error: {}", e)))?
                     .clone();
             }
@@ -296,28 +302,36 @@ impl CorporateActionStore {
 
     /// Load actions from a DataFrame
     pub fn load_from_df(&mut self, df: &DataFrame) -> Result<usize> {
-        let symbol_col = df.column("symbol")
+        let symbol_col = df
+            .column("symbol")
             .map_err(|e| SigcError::Runtime(format!("Symbol column error: {}", e)))?;
-        let date_col = df.column("date")
+        let date_col = df
+            .column("date")
             .map_err(|e| SigcError::Runtime(format!("Date column error: {}", e)))?;
-        let action_col = df.column("action_type")
+        let action_col = df
+            .column("action_type")
             .map_err(|e| SigcError::Runtime(format!("Action type column error: {}", e)))?;
-        let value_col = df.column("value")
+        let value_col = df
+            .column("value")
             .map_err(|e| SigcError::Runtime(format!("Value column error: {}", e)))?;
 
         let mut count = 0;
 
         for i in 0..df.height() {
-            let symbol = symbol_col.get(i)
+            let symbol = symbol_col
+                .get(i)
                 .map(|v| format!("{:?}", v).trim_matches('"').to_string())
                 .unwrap_or_default();
-            let date = date_col.get(i)
+            let date = date_col
+                .get(i)
                 .map(|v| format!("{:?}", v).trim_matches('"').to_string())
                 .unwrap_or_default();
-            let action_type = action_col.get(i)
+            let action_type = action_col
+                .get(i)
                 .map(|v| format!("{:?}", v).trim_matches('"').to_string())
                 .unwrap_or_default();
-            let value = value_col.get(i)
+            let value = value_col
+                .get(i)
                 .map(|v| v.extract::<f64>().unwrap_or(0.0))
                 .unwrap_or(0.0);
 
@@ -356,10 +370,8 @@ impl SymbolMapper {
 
     /// Add a symbol change
     pub fn add_change(&mut self, old: &str, new: &str, date: &str) {
-        self.mappings.insert(
-            old.to_string(),
-            (new.to_string(), date.to_string()),
-        );
+        self.mappings
+            .insert(old.to_string(), (new.to_string(), date.to_string()));
     }
 
     /// Get current symbol for an old symbol
@@ -464,17 +476,17 @@ mod tests {
     fn test_adjustment_factor() {
         let adjuster = StandardAdjuster::new();
 
-        let actions = vec![
-            CorporateAction::split("AAPL", "2020-08-31", 4.0),
-        ];
+        let actions = vec![CorporateAction::split("AAPL", "2020-08-31", 4.0)];
 
         // Date before split should be adjusted
-        let (price_factor, volume_factor) = adjuster.calculate_adjustment_factor("2020-01-01", &actions);
+        let (price_factor, volume_factor) =
+            adjuster.calculate_adjustment_factor("2020-01-01", &actions);
         assert!((price_factor - 0.25).abs() < 0.001);
         assert!((volume_factor - 4.0).abs() < 0.001);
 
         // Date after split should not be adjusted
-        let (price_factor, volume_factor) = adjuster.calculate_adjustment_factor("2021-01-01", &actions);
+        let (price_factor, volume_factor) =
+            adjuster.calculate_adjustment_factor("2021-01-01", &actions);
         assert!((price_factor - 1.0).abs() < 0.001);
         assert!((volume_factor - 1.0).abs() < 0.001);
     }

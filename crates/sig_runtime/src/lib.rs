@@ -29,8 +29,8 @@ pub mod parallel;
 pub mod portfolio_opt;
 pub mod regime;
 pub mod reporting;
-pub mod rigor;
 pub mod result_store;
+pub mod rigor;
 pub mod risk_models;
 pub mod safety;
 pub mod scheduler;
@@ -43,59 +43,98 @@ use polars::prelude::*;
 use sig_types::{BacktestPlan, BacktestReport, Ir, Result};
 use std::collections::HashMap;
 
-pub use attribution::{AttributionAnalyzer, AttributionResult, SectorMapping, BrinsonResult};
+pub use alerts::{
+    Alert, AlertManager, AlertRule, AlertSeverity, AlertSink, ConsoleAlertSink, MockAlertSink,
+    SlackAlertSink,
+};
+pub use attribution::{AttributionAnalyzer, AttributionResult, BrinsonResult, SectorMapping};
+pub use audit::{audit_log, init_audit_logger, AuditEntry, AuditEvent, AuditLogger};
 pub use backtest::Backtester;
-pub use connectors::{Connector, SqlConnector, CloudConnector, ConnectorRegistry, ConnectorEnv};
-pub use constraints::{ConstraintSet, ConstraintEnforcer, PositionConstraint, PortfolioConstraint, SectorConstraint, TurnoverConstraint};
-pub use costs::{CostModel, ImpactModel, TradeCost, PortfolioCostCalculator, PortfolioCost};
-pub use data::{DataFormat, DataLoader, DataManager, DataSource, DateRange};
-pub use engine::Engine;
-pub use optimize::{GridSearch, OptimizationResult};
-pub use panel::Panel;
-pub use parallel::{ParallelExecutor, ParallelConfig, AssetResult, execute_parallel};
-pub use reporting::{Attribution, ReportExporter};
-pub use universe::{Universe, UniverseManager, DynamicUniverse, MarketCapCategory};
-pub use viz::{ChartGenerator, ReportVisualizer};
-pub use walk_forward::{WalkForward, WalkForwardConfig, WalkForwardResult, FoldResult};
-pub use market_data::{
-    Bars, parse_stooq_csv, parse_ken_french, parse_yahoo_chart_json, yyyymmdd_to_unix,
-    build_price_panel, write_parquet, fetch_stooq, fetch_yahoo, fetch_yahoo_panel,
-    fetch_stooq_panel,
-};
-pub use rigor::{
-    ReturnStats, RigorReport, Haircut, PboResult, probabilistic_sharpe_ratio,
-    deflated_sharpe_ratio, expected_max_sharpe, min_track_record_length, bonferroni_haircut,
-    holm_adjust, bhy_adjust, permutation_sharpe_pvalue, pbo_cscv, norm_cdf, norm_ppf,
-};
-pub use audit::{AuditLogger, AuditEvent, AuditEntry, audit_log, init_audit_logger};
 pub use benchmark::BenchmarkAnalyzer;
-pub use metrics::{MetricsRegistry, Timer, metrics};
-pub use result_store::{ResultStore, ResultMetadata, ResultQuery, ResultId, ResultStoreRegistry, MemoryResultStore, PostgresResultStore, generate_result_id, ResultComparison, ComparisonWinner, PerformanceHistory, PerformanceTrend, load_performance_history};
-pub use alerts::{Alert, AlertSeverity, AlertSink, AlertManager, AlertRule, ConsoleAlertSink, SlackAlertSink, MockAlertSink};
-pub use scheduler::{Job, JobStatus, Schedule, JobScheduler, JobResult, MemoryScheduler, CronScheduler, SchedulerRegistry};
-pub use data_quality::{DataValidator, DataQualityValidator, DataIssue, IssueSeverity, ValidationResult, MissingDataCheck, OutlierCheck, OutlierMethod, FreshnessCheck, DuplicateCheck};
-pub use connectors_async::{AsyncPgConnector, AsyncConnectorConfig, AsyncConnectorRegistry, PoolStats};
-pub use corporate_actions::{CorporateAction, ActionType, CorporateActionAdjuster, StandardAdjuster, CorporateActionStore, SymbolMapper};
-pub use simd_kernels::{KernelDispatcher, KernelConfig, rolling_mean_simd, rolling_std_simd, cumsum_simd, ema_simd, batch_rolling_mean, batch_rolling_std};
-pub use mmap_data::{MmapLoader, DataStream, MmapCache};
-pub use incremental::{IncrementalCompute, IncrementalProcessor, RollingMeanState, RollingStdState, EmaState, CumsumState, RsiState};
-pub use config::{RuntimeConfig, DatabaseConfig, ExecutionConfig, DataConfig, AlertConfig, LoggingConfig, CacheConfig, BacktestConfig, StrategyParams};
-pub use factors::{FamaFrench, FactorExposures, ReturnDecomposition, BarraModel, FactorBuilder, FactorAnalysis, analyze_factors};
-pub use risk_models::{VaRCalculator, CVaRCalculator, StressTest, StressScenario, RiskReport, generate_risk_report, MarginalVaR, component_var};
-pub use regime::{MarketRegime, HiddenMarkovModel, VolatilityRegime, TrendRegime, RegimeDetector, KMeansRegime};
-pub use portfolio_opt::{OptimalPortfolio, MeanVarianceOptimizer, PortfolioConstraints, RiskParityOptimizer, BlackLitterman, View, HierarchicalRiskParity};
-pub use safety::{
-    activate_kill_switch, deactivate_kill_switch, is_kill_switch_active,
-    CircuitBreaker, CircuitBreakerConfig, CircuitState,
-    PositionLimits, PositionLimitEnforcer,
-    Order, OrderSide, OrderType, OrderValidator, OrderValidationRules,
-    RateLimiter, SafetyManager, SafetyStatus,
+pub use config::{
+    AlertConfig, BacktestConfig, CacheConfig, DataConfig, DatabaseConfig, ExecutionConfig,
+    LoggingConfig, RuntimeConfig, StrategyParams,
+};
+pub use connectors::{CloudConnector, Connector, ConnectorEnv, ConnectorRegistry, SqlConnector};
+pub use connectors_async::{
+    AsyncConnectorConfig, AsyncConnectorRegistry, AsyncPgConnector, PoolStats,
+};
+pub use constraints::{
+    ConstraintEnforcer, ConstraintSet, PortfolioConstraint, PositionConstraint, SectorConstraint,
+    TurnoverConstraint,
+};
+pub use corporate_actions::{
+    ActionType, CorporateAction, CorporateActionAdjuster, CorporateActionStore, StandardAdjuster,
+    SymbolMapper,
+};
+pub use costs::{CostModel, ImpactModel, PortfolioCost, PortfolioCostCalculator, TradeCost};
+pub use data::{DataFormat, DataLoader, DataManager, DataSource, DateRange};
+pub use data_quality::{
+    DataIssue, DataQualityValidator, DataValidator, DuplicateCheck, FreshnessCheck, IssueSeverity,
+    MissingDataCheck, OutlierCheck, OutlierMethod, ValidationResult,
+};
+pub use engine::Engine;
+pub use factors::{
+    analyze_factors, BarraModel, FactorAnalysis, FactorBuilder, FactorExposures, FamaFrench,
+    ReturnDecomposition,
+};
+pub use incremental::{
+    CumsumState, EmaState, IncrementalCompute, IncrementalProcessor, RollingMeanState,
+    RollingStdState, RsiState,
 };
 pub use integrations::{
-    MarketDataProvider, Quote, YahooFinance,
-    AlpacaBroker, AlpacaAccount, AlpacaPosition, AlpacaOrder, AlpacaOrderResponse,
-    StreamingClient, IntegrationRegistry,
+    AlpacaAccount, AlpacaBroker, AlpacaOrder, AlpacaOrderResponse, AlpacaPosition,
+    IntegrationRegistry, MarketDataProvider, Quote, StreamingClient, YahooFinance,
 };
+pub use market_data::{
+    build_price_panel, fetch_stooq, fetch_stooq_panel, fetch_yahoo, fetch_yahoo_panel,
+    parse_ken_french, parse_stooq_csv, parse_yahoo_chart_json, write_parquet, yyyymmdd_to_unix,
+    Bars,
+};
+pub use metrics::{metrics, MetricsRegistry, Timer};
+pub use mmap_data::{DataStream, MmapCache, MmapLoader};
+pub use optimize::{GridSearch, OptimizationResult};
+pub use panel::Panel;
+pub use parallel::{execute_parallel, AssetResult, ParallelConfig, ParallelExecutor};
+pub use portfolio_opt::{
+    BlackLitterman, HierarchicalRiskParity, MeanVarianceOptimizer, OptimalPortfolio,
+    PortfolioConstraints, RiskParityOptimizer, View,
+};
+pub use regime::{
+    HiddenMarkovModel, KMeansRegime, MarketRegime, RegimeDetector, TrendRegime, VolatilityRegime,
+};
+pub use reporting::{Attribution, ReportExporter};
+pub use result_store::{
+    generate_result_id, load_performance_history, ComparisonWinner, MemoryResultStore,
+    PerformanceHistory, PerformanceTrend, PostgresResultStore, ResultComparison, ResultId,
+    ResultMetadata, ResultQuery, ResultStore, ResultStoreRegistry,
+};
+pub use rigor::{
+    bhy_adjust, bonferroni_haircut, deflated_sharpe_ratio, expected_max_sharpe, holm_adjust,
+    min_track_record_length, norm_cdf, norm_ppf, pbo_cscv, permutation_sharpe_pvalue,
+    probabilistic_sharpe_ratio, Haircut, PboResult, ReturnStats, RigorReport,
+};
+pub use risk_models::{
+    component_var, generate_risk_report, CVaRCalculator, MarginalVaR, RiskReport, StressScenario,
+    StressTest, VaRCalculator,
+};
+pub use safety::{
+    activate_kill_switch, deactivate_kill_switch, is_kill_switch_active, CircuitBreaker,
+    CircuitBreakerConfig, CircuitState, Order, OrderSide, OrderType, OrderValidationRules,
+    OrderValidator, PositionLimitEnforcer, PositionLimits, RateLimiter, SafetyManager,
+    SafetyStatus,
+};
+pub use scheduler::{
+    CronScheduler, Job, JobResult, JobScheduler, JobStatus, MemoryScheduler, Schedule,
+    SchedulerRegistry,
+};
+pub use simd_kernels::{
+    batch_rolling_mean, batch_rolling_std, cumsum_simd, ema_simd, rolling_mean_simd,
+    rolling_std_simd, KernelConfig, KernelDispatcher,
+};
+pub use universe::{DynamicUniverse, MarketCapCategory, Universe, UniverseManager};
+pub use viz::{ChartGenerator, ReportVisualizer};
+pub use walk_forward::{FoldResult, WalkForward, WalkForwardConfig, WalkForwardResult};
 
 /// Runtime execution context
 pub struct Runtime {
@@ -128,7 +167,11 @@ impl Runtime {
     pub fn execute(&mut self, plan: &BacktestPlan) -> Result<BacktestReport> {
         tracing::info!("Executing backtest plan");
         let prices = self.load_prices_for(plan)?;
-        tracing::info!("Loaded {} rows x {} columns of price data", prices.height(), prices.width());
+        tracing::info!(
+            "Loaded {} rows x {} columns of price data",
+            prices.height(),
+            prices.width()
+        );
         self.execute_on_prices(plan, prices)
     }
 
@@ -142,19 +185,37 @@ impl Runtime {
             tracing::info!("Loading data from: {}", source.path);
 
             let date_range = DateRange {
-                start: if plan.start_date.is_empty() { None } else { Some(plan.start_date.clone()) },
-                end: if plan.end_date.is_empty() { None } else { Some(plan.end_date.clone()) },
+                start: if plan.start_date.is_empty() {
+                    None
+                } else {
+                    Some(plan.start_date.clone())
+                },
+                end: if plan.end_date.is_empty() {
+                    None
+                } else {
+                    Some(plan.end_date.clone())
+                },
             };
 
             match loader.load_with_dates(&source.path, "date", &date_range) {
                 Ok(df) => {
-                    tracing::info!("Loaded {} rows x {} columns from {} (filtered by date)", df.height(), df.width(), source.path);
+                    tracing::info!(
+                        "Loaded {} rows x {} columns from {} (filtered by date)",
+                        df.height(),
+                        df.width(),
+                        source.path
+                    );
                     return Ok(df);
                 }
                 Err(e) => {
                     tracing::warn!("Failed to load with dates: {}, trying without filter", e);
                     if let Ok(df) = loader.load(&source.path) {
-                        tracing::info!("Loaded {} rows x {} columns from {}", df.height(), df.width(), source.path);
+                        tracing::info!(
+                            "Loaded {} rows x {} columns from {}",
+                            df.height(),
+                            df.width(),
+                            source.path
+                        );
                         return Ok(df);
                     }
                     tracing::warn!("Falling back to synthetic sample data");
@@ -167,12 +228,22 @@ impl Runtime {
     /// Execute the IR over a pre-loaded price frame. Used by `execute` and by
     /// walk-forward to evaluate fold slices honestly. The plan's date fields
     /// are not re-applied here — slice the frame before calling.
-    pub fn execute_on_prices(&mut self, plan: &BacktestPlan, prices: DataFrame) -> Result<BacktestReport> {
+    pub fn execute_on_prices(
+        &mut self,
+        plan: &BacktestPlan,
+        prices: DataFrame,
+    ) -> Result<BacktestReport> {
         let n_outputs = plan.ir.outputs.len();
-        tracing::info!("Computing IR ({} outputs, {} nodes) on {} rows", n_outputs, plan.ir.nodes.len(), prices.height());
+        tracing::info!(
+            "Computing IR ({} outputs, {} nodes) on {} rows",
+            n_outputs,
+            plan.ir.nodes.len(),
+            prices.height()
+        );
 
         // Get all price columns (exclude date)
-        let col_names: Vec<String> = prices.get_column_names()
+        let col_names: Vec<String> = prices
+            .get_column_names()
             .iter()
             .filter(|&name| *name != "date")
             .map(|s| s.to_string())
@@ -182,7 +253,10 @@ impl Runtime {
         let n_rows = prices.height();
 
         // Get input name from data source
-        let input_name = plan.ir.metadata.data_sources
+        let input_name = plan
+            .ir
+            .metadata
+            .data_sources
             .first()
             .map(|d| d.name.clone())
             .unwrap_or_else(|| "prices".to_string());
@@ -191,23 +265,29 @@ impl Runtime {
         let mut asset_signals: Vec<Vec<f64>> = Vec::with_capacity(n_assets);
 
         for col_name in &col_names {
-            let col = prices.column(col_name)
+            let col = prices
+                .column(col_name)
                 .map_err(|e| sig_types::SigcError::Runtime(format!("Column not found: {}", e)))?;
 
-            let values: Vec<f64> = col.f64()
+            let values: Vec<f64> = col
+                .f64()
                 .map_err(|e| sig_types::SigcError::Runtime(format!("Cast failed: {}", e)))?
                 .into_iter()
                 .map(|v| v.unwrap_or(f64::NAN))
                 .collect();
 
             let mut inputs: HashMap<String, Series> = HashMap::new();
-            inputs.insert(input_name.clone(), Series::new(col_name.clone().into(), values));
+            inputs.insert(
+                input_name.clone(),
+                Series::new(col_name.clone().into(), values),
+            );
 
             // Execute IR graph for this asset
             let outputs = self.engine.execute(&plan.ir, &inputs)?;
 
             let signal = if !outputs.is_empty() {
-                outputs[0].f64()
+                outputs[0]
+                    .f64()
                     .map(|ca| ca.into_iter().map(|v| v.unwrap_or(0.0)).collect())
                     .unwrap_or_else(|_| vec![0.0; n_rows])
             } else {
@@ -222,7 +302,8 @@ impl Runtime {
 
         for t in 0..n_rows {
             // Get cross-section of signals at time t
-            let mut xs: Vec<(usize, f64)> = asset_signals.iter()
+            let mut xs: Vec<(usize, f64)> = asset_signals
+                .iter()
                 .enumerate()
                 .map(|(i, signals)| (i, signals[t]))
                 .collect();
@@ -254,10 +335,14 @@ impl Runtime {
                 }
             } else {
                 for i in 0..n_assets {
-                    let col = weight_cols[i].as_series()
-                        .ok_or_else(|| sig_types::SigcError::Runtime("Series conversion failed".to_string()))?;
-                    let mut values: Vec<f64> = col.f64()
-                        .map_err(|e| sig_types::SigcError::Runtime(format!("Cast to f64 failed: {}", e)))?
+                    let col = weight_cols[i].as_series().ok_or_else(|| {
+                        sig_types::SigcError::Runtime("Series conversion failed".to_string())
+                    })?;
+                    let mut values: Vec<f64> = col
+                        .f64()
+                        .map_err(|e| {
+                            sig_types::SigcError::Runtime(format!("Cast to f64 failed: {}", e))
+                        })?
                         .into_iter()
                         .map(|v| v.unwrap_or(0.0))
                         .collect();
@@ -267,8 +352,9 @@ impl Runtime {
             }
         }
 
-        let weights = DataFrame::new(weight_cols)
-            .map_err(|e| sig_types::SigcError::Runtime(format!("Failed to create weights: {}", e)))?;
+        let weights = DataFrame::new(weight_cols).map_err(|e| {
+            sig_types::SigcError::Runtime(format!("Failed to create weights: {}", e))
+        })?;
 
         // Run backtest
         let report = self.backtester.run(&weights, &prices, plan)?;

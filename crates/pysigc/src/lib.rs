@@ -1,22 +1,29 @@
 //! Python bindings for sigc using PyO3
 
-use pyo3::prelude::*;
 use pyo3::exceptions::PyRuntimeError;
+use pyo3::prelude::*;
 
 /// Compile a .sig source string to IR
 #[pyfunction]
 fn compile(source: &str) -> PyResult<CompiledSignal> {
     let compiler = sig_compiler::Compiler::new();
-    let ir = compiler.compile(source)
+    let ir = compiler
+        .compile(source)
         .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
 
     Ok(CompiledSignal {
         nodes: ir.nodes.len(),
         outputs: ir.outputs.len(),
-        parameters: ir.metadata.parameters.iter()
+        parameters: ir
+            .metadata
+            .parameters
+            .iter()
             .map(|p| (p.name.clone(), p.default_value))
             .collect(),
-        data_sources: ir.metadata.data_sources.iter()
+        data_sources: ir
+            .metadata
+            .data_sources
+            .iter()
             .map(|d| (d.name.clone(), d.path.clone()))
             .collect(),
         ir,
@@ -27,11 +34,13 @@ fn compile(source: &str) -> PyResult<CompiledSignal> {
 #[pyfunction]
 fn backtest(source: &str) -> PyResult<BacktestResult> {
     let compiler = sig_compiler::Compiler::new();
-    let ir = compiler.compile(source)
+    let ir = compiler
+        .compile(source)
         .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
 
     let mut runtime = sig_runtime::Runtime::new();
-    let report = runtime.run_ir(&ir)
+    let report = runtime
+        .run_ir(&ir)
         .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
 
     Ok(BacktestResult {
@@ -71,7 +80,8 @@ impl CompiledSignal {
     /// Run backtest on this compiled signal
     fn backtest(&self) -> PyResult<BacktestResult> {
         let mut runtime = sig_runtime::Runtime::new();
-        let report = runtime.run_ir(&self.ir)
+        let report = runtime
+            .run_ir(&self.ir)
             .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
 
         Ok(BacktestResult {
@@ -151,10 +161,14 @@ impl BacktestResult {
 #[pyclass(name = "Haircut")]
 #[derive(Clone)]
 struct PyHaircut {
-    #[pyo3(get)] p_single: f64,
-    #[pyo3(get)] p_adjusted: f64,
-    #[pyo3(get)] haircut_sharpe: f64,
-    #[pyo3(get)] haircut_pct: f64,
+    #[pyo3(get)]
+    p_single: f64,
+    #[pyo3(get)]
+    p_adjusted: f64,
+    #[pyo3(get)]
+    haircut_sharpe: f64,
+    #[pyo3(get)]
+    haircut_pct: f64,
 }
 
 #[pymethods]
@@ -162,7 +176,9 @@ impl PyHaircut {
     fn __repr__(&self) -> String {
         format!(
             "Haircut(p_adj={:.4}, haircut_sharpe={:.3}, haircut_pct={:.1}%)",
-            self.p_adjusted, self.haircut_sharpe, self.haircut_pct * 100.0
+            self.p_adjusted,
+            self.haircut_sharpe,
+            self.haircut_pct * 100.0
         )
     }
 }
@@ -171,15 +187,21 @@ impl PyHaircut {
 #[pyclass(name = "PboResult")]
 #[derive(Clone)]
 struct PyPboResult {
-    #[pyo3(get)] pbo: f64,
-    #[pyo3(get)] n_combinations: usize,
-    #[pyo3(get)] logits: Vec<f64>,
+    #[pyo3(get)]
+    pbo: f64,
+    #[pyo3(get)]
+    n_combinations: usize,
+    #[pyo3(get)]
+    logits: Vec<f64>,
 }
 
 #[pymethods]
 impl PyPboResult {
     fn __repr__(&self) -> String {
-        format!("PboResult(pbo={:.3}, n_combinations={})", self.pbo, self.n_combinations)
+        format!(
+            "PboResult(pbo={:.3}, n_combinations={})",
+            self.pbo, self.n_combinations
+        )
     }
 }
 
@@ -187,19 +209,31 @@ impl PyPboResult {
 #[pyclass(name = "RigorReport")]
 #[derive(Clone)]
 struct PyRigorReport {
-    #[pyo3(get)] annualized_sharpe: f64,
-    #[pyo3(get)] psr: f64,
-    #[pyo3(get)] deflated_sharpe: f64,
-    #[pyo3(get)] permutation_pvalue: f64,
-    #[pyo3(get)] min_track_record: Option<f64>,
-    #[pyo3(get)] haircut: PyHaircut,
+    #[pyo3(get)]
+    annualized_sharpe: f64,
+    #[pyo3(get)]
+    psr: f64,
+    #[pyo3(get)]
+    deflated_sharpe: f64,
+    #[pyo3(get)]
+    permutation_pvalue: f64,
+    #[pyo3(get)]
+    min_track_record: Option<f64>,
+    #[pyo3(get)]
+    haircut: PyHaircut,
     // Moment summary
-    #[pyo3(get)] n: usize,
-    #[pyo3(get)] mean: f64,
-    #[pyo3(get)] std: f64,
-    #[pyo3(get)] skew: f64,
-    #[pyo3(get)] kurt: f64,
-    #[pyo3(get)] sharpe: f64,
+    #[pyo3(get)]
+    n: usize,
+    #[pyo3(get)]
+    mean: f64,
+    #[pyo3(get)]
+    std: f64,
+    #[pyo3(get)]
+    skew: f64,
+    #[pyo3(get)]
+    kurt: f64,
+    #[pyo3(get)]
+    sharpe: f64,
 }
 
 impl PyRigorReport {
@@ -299,7 +333,11 @@ fn min_track_record_length(returns: Vec<f64>, benchmark_sr: f64, confidence: f64
 fn pbo_cscv(matrix: Vec<Vec<f64>>, n_splits: usize) -> PyResult<PyPboResult> {
     let r = sig_runtime::pbo_cscv(&matrix, n_splits)
         .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
-    Ok(PyPboResult { pbo: r.pbo, n_combinations: r.n_combinations, logits: r.logits })
+    Ok(PyPboResult {
+        pbo: r.pbo,
+        n_combinations: r.n_combinations,
+        logits: r.logits,
+    })
 }
 
 /// Full rigor report for an arbitrary return series.

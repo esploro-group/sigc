@@ -31,7 +31,8 @@ impl SectorMapping {
 
     /// Add an asset-sector mapping
     pub fn add(&mut self, asset: &str, sector: &str) -> &mut Self {
-        self.asset_sectors.insert(asset.to_string(), sector.to_string());
+        self.asset_sectors
+            .insert(asset.to_string(), sector.to_string());
         self
     }
 
@@ -175,7 +176,8 @@ impl AttributionAnalyzer {
             }
 
             let factor_mean: f64 = factor.returns.iter().sum::<f64>() / n as f64;
-            let factor_var: f64 = factor.returns
+            let factor_var: f64 = factor
+                .returns
                 .iter()
                 .map(|r| (r - factor_mean).powi(2))
                 .sum::<f64>()
@@ -230,7 +232,8 @@ impl AttributionAnalyzer {
         let mut sector_returns: HashMap<String, f64> = HashMap::new();
 
         for (asset, weight_series) in weights {
-            if let (Some(return_series), Some(sector)) = (returns.get(asset), sectors.sector(asset)) {
+            if let (Some(return_series), Some(sector)) = (returns.get(asset), sectors.sector(asset))
+            {
                 // Sum weighted returns for this asset
                 let contribution: f64 = weight_series
                     .iter()
@@ -274,7 +277,9 @@ impl AttributionAnalyzer {
             if let Some(sector) = sectors.sector(asset) {
                 *port_sector_weights.entry(sector.clone()).or_insert(0.0) += weight;
                 if let Some(ret) = portfolio_returns.get(asset) {
-                    let entry = port_sector_returns.entry(sector.clone()).or_insert((0.0, 0.0));
+                    let entry = port_sector_returns
+                        .entry(sector.clone())
+                        .or_insert((0.0, 0.0));
                     entry.0 += weight * ret;
                     entry.1 += weight;
                 }
@@ -286,7 +291,9 @@ impl AttributionAnalyzer {
             if let Some(sector) = sectors.sector(asset) {
                 *bench_sector_weights.entry(sector.clone()).or_insert(0.0) += weight;
                 if let Some(ret) = benchmark_returns.get(asset) {
-                    let entry = bench_sector_returns.entry(sector.clone()).or_insert((0.0, 0.0));
+                    let entry = bench_sector_returns
+                        .entry(sector.clone())
+                        .or_insert((0.0, 0.0));
                     entry.0 += weight * ret;
                     entry.1 += weight;
                 }
@@ -294,10 +301,7 @@ impl AttributionAnalyzer {
         }
 
         // Total benchmark return
-        let total_bench_return: f64 = bench_sector_returns
-            .values()
-            .map(|(wr, _)| wr)
-            .sum();
+        let total_bench_return: f64 = bench_sector_returns.values().map(|(wr, _)| wr).sum();
 
         // Calculate Brinson components for each sector
         let all_sectors: std::collections::HashSet<_> = port_sector_weights
@@ -413,7 +417,10 @@ mod tests {
     #[test]
     fn test_sector_mapping() {
         let mut mapping = SectorMapping::new();
-        mapping.add("AAPL", "Tech").add("MSFT", "Tech").add("JPM", "Finance");
+        mapping
+            .add("AAPL", "Tech")
+            .add("MSFT", "Tech")
+            .add("JPM", "Finance");
 
         assert_eq!(mapping.sector("AAPL"), Some(&"Tech".to_string()));
         assert_eq!(mapping.sector("JPM"), Some(&"Finance".to_string()));

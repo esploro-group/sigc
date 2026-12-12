@@ -2,7 +2,6 @@
 //!
 //! Includes slippage, market impact, commissions, and borrowing costs.
 
-
 /// Transaction cost model
 #[derive(Debug, Clone)]
 pub struct CostModel {
@@ -34,8 +33,8 @@ pub enum ImpactModel {
 impl Default for CostModel {
     fn default() -> Self {
         CostModel {
-            commission_bps: 1.0,      // 1 bp commission
-            slippage_bps: 2.0,        // 2 bp slippage
+            commission_bps: 1.0, // 1 bp commission
+            slippage_bps: 2.0,   // 2 bp slippage
             impact_model: ImpactModel::SquareRoot { coefficient: 0.1 },
             borrow_cost_annual: 0.005, // 50 bp annual borrow
             min_trade_size: 0.0,
@@ -165,7 +164,13 @@ impl CostModel {
     }
 
     /// Calculate cost in basis points
-    pub fn cost_bps(&self, notional: f64, adv: Option<f64>, is_short: bool, holding_days: f64) -> f64 {
+    pub fn cost_bps(
+        &self,
+        notional: f64,
+        adv: Option<f64>,
+        is_short: bool,
+        holding_days: f64,
+    ) -> f64 {
         let cost = self.calculate_cost(notional, adv, is_short, holding_days);
         if notional.abs() > 1e-10 {
             cost.total / notional.abs() * 10000.0
@@ -227,7 +232,9 @@ impl PortfolioCostCalculator {
         let mut asset_costs = Vec::new();
 
         for (asset, notional, adv, is_short) in trades {
-            let cost = self.cost_model.calculate_cost(*notional, *adv, *is_short, holding_days);
+            let cost = self
+                .cost_model
+                .calculate_cost(*notional, *adv, *is_short, holding_days);
             total_cost += cost.total;
             total_notional += notional.abs();
             asset_costs.push((asset.clone(), cost));
@@ -250,7 +257,10 @@ impl PortfolioCostCalculator {
     /// Estimate annual cost given turnover
     pub fn estimate_annual_cost(&self, portfolio_value: f64, annual_turnover: f64) -> f64 {
         let avg_trade = portfolio_value * annual_turnover / 252.0;
-        let daily_cost = self.cost_model.calculate_cost(avg_trade, None, false, 1.0).total;
+        let daily_cost = self
+            .cost_model
+            .calculate_cost(avg_trade, None, false, 1.0)
+            .total;
         daily_cost * 252.0
     }
 }

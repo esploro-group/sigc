@@ -177,7 +177,7 @@ impl WalkForward {
         let num_folds = self.config.num_folds();
         if num_folds == 0 {
             return Err(SigcError::Runtime(
-                "Invalid walk-forward configuration: no valid folds".into()
+                "Invalid walk-forward configuration: no valid folds".into(),
             ));
         }
 
@@ -238,8 +238,16 @@ impl WalkForward {
         }
 
         // Calculate aggregate metrics
-        let avg_train_sharpe: f64 = folds.iter().map(|f| f.train_metrics.sharpe_ratio).sum::<f64>() / folds.len() as f64;
-        let avg_test_sharpe: f64 = folds.iter().map(|f| f.test_metrics.sharpe_ratio).sum::<f64>() / folds.len() as f64;
+        let avg_train_sharpe: f64 = folds
+            .iter()
+            .map(|f| f.train_metrics.sharpe_ratio)
+            .sum::<f64>()
+            / folds.len() as f64;
+        let avg_test_sharpe: f64 = folds
+            .iter()
+            .map(|f| f.test_metrics.sharpe_ratio)
+            .sum::<f64>()
+            / folds.len() as f64;
         let efficiency_ratio = if avg_train_sharpe.abs() > 1e-10 {
             avg_test_sharpe / avg_train_sharpe
         } else {
@@ -252,12 +260,29 @@ impl WalkForward {
             total_return: combined_return,
             annualized_return: combined_return / folds.len() as f64 * 4.0, // Rough annualization
             sharpe_ratio: avg_test_sharpe,
-            max_drawdown: folds.iter().map(|f| f.test_metrics.max_drawdown).fold(0.0, f64::max),
-            turnover: folds.iter().map(|f| f.test_metrics.turnover).sum::<f64>() / folds.len() as f64,
-            sortino_ratio: folds.iter().map(|f| f.test_metrics.sortino_ratio).sum::<f64>() / folds.len() as f64,
-            calmar_ratio: folds.iter().map(|f| f.test_metrics.calmar_ratio).sum::<f64>() / folds.len() as f64,
-            win_rate: folds.iter().map(|f| f.test_metrics.win_rate).sum::<f64>() / folds.len() as f64,
-            profit_factor: folds.iter().map(|f| f.test_metrics.profit_factor).sum::<f64>() / folds.len() as f64,
+            max_drawdown: folds
+                .iter()
+                .map(|f| f.test_metrics.max_drawdown)
+                .fold(0.0, f64::max),
+            turnover: folds.iter().map(|f| f.test_metrics.turnover).sum::<f64>()
+                / folds.len() as f64,
+            sortino_ratio: folds
+                .iter()
+                .map(|f| f.test_metrics.sortino_ratio)
+                .sum::<f64>()
+                / folds.len() as f64,
+            calmar_ratio: folds
+                .iter()
+                .map(|f| f.test_metrics.calmar_ratio)
+                .sum::<f64>()
+                / folds.len() as f64,
+            win_rate: folds.iter().map(|f| f.test_metrics.win_rate).sum::<f64>()
+                / folds.len() as f64,
+            profit_factor: folds
+                .iter()
+                .map(|f| f.test_metrics.profit_factor)
+                .sum::<f64>()
+                / folds.len() as f64,
         };
 
         Ok(WalkForwardResult {
@@ -310,14 +335,18 @@ mod tests {
         let mut rt = Runtime::new();
         let result = wf.run(&ir, &mut rt).expect("walk-forward run");
         assert!(!result.folds.is_empty(), "expected at least one fold");
-        let identical = result.folds.iter()
-            .filter(|f| f.train_metrics.sharpe_ratio.to_bits()
-                     == f.test_metrics.sharpe_ratio.to_bits())
+        let identical = result
+            .folds
+            .iter()
+            .filter(|f| {
+                f.train_metrics.sharpe_ratio.to_bits() == f.test_metrics.sharpe_ratio.to_bits()
+            })
             .count();
         assert!(
             identical < result.folds.len(),
             "IS == OOS for every fold ({}/{}); simulation regression?",
-            identical, result.folds.len()
+            identical,
+            result.folds.len()
         );
     }
 

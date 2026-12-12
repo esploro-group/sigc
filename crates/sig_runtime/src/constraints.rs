@@ -226,7 +226,10 @@ impl ConstraintEnforcer {
 
         // Apply sector constraints
         for constraint in &self.constraints.sector {
-            let current = sector_weights.get(&constraint.sector).copied().unwrap_or(0.0);
+            let current = sector_weights
+                .get(&constraint.sector)
+                .copied()
+                .unwrap_or(0.0);
 
             if let Some(max) = constraint.max_weight {
                 if current > max && current > 0.0 {
@@ -275,7 +278,11 @@ impl ConstraintEnforcer {
                     let net: f64 = weights.values().sum();
                     if net < *min {
                         // Reduce short positions proportionally
-                        let short_sum: f64 = weights.values().filter(|w| **w < 0.0).map(|w| w.abs()).sum();
+                        let short_sum: f64 = weights
+                            .values()
+                            .filter(|w| **w < 0.0)
+                            .map(|w| w.abs())
+                            .sum();
                         if short_sum > 0.0 {
                             let reduction = (min - net) / short_sum;
                             for weight in weights.values_mut() {
@@ -292,7 +299,11 @@ impl ConstraintEnforcer {
                     if diff.abs() > 1e-10 {
                         // Adjust proportionally
                         let long_sum: f64 = weights.values().filter(|w| **w > 0.0).sum();
-                        let short_sum: f64 = weights.values().filter(|w| **w < 0.0).map(|w| w.abs()).sum();
+                        let short_sum: f64 = weights
+                            .values()
+                            .filter(|w| **w < 0.0)
+                            .map(|w| w.abs())
+                            .sum();
 
                         if diff > 0.0 && long_sum > 0.0 {
                             // Need more long exposure
@@ -314,7 +325,8 @@ impl ConstraintEnforcer {
                     }
                 }
                 PortfolioConstraint::MaxLongs(max) => {
-                    let mut longs: Vec<_> = weights.iter()
+                    let mut longs: Vec<_> = weights
+                        .iter()
                         .filter(|(_, w)| **w > 0.0)
                         .map(|(k, v)| (k.clone(), *v))
                         .collect();
@@ -326,7 +338,8 @@ impl ConstraintEnforcer {
                     }
                 }
                 PortfolioConstraint::MaxShorts(max) => {
-                    let mut shorts: Vec<_> = weights.iter()
+                    let mut shorts: Vec<_> = weights
+                        .iter()
                         .filter(|(_, w)| **w < 0.0)
                         .map(|(k, v)| (k.clone(), *v))
                         .collect();
@@ -339,11 +352,11 @@ impl ConstraintEnforcer {
                 }
                 PortfolioConstraint::MaxPositions(max) => {
                     if weights.len() > *max {
-                        let mut positions: Vec<_> = weights.iter()
-                            .map(|(k, v)| (k.clone(), v.abs()))
-                            .collect();
+                        let mut positions: Vec<_> =
+                            weights.iter().map(|(k, v)| (k.clone(), v.abs())).collect();
                         positions.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-                        let to_keep: std::collections::HashSet<_> = positions.iter()
+                        let to_keep: std::collections::HashSet<_> = positions
+                            .iter()
                             .take(*max)
                             .map(|(k, _)| k.clone())
                             .collect();
@@ -352,7 +365,11 @@ impl ConstraintEnforcer {
                 }
                 PortfolioConstraint::LongShortRatio { min, max } => {
                     let long_sum: f64 = weights.values().filter(|w| **w > 0.0).sum();
-                    let short_sum: f64 = weights.values().filter(|w| **w < 0.0).map(|w| w.abs()).sum();
+                    let short_sum: f64 = weights
+                        .values()
+                        .filter(|w| **w < 0.0)
+                        .map(|w| w.abs())
+                        .sum();
 
                     if short_sum > 0.0 {
                         let ratio = long_sum / short_sum;
@@ -388,12 +405,14 @@ impl ConstraintEnforcer {
         constraint: &TurnoverConstraint,
     ) -> Result<()> {
         // Calculate one-way turnover
-        let turnover: f64 = weights.iter()
+        let turnover: f64 = weights
+            .iter()
             .map(|(asset, &new_weight)| {
                 let old_weight = prev_weights.get(asset).copied().unwrap_or(0.0);
                 (new_weight - old_weight).abs()
             })
-            .sum::<f64>() / 2.0; // One-way turnover
+            .sum::<f64>()
+            / 2.0; // One-way turnover
 
         if turnover > constraint.max_turnover {
             // Blend old and new weights to reduce turnover
@@ -417,10 +436,8 @@ impl ConstraintEnforcer {
                 PositionConstraint::MaxWeight(max) => {
                     for (asset, weight) in weights {
                         if weight.abs() > *max {
-                            violations.push(format!(
-                                "{} weight {} exceeds max {}",
-                                asset, weight, max
-                            ));
+                            violations
+                                .push(format!("{} weight {} exceeds max {}", asset, weight, max));
                         }
                     }
                 }
@@ -436,18 +453,12 @@ impl ConstraintEnforcer {
             match constraint {
                 PortfolioConstraint::MaxGrossExposure(max) => {
                     if gross > *max {
-                        violations.push(format!(
-                            "Gross exposure {} exceeds max {}",
-                            gross, max
-                        ));
+                        violations.push(format!("Gross exposure {} exceeds max {}", gross, max));
                     }
                 }
                 PortfolioConstraint::MaxNetExposure(max) => {
                     if net > *max {
-                        violations.push(format!(
-                            "Net exposure {} exceeds max {}",
-                            net, max
-                        ));
+                        violations.push(format!("Net exposure {} exceeds max {}", net, max));
                     }
                 }
                 _ => {}
@@ -464,8 +475,7 @@ mod tests {
 
     #[test]
     fn test_max_weight_constraint() {
-        let constraints = ConstraintSet::new()
-            .add_position(PositionConstraint::MaxWeight(0.05));
+        let constraints = ConstraintSet::new().add_position(PositionConstraint::MaxWeight(0.05));
 
         let enforcer = ConstraintEnforcer::new(constraints);
 
@@ -483,8 +493,8 @@ mod tests {
 
     #[test]
     fn test_max_gross_exposure() {
-        let constraints = ConstraintSet::new()
-            .add_portfolio(PortfolioConstraint::MaxGrossExposure(1.0));
+        let constraints =
+            ConstraintSet::new().add_portfolio(PortfolioConstraint::MaxGrossExposure(1.0));
 
         let enforcer = ConstraintEnforcer::new(constraints);
 
@@ -501,8 +511,7 @@ mod tests {
 
     #[test]
     fn test_turnover_constraint() {
-        let constraints = ConstraintSet::new()
-            .with_turnover(0.1);
+        let constraints = ConstraintSet::new().with_turnover(0.1);
 
         let enforcer = ConstraintEnforcer::new(constraints);
 
@@ -517,9 +526,11 @@ mod tests {
         let adjusted = enforcer.apply(&new_weights, Some(&prev)).unwrap();
 
         // Turnover should be limited
-        let turnover: f64 = adjusted.iter()
+        let turnover: f64 = adjusted
+            .iter()
             .map(|(k, &v)| (v - prev.get(k).unwrap_or(&0.0)).abs())
-            .sum::<f64>() / 2.0;
+            .sum::<f64>()
+            / 2.0;
 
         assert!(turnover <= 0.1 + 1e-10);
     }

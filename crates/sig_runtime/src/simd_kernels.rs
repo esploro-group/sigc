@@ -11,7 +11,8 @@ pub fn rolling_mean_simd(series: &Series, window: usize) -> Result<Series> {
         .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -45,7 +46,8 @@ pub fn rolling_std_simd(series: &Series, window: usize) -> Result<Series> {
         .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -80,7 +82,8 @@ pub fn rolling_std_simd(series: &Series, window: usize) -> Result<Series> {
 
 /// Vectorized cumulative sum using chunked processing
 pub fn cumsum_simd(series: &Series) -> Result<Series> {
-    let ca = series.f64()
+    let ca = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -136,7 +139,8 @@ pub fn ema_simd(series: &Series, span: usize) -> Result<Series> {
         .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -194,8 +198,14 @@ pub fn sum_simd(values: &[f64]) -> f64 {
 
     for chunk in 0..chunks {
         let base = chunk * CHUNK_SIZE;
-        sum += values[base] + values[base + 1] + values[base + 2] + values[base + 3]
-             + values[base + 4] + values[base + 5] + values[base + 6] + values[base + 7];
+        sum += values[base]
+            + values[base + 1]
+            + values[base + 2]
+            + values[base + 3]
+            + values[base + 4]
+            + values[base + 5]
+            + values[base + 6]
+            + values[base + 7];
     }
 
     for i in (chunks * CHUNK_SIZE)..n {
@@ -216,8 +226,12 @@ pub fn mean_simd(values: &[f64]) -> f64 {
 
 /// Rolling correlation with optimized computation
 pub fn rolling_corr_simd(a: &Series, b: &Series, window: usize) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let a_vals: Vec<f64> = a_f64.into_iter().map(|v| v.unwrap_or(0.0)).collect();
     let b_vals: Vec<f64> = b_f64.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -367,8 +381,12 @@ mod tests {
         let result = rolling_mean_simd(&s, 3).unwrap();
         assert_eq!(result.len(), 5);
 
-        let values: Vec<f64> = result.f64().unwrap().into_iter()
-            .map(|v| v.unwrap()).collect();
+        let values: Vec<f64> = result
+            .f64()
+            .unwrap()
+            .into_iter()
+            .map(|v| v.unwrap())
+            .collect();
         assert!((values[2] - 2.0).abs() < 0.001); // (1+2+3)/3 = 2
         assert!((values[4] - 4.0).abs() < 0.001); // (3+4+5)/3 = 4
     }
@@ -385,8 +403,12 @@ mod tests {
         let s = Series::new("test".into(), vec![1.0, 2.0, 3.0, 4.0, 5.0]);
         let result = cumsum_simd(&s).unwrap();
 
-        let values: Vec<f64> = result.f64().unwrap().into_iter()
-            .map(|v| v.unwrap()).collect();
+        let values: Vec<f64> = result
+            .f64()
+            .unwrap()
+            .into_iter()
+            .map(|v| v.unwrap())
+            .collect();
         assert_eq!(values, vec![1.0, 3.0, 6.0, 10.0, 15.0]);
     }
 
@@ -416,8 +438,12 @@ mod tests {
         let b = Series::new("b".into(), vec![1.0, 2.0, 3.0, 4.0, 5.0]);
         let result = rolling_corr_simd(&a, &b, 3).unwrap();
 
-        let values: Vec<f64> = result.f64().unwrap().into_iter()
-            .map(|v| v.unwrap()).collect();
+        let values: Vec<f64> = result
+            .f64()
+            .unwrap()
+            .into_iter()
+            .map(|v| v.unwrap())
+            .collect();
         // Perfect correlation should be 1.0
         assert!((values[4] - 1.0).abs() < 0.001);
     }

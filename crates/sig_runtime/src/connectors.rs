@@ -106,10 +106,26 @@ impl SqlConnector {
     #[allow(dead_code)]
     fn connection_string(&self) -> String {
         match &self.config {
-            ConnectorConfig::Postgres { host, port, database, user, password } => {
-                format!("postgresql://{}:{}@{}:{}/{}", user, password, host, port, database)
+            ConnectorConfig::Postgres {
+                host,
+                port,
+                database,
+                user,
+                password,
+            } => {
+                format!(
+                    "postgresql://{}:{}@{}:{}/{}",
+                    user, password, host, port, database
+                )
             }
-            ConnectorConfig::Snowflake { account, warehouse, database, schema, user, password } => {
+            ConnectorConfig::Snowflake {
+                account,
+                warehouse,
+                database,
+                schema,
+                user,
+                password,
+            } => {
                 format!(
                     "snowflake://{}:{}@{}/{}/{}?warehouse={}",
                     user, password, account, database, schema, warehouse
@@ -123,22 +139,35 @@ impl SqlConnector {
 impl Connector for SqlConnector {
     fn load(&self, query: &str) -> Result<DataFrame> {
         match &self.config {
-            ConnectorConfig::Postgres { host, port, database, user, password } => {
-                self.load_postgres(host, *port, database, user, password, query)
-            }
+            ConnectorConfig::Postgres {
+                host,
+                port,
+                database,
+                user,
+                password,
+            } => self.load_postgres(host, *port, database, user, password, query),
             ConnectorConfig::Snowflake { .. } => {
                 // Snowflake requires their specific driver
                 Err(SigcError::Runtime(
-                    "Snowflake connector requires snowflake-connector. Use ODBC or REST API.".into()
+                    "Snowflake connector requires snowflake-connector. Use ODBC or REST API."
+                        .into(),
                 ))
             }
-            _ => Err(SigcError::Runtime("Invalid config for SQL connector".into())),
+            _ => Err(SigcError::Runtime(
+                "Invalid config for SQL connector".into(),
+            )),
         }
     }
 
     fn is_available(&self) -> bool {
         match &self.config {
-            ConnectorConfig::Postgres { host, port, database, user, password } => {
+            ConnectorConfig::Postgres {
+                host,
+                port,
+                database,
+                user,
+                password,
+            } => {
                 let conn_str = format!(
                     "host={} port={} dbname={} user={} password={}",
                     host, port, database, user, password
@@ -173,7 +202,8 @@ impl SqlConnector {
         let mut client = postgres::Client::connect(&conn_str, postgres::NoTls)
             .map_err(|e| SigcError::Runtime(format!("Failed to connect to Postgres: {}", e)))?;
 
-        let rows = client.query(query, &[])
+        let rows = client
+            .query(query, &[])
             .map_err(|e| SigcError::Runtime(format!("Query failed: {}", e)))?;
 
         if rows.is_empty() {
@@ -215,7 +245,9 @@ impl SqlConnector {
                 match type_name {
                     "float4" => {
                         let val: Option<f32> = row.get(i);
-                        series_data[float_idx].1.push(val.map(|v| v as f64).unwrap_or(f64::NAN));
+                        series_data[float_idx]
+                            .1
+                            .push(val.map(|v| v as f64).unwrap_or(f64::NAN));
                         float_idx += 1;
                     }
                     "float8" | "numeric" => {
@@ -266,7 +298,13 @@ impl SqlConnector {
     /// Execute a query that returns a count
     pub fn query_count(&self, query: &str) -> Result<i64> {
         match &self.config {
-            ConnectorConfig::Postgres { host, port, database, user, password } => {
+            ConnectorConfig::Postgres {
+                host,
+                port,
+                database,
+                user,
+                password,
+            } => {
                 let conn_str = format!(
                     "host={} port={} dbname={} user={} password={}",
                     host, port, database, user, password
@@ -275,7 +313,8 @@ impl SqlConnector {
                 let mut client = postgres::Client::connect(&conn_str, postgres::NoTls)
                     .map_err(|e| SigcError::Runtime(format!("Connection failed: {}", e)))?;
 
-                let row = client.query_one(query, &[])
+                let row = client
+                    .query_one(query, &[])
                     .map_err(|e| SigcError::Runtime(format!("Query failed: {}", e)))?;
 
                 let value: i64 = row.get(0);
@@ -287,13 +326,16 @@ impl SqlConnector {
 
     /// List available tables
     pub fn list_tables(&self) -> Result<Vec<String>> {
-        let query = "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'";
+        let query =
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'";
         let df = self.load(query)?;
 
-        let col = df.column("table_name")
+        let col = df
+            .column("table_name")
             .map_err(|e| SigcError::Runtime(format!("Column error: {}", e)))?;
 
-        let tables: Vec<String> = col.str()
+        let tables: Vec<String> = col
+            .str()
             .map_err(|e| SigcError::Runtime(format!("Cast error: {}", e)))?
             .into_iter()
             .filter_map(|s| s.map(|s| s.to_string()))
@@ -324,7 +366,12 @@ impl CloudConnector {
     }
 
     /// Create an S3 connector with credentials
-    pub fn s3_with_credentials(bucket: &str, region: &str, access_key: &str, secret_key: &str) -> Self {
+    pub fn s3_with_credentials(
+        bucket: &str,
+        region: &str,
+        access_key: &str,
+        secret_key: &str,
+    ) -> Self {
         CloudConnector {
             config: ConnectorConfig::S3 {
                 bucket: bucket.to_string(),
@@ -369,8 +416,13 @@ impl CloudConnector {
             ConnectorConfig::Gcs { bucket, .. } => {
                 format!("gs://{}/{}", bucket, path)
             }
-            ConnectorConfig::Azure { container, account, .. } => {
-                format!("az://{}.blob.core.windows.net/{}/{}", account, container, path)
+            ConnectorConfig::Azure {
+                container, account, ..
+            } => {
+                format!(
+                    "az://{}.blob.core.windows.net/{}/{}",
+                    account, container, path
+                )
             }
             _ => path.to_string(),
         }
@@ -437,8 +489,9 @@ impl ConnectorRegistry {
 
     /// Load data using a connector
     pub fn load(&self, connector_name: &str, path: &str) -> Result<DataFrame> {
-        let connector = self.connectors.get(connector_name)
-            .ok_or_else(|| SigcError::Runtime(format!("Connector not found: {}", connector_name)))?;
+        let connector = self.connectors.get(connector_name).ok_or_else(|| {
+            SigcError::Runtime(format!("Connector not found: {}", connector_name))
+        })?;
 
         connector.load(path)
     }
@@ -485,7 +538,9 @@ impl ConnectorEnv {
         let user = std::env::var("PGUSER").ok()?;
         let password = std::env::var("PGPASSWORD").ok()?;
 
-        Some(SqlConnector::postgres(&host, port, &database, &user, &password))
+        Some(SqlConnector::postgres(
+            &host, port, &database, &user, &password,
+        ))
     }
 }
 

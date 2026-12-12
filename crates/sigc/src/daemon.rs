@@ -92,7 +92,8 @@ impl Daemon {
         let pool_size = std::cmp::max(1, num_cpus / 2);
         tracing::info!(
             "Auto-configured {} runtime workers ({} CPUs detected)",
-            pool_size, num_cpus
+            pool_size,
+            num_cpus
         );
         Self::with_pool_size(address, pool_size)
     }
@@ -105,7 +106,11 @@ impl Daemon {
         // Set receive timeout for non-blocking behavior
         socket.set_opt::<nng::options::RecvTimeout>(Some(Duration::from_millis(100)))?;
 
-        tracing::info!("Daemon listening on {} (async mode, {} runtime workers)", address, pool_size);
+        tracing::info!(
+            "Daemon listening on {} (async mode, {} runtime workers)",
+            address,
+            pool_size
+        );
 
         // Daemon owns the cache exclusively
         let cache_dir = dirs::cache_dir()
@@ -177,7 +182,10 @@ impl Daemon {
 
     /// Run the daemon server loop (async via spawn_blocking with concurrent request handling)
     pub async fn run(&mut self) -> Result<()> {
-        tracing::info!("Daemon server started (async mode with {} concurrent workers)", self.pool_size);
+        tracing::info!(
+            "Daemon server started (async mode with {} concurrent workers)",
+            self.pool_size
+        );
 
         let socket = Arc::clone(&self.socket);
         let compiler = Arc::clone(&self.compiler);

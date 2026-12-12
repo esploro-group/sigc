@@ -62,7 +62,8 @@ impl Universe {
 
     /// Set industry for an asset
     pub fn set_industry(&mut self, asset: &str, industry: &str) -> &mut Self {
-        self.industries.insert(asset.to_string(), industry.to_string());
+        self.industries
+            .insert(asset.to_string(), industry.to_string());
         self
     }
 
@@ -91,7 +92,12 @@ impl Universe {
     pub fn by_sector(&self, sector: &str) -> Vec<String> {
         self.members
             .iter()
-            .filter(|asset| self.sectors.get(*asset).map(|s| s == sector).unwrap_or(false))
+            .filter(|asset| {
+                self.sectors
+                    .get(*asset)
+                    .map(|s| s == sector)
+                    .unwrap_or(false)
+            })
             .cloned()
             .collect()
     }
@@ -100,7 +106,12 @@ impl Universe {
     pub fn by_industry(&self, industry: &str) -> Vec<String> {
         self.members
             .iter()
-            .filter(|asset| self.industries.get(*asset).map(|i| i == industry).unwrap_or(false))
+            .filter(|asset| {
+                self.industries
+                    .get(*asset)
+                    .map(|i| i == industry)
+                    .unwrap_or(false)
+            })
             .cloned()
             .collect()
     }
@@ -109,7 +120,12 @@ impl Universe {
     pub fn by_market_cap(&self, category: MarketCapCategory) -> Vec<String> {
         self.members
             .iter()
-            .filter(|asset| self.market_cap.get(*asset).map(|c| *c == category).unwrap_or(false))
+            .filter(|asset| {
+                self.market_cap
+                    .get(*asset)
+                    .map(|c| *c == category)
+                    .unwrap_or(false)
+            })
             .cloned()
             .collect()
     }
@@ -135,25 +151,29 @@ impl Universe {
     where
         F: Fn(&str) -> bool,
     {
-        let members: HashSet<String> = self.members
+        let members: HashSet<String> = self
+            .members
             .iter()
             .filter(|a| predicate(a))
             .cloned()
             .collect();
 
-        let sectors: HashMap<String, String> = self.sectors
+        let sectors: HashMap<String, String> = self
+            .sectors
             .iter()
             .filter(|(k, _)| members.contains(*k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
 
-        let industries: HashMap<String, String> = self.industries
+        let industries: HashMap<String, String> = self
+            .industries
             .iter()
             .filter(|(k, _)| members.contains(*k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
 
-        let market_cap: HashMap<String, MarketCapCategory> = self.market_cap
+        let market_cap: HashMap<String, MarketCapCategory> = self
+            .market_cap
             .iter()
             .filter(|(k, _)| members.contains(*k))
             .map(|(k, v)| (k.clone(), *v))
@@ -170,25 +190,25 @@ impl Universe {
 
     /// Intersect with another universe
     pub fn intersect(&self, other: &Universe) -> Universe {
-        let members: HashSet<String> = self.members
-            .intersection(&other.members)
-            .cloned()
-            .collect();
+        let members: HashSet<String> = self.members.intersection(&other.members).cloned().collect();
 
         Universe {
             name: format!("{}_{}_intersect", self.name, other.name),
             members: members.clone(),
-            sectors: self.sectors
+            sectors: self
+                .sectors
                 .iter()
                 .filter(|(k, _)| members.contains(*k))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
-            industries: self.industries
+            industries: self
+                .industries
                 .iter()
                 .filter(|(k, _)| members.contains(*k))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
-            market_cap: self.market_cap
+            market_cap: self
+                .market_cap
                 .iter()
                 .filter(|(k, _)| members.contains(*k))
                 .map(|(k, v)| (k.clone(), *v))
@@ -258,8 +278,8 @@ impl UniverseManager {
         // SP500 (sample)
         let mut sp500 = Universe::new("SP500");
         sp500.add_members(&[
-            "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA", "BRK.B", "JPM", "JNJ",
-            "V", "UNH", "HD", "PG", "MA", "DIS", "PYPL", "ADBE", "NFLX", "CRM",
+            "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA", "BRK.B", "JPM", "JNJ", "V",
+            "UNH", "HD", "PG", "MA", "DIS", "PYPL", "ADBE", "NFLX", "CRM",
         ]);
 
         // Set sectors for sample assets
@@ -322,7 +342,8 @@ impl DynamicUniverse {
 
     /// Set membership for a date
     pub fn set_members(&mut self, date: &str, members: Vec<String>) {
-        self.membership.insert(date.to_string(), members.into_iter().collect());
+        self.membership
+            .insert(date.to_string(), members.into_iter().collect());
     }
 
     /// Get members for a date (uses most recent if exact not found)

@@ -225,12 +225,14 @@ impl IncrementalCompute {
 
     /// Register a rolling mean computation
     pub fn register_rolling_mean(&mut self, name: &str, window: usize) {
-        self.rolling_means.insert(name.to_string(), RollingMeanState::new(window));
+        self.rolling_means
+            .insert(name.to_string(), RollingMeanState::new(window));
     }
 
     /// Register a rolling std computation
     pub fn register_rolling_std(&mut self, name: &str, window: usize) {
-        self.rolling_stds.insert(name.to_string(), RollingStdState::new(window));
+        self.rolling_stds
+            .insert(name.to_string(), RollingStdState::new(window));
     }
 
     /// Register an EMA computation
@@ -292,22 +294,28 @@ impl IncrementalCompute {
     pub fn update_batch(&mut self, name: &str, values: &[f64], op: &str) -> Result<Vec<f64>> {
         match op {
             "rolling_mean" => {
-                let state = self.rolling_means.get_mut(name)
-                    .ok_or_else(|| SigcError::Runtime(format!("Rolling mean '{}' not found", name)))?;
+                let state = self.rolling_means.get_mut(name).ok_or_else(|| {
+                    SigcError::Runtime(format!("Rolling mean '{}' not found", name))
+                })?;
                 Ok(state.update_batch(values))
             }
             "rolling_std" => {
-                let state = self.rolling_stds.get_mut(name)
-                    .ok_or_else(|| SigcError::Runtime(format!("Rolling std '{}' not found", name)))?;
+                let state = self.rolling_stds.get_mut(name).ok_or_else(|| {
+                    SigcError::Runtime(format!("Rolling std '{}' not found", name))
+                })?;
                 Ok(state.update_batch(values))
             }
             "ema" => {
-                let state = self.emas.get_mut(name)
+                let state = self
+                    .emas
+                    .get_mut(name)
                     .ok_or_else(|| SigcError::Runtime(format!("EMA '{}' not found", name)))?;
                 Ok(state.update_batch(values))
             }
             "cumsum" => {
-                let state = self.cumsums.get_mut(name)
+                let state = self
+                    .cumsums
+                    .get_mut(name)
                     .ok_or_else(|| SigcError::Runtime(format!("Cumsum '{}' not found", name)))?;
                 Ok(state.update_batch(values))
             }
@@ -346,7 +354,10 @@ impl IncrementalCompute {
             "rsi" => {
                 if let Some(state) = self.rsis.get_mut(name) {
                     let alpha = state.alpha;
-                    *state = RsiState { alpha, ..RsiState::new(1) };
+                    *state = RsiState {
+                        alpha,
+                        ..RsiState::new(1)
+                    };
                 }
             }
             _ => {}
@@ -415,8 +426,12 @@ impl IncrementalProcessor {
         let compute = self.computes.entry(column.to_string()).or_default();
 
         match op {
-            "rolling_mean" => compute.register_rolling_mean(name, params.first().copied().unwrap_or(20)),
-            "rolling_std" => compute.register_rolling_std(name, params.first().copied().unwrap_or(20)),
+            "rolling_mean" => {
+                compute.register_rolling_mean(name, params.first().copied().unwrap_or(20))
+            }
+            "rolling_std" => {
+                compute.register_rolling_std(name, params.first().copied().unwrap_or(20))
+            }
             "ema" => compute.register_ema(name, params.first().copied().unwrap_or(20)),
             "cumsum" => compute.register_cumsum(name),
             "rsi" => compute.register_rsi(name, params.first().copied().unwrap_or(14)),
@@ -426,7 +441,10 @@ impl IncrementalProcessor {
 
     /// Get number of rows
     pub fn len(&self) -> usize {
-        self.current_data.as_ref().map(|df| df.height()).unwrap_or(0)
+        self.current_data
+            .as_ref()
+            .map(|df| df.height())
+            .unwrap_or(0)
     }
 
     /// Check if empty
@@ -524,7 +542,9 @@ mod tests {
         compute.register_rolling_mean("test", 3);
 
         let values = vec![1.0, 2.0, 3.0, 4.0, 5.0];
-        let results = compute.update_batch("test", &values, "rolling_mean").unwrap();
+        let results = compute
+            .update_batch("test", &values, "rolling_mean")
+            .unwrap();
 
         assert_eq!(results.len(), 5);
         assert_eq!(results[4], 4.0); // (3+4+5)/3
@@ -534,18 +554,14 @@ mod tests {
     fn test_incremental_processor() {
         let mut processor = IncrementalProcessor::new();
 
-        let df = DataFrame::new(vec![
-            Column::new("close".into(), vec![100.0, 101.0, 102.0]),
-        ])
-        .unwrap();
+        let df =
+            DataFrame::new(vec![Column::new("close".into(), vec![100.0, 101.0, 102.0])]).unwrap();
 
         processor.initialize(df);
         assert_eq!(processor.len(), 3);
 
-        let new_data = DataFrame::new(vec![
-            Column::new("close".into(), vec![103.0, 104.0]),
-        ])
-        .unwrap();
+        let new_data =
+            DataFrame::new(vec![Column::new("close".into(), vec![103.0, 104.0])]).unwrap();
 
         processor.append(new_data).unwrap();
         assert_eq!(processor.len(), 5);

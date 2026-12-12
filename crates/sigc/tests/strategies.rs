@@ -19,7 +19,11 @@ fn test_strategy_compiles(path: &str) {
     );
 
     let ir = result.unwrap();
-    assert!(!ir.nodes.is_empty(), "Strategy {} produced no IR nodes", path);
+    assert!(
+        !ir.nodes.is_empty(),
+        "Strategy {} produced no IR nodes",
+        path
+    );
     assert!(
         !ir.outputs.is_empty(),
         "Strategy {} produced no outputs",

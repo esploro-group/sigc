@@ -1,15 +1,18 @@
 //! Execution engine for IR graphs
 
+use crate::kernels;
 use polars::prelude::*;
 use sig_types::{Ir, IrNode, Operator, OperatorError, Result, SigcError};
 use std::collections::HashMap;
-use crate::kernels;
 
 /// Helper to check input count and return structured error
 fn check_inputs(op: &str, node_id: u64, inputs: &[Series], expected: usize) -> Result<()> {
     if inputs.len() != expected {
         return Err(SigcError::Operator(OperatorError::input_mismatch(
-            op, node_id as usize, expected, inputs.len()
+            op,
+            node_id as usize,
+            expected,
+            inputs.len(),
         )));
     }
     Ok(())
@@ -19,7 +22,10 @@ fn check_inputs(op: &str, node_id: u64, inputs: &[Series], expected: usize) -> R
 fn check_has_input(op: &str, node_id: u64, inputs: &[Series]) -> Result<()> {
     if inputs.is_empty() {
         return Err(SigcError::Operator(OperatorError::input_mismatch(
-            op, node_id as usize, 1, 0
+            op,
+            node_id as usize,
+            1,
+            0,
         )));
     }
     Ok(())
@@ -53,14 +59,23 @@ impl Engine {
             // Use a single-element series that will be broadcast
             let series = Series::new(param.name.clone().into(), vec![value]);
             self.cache.insert(next_id, series);
-            tracing::debug!("Registered param '{}' = {} with ID {}", param.name, value, next_id);
+            tracing::debug!(
+                "Registered param '{}' = {} with ID {}",
+                param.name,
+                value,
+                next_id
+            );
             next_id += 1;
         }
 
         for data_source in &ir.metadata.data_sources {
             if let Some(series) = inputs.get(&data_source.name) {
                 self.cache.insert(next_id, series.clone());
-                tracing::debug!("Registered input '{}' with ID {}", data_source.name, next_id);
+                tracing::debug!(
+                    "Registered input '{}' with ID {}",
+                    data_source.name,
+                    next_id
+                );
             } else {
                 tracing::warn!("No input provided for data source '{}'", data_source.name);
             }
@@ -74,7 +89,8 @@ impl Engine {
         }
 
         // Collect outputs
-        let outputs: Vec<Series> = ir.outputs
+        let outputs: Vec<Series> = ir
+            .outputs
             .iter()
             .filter_map(|id| self.cache.get(id).cloned())
             .collect();
@@ -83,12 +99,14 @@ impl Engine {
     }
 
     fn execute_node(&mut self, node: &IrNode) -> Result<Series> {
-        let inputs: Vec<Series> = node.inputs
+        let inputs: Vec<Series> = node
+            .inputs
             .iter()
             .map(|id| {
-                self.cache.get(id).cloned().ok_or_else(|| {
-                    SigcError::Runtime(format!("Missing input node: {}", id))
-                })
+                self.cache
+                    .get(id)
+                    .cloned()
+                    .ok_or_else(|| SigcError::Runtime(format!("Missing input node: {}", id)))
             })
             .collect::<Result<_>>()?;
 
@@ -199,75 +217,109 @@ impl Engine {
 
             // Comparison operators
             Operator::Gt => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("Gt requires 2 inputs".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime("Gt requires 2 inputs".into()));
+                }
                 kernels::gt(&inputs[0], &inputs[1])
             }
             Operator::Lt => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("Lt requires 2 inputs".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime("Lt requires 2 inputs".into()));
+                }
                 kernels::lt(&inputs[0], &inputs[1])
             }
             Operator::Ge => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("Ge requires 2 inputs".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime("Ge requires 2 inputs".into()));
+                }
                 kernels::ge(&inputs[0], &inputs[1])
             }
             Operator::Le => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("Le requires 2 inputs".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime("Le requires 2 inputs".into()));
+                }
                 kernels::le(&inputs[0], &inputs[1])
             }
             Operator::Eq => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("Eq requires 2 inputs".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime("Eq requires 2 inputs".into()));
+                }
                 kernels::eq_series(&inputs[0], &inputs[1])
             }
             Operator::Ne => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("Ne requires 2 inputs".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime("Ne requires 2 inputs".into()));
+                }
                 kernels::ne_series(&inputs[0], &inputs[1])
             }
 
             // Logical operators
             Operator::And => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("And requires 2 inputs".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime("And requires 2 inputs".into()));
+                }
                 kernels::and_series(&inputs[0], &inputs[1])
             }
             Operator::Or => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("Or requires 2 inputs".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime("Or requires 2 inputs".into()));
+                }
                 kernels::or_series(&inputs[0], &inputs[1])
             }
             Operator::Not => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Not requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Not requires 1 input".into()));
+                }
                 kernels::not_series(&inputs[0])
             }
             Operator::Where => {
-                if inputs.len() != 3 { return Err(SigcError::Runtime("Where requires 3 inputs".into())); }
+                if inputs.len() != 3 {
+                    return Err(SigcError::Runtime("Where requires 3 inputs".into()));
+                }
                 kernels::where_series(&inputs[0], &inputs[1], &inputs[2])
             }
 
             // Data handling
             Operator::IsNan => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("IsNan requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("IsNan requires 1 input".into()));
+                }
                 kernels::is_nan(&inputs[0])
             }
             Operator::FillNan { value } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("FillNan requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("FillNan requires 1 input".into()));
+                }
                 kernels::fill_nan(&inputs[0], *value)
             }
             Operator::Coalesce => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("Coalesce requires 2 inputs".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime("Coalesce requires 2 inputs".into()));
+                }
                 kernels::coalesce(&inputs[0], &inputs[1])
             }
             Operator::Cumsum => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Cumsum requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Cumsum requires 1 input".into()));
+                }
                 kernels::cumsum(&inputs[0])
             }
             Operator::Cumprod => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Cumprod requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Cumprod requires 1 input".into()));
+                }
                 kernels::cumprod(&inputs[0])
             }
             Operator::Cummax => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Cummax requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Cummax requires 1 input".into()));
+                }
                 kernels::cummax(&inputs[0])
             }
             Operator::Cummin => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Cummin requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Cummin requires 1 input".into()));
+                }
                 kernels::cummin(&inputs[0])
             }
 
@@ -350,31 +402,45 @@ impl Engine {
             }
 
             Operator::TsArgmax { window } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("TsArgmax requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("TsArgmax requires 1 input".into()));
+                }
                 kernels::ts_argmax(&inputs[0], *window)
             }
             Operator::TsArgmin { window } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("TsArgmin requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("TsArgmin requires 1 input".into()));
+                }
                 kernels::ts_argmin(&inputs[0], *window)
             }
             Operator::TsRank { window } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("TsRank requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("TsRank requires 1 input".into()));
+                }
                 kernels::ts_rank(&inputs[0], *window)
             }
             Operator::TsSkew { window } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("TsSkew requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("TsSkew requires 1 input".into()));
+                }
                 kernels::ts_skew(&inputs[0], *window)
             }
             Operator::TsKurt { window } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("TsKurt requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("TsKurt requires 1 input".into()));
+                }
                 kernels::ts_kurt(&inputs[0], *window)
             }
             Operator::TsProduct { window } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("TsProduct requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("TsProduct requires 1 input".into()));
+                }
                 kernels::ts_product(&inputs[0], *window)
             }
             Operator::TsZscore { window } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("TsZscore requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("TsZscore requires 1 input".into()));
+                }
                 kernels::ts_zscore(&inputs[0], *window)
             }
 
@@ -430,23 +496,34 @@ impl Engine {
             }
 
             Operator::Quantile { q } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Quantile requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Quantile requires 1 input".into()));
+                }
                 kernels::quantile(&inputs[0], *q)
             }
             Operator::Bucket { n } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Bucket requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Bucket requires 1 input".into()));
+                }
                 kernels::bucket(&inputs[0], *n)
             }
             Operator::Median => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Median requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Median requires 1 input".into()));
+                }
                 kernels::median(&inputs[0])
             }
             Operator::Mad => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Mad requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Mad requires 1 input".into()));
+                }
                 kernels::mad(&inputs[0])
             }
 
-            Operator::LongShort { long_pct, short_pct } => {
+            Operator::LongShort {
+                long_pct,
+                short_pct,
+            } => {
                 if inputs.is_empty() {
                     return Err(SigcError::Runtime("LongShort requires 1 input".into()));
                 }
@@ -455,19 +532,29 @@ impl Engine {
 
             // Technical indicators
             Operator::Rsi { window } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Rsi requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Rsi requires 1 input".into()));
+                }
                 kernels::rsi(&inputs[0], *window)
             }
             Operator::Macd { fast, slow, signal } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Macd requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Macd requires 1 input".into()));
+                }
                 kernels::macd(&inputs[0], *fast, *slow, *signal)
             }
             Operator::Atr { window } => {
-                if inputs.is_empty() { return Err(SigcError::Runtime("Atr requires 1 input".into())); }
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("Atr requires 1 input".into()));
+                }
                 kernels::atr(&inputs[0], *window)
             }
             Operator::Vwap => {
-                if inputs.len() != 2 { return Err(SigcError::Runtime("Vwap requires 2 inputs (price, volume)".into())); }
+                if inputs.len() != 2 {
+                    return Err(SigcError::Runtime(
+                        "Vwap requires 2 inputs (price, volume)".into(),
+                    ));
+                }
                 kernels::vwap(&inputs[0], &inputs[1])
             }
         }

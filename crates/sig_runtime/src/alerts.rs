@@ -276,7 +276,9 @@ impl AlertSink for EmailAlertSink {
     fn send(&self, _alert: &Alert) -> Result<()> {
         // Email implementation would go here
         // For now, just return Ok as a placeholder
-        Err(SigcError::Runtime("Email alerting not yet implemented".into()))
+        Err(SigcError::Runtime(
+            "Email alerting not yet implemented".into(),
+        ))
     }
 
     fn name(&self) -> &str {
@@ -419,7 +421,9 @@ impl AlertManager {
 
     /// Send directly to a specific sink
     pub fn send_to(&self, sink_name: &str, alert: &Alert) -> Result<()> {
-        let sink = self.sinks.get(sink_name)
+        let sink = self
+            .sinks
+            .get(sink_name)
             .ok_or_else(|| SigcError::Runtime(format!("Sink not found: {}", sink_name)))?;
         sink.send(alert)
     }
@@ -535,7 +539,9 @@ mod tests {
         assert_eq!(all_alerts.read().unwrap().len(), 1);
 
         // Send critical alert
-        manager.send(&Alert::critical("Critical", "Critical message")).unwrap();
+        manager
+            .send(&Alert::critical("Critical", "Critical message"))
+            .unwrap();
         assert_eq!(critical_alerts.read().unwrap().len(), 1);
         assert_eq!(all_alerts.read().unwrap().len(), 2);
     }
@@ -550,8 +556,14 @@ mod tests {
 
     #[test]
     fn test_severity_matching() {
-        assert!(matches_severity(AlertSeverity::Critical, AlertSeverity::Info));
-        assert!(matches_severity(AlertSeverity::Error, AlertSeverity::Warning));
+        assert!(matches_severity(
+            AlertSeverity::Critical,
+            AlertSeverity::Info
+        ));
+        assert!(matches_severity(
+            AlertSeverity::Error,
+            AlertSeverity::Warning
+        ));
         assert!(!matches_severity(AlertSeverity::Info, AlertSeverity::Error));
     }
 }

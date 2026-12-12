@@ -72,20 +72,25 @@ impl ValidationResult {
     }
 
     pub fn add_issue(&mut self, issue: DataIssue) {
-        if matches!(issue.severity, IssueSeverity::Error | IssueSeverity::Critical) {
+        if matches!(
+            issue.severity,
+            IssueSeverity::Error | IssueSeverity::Critical
+        ) {
             self.passed = false;
         }
         self.issues.push(issue);
     }
 
     pub fn errors(&self) -> Vec<&DataIssue> {
-        self.issues.iter()
+        self.issues
+            .iter()
             .filter(|i| matches!(i.severity, IssueSeverity::Error | IssueSeverity::Critical))
             .collect()
     }
 
     pub fn warnings(&self) -> Vec<&DataIssue> {
-        self.issues.iter()
+        self.issues
+            .iter()
             .filter(|i| i.severity == IssueSeverity::Warning)
             .collect()
     }
@@ -146,14 +151,17 @@ impl DataValidator for MissingDataCheck {
             result.add_issue(DataIssue::new(
                 IssueSeverity::Error,
                 "missing_data",
-                "DataFrame is empty"
+                "DataFrame is empty",
             ));
             return Ok(result);
         }
 
         // Determine columns to check
         let col_names: Vec<String> = if self.columns.is_empty() {
-            df.get_column_names().iter().map(|s| s.to_string()).collect()
+            df.get_column_names()
+                .iter()
+                .map(|s| s.to_string())
+                .collect()
         } else {
             self.columns.clone()
         };
@@ -181,12 +189,14 @@ impl DataValidator for MissingDataCheck {
                     DataIssue::new(
                         severity,
                         "missing_data",
-                        &format!("{:.1}% missing values exceeds threshold of {:.1}%",
-                            missing_pct, self.max_missing_pct)
+                        &format!(
+                            "{:.1}% missing values exceeds threshold of {:.1}%",
+                            missing_pct, self.max_missing_pct
+                        ),
                     )
                     .with_column(col_name)
                     .with_row_count(null_count)
-                    .with_detail("missing_pct", &format!("{:.2}", missing_pct))
+                    .with_detail("missing_pct", &format!("{:.2}", missing_pct)),
                 );
             }
         }
@@ -249,7 +259,10 @@ impl DataValidator for OutlierCheck {
 
         // Determine columns to check
         let col_names: Vec<String> = if self.columns.is_empty() {
-            df.get_column_names().iter().map(|s| s.to_string()).collect()
+            df.get_column_names()
+                .iter()
+                .map(|s| s.to_string())
+                .collect()
         } else {
             self.columns.clone()
         };
@@ -267,12 +280,8 @@ impl DataValidator for OutlierCheck {
             }
 
             let outlier_count = match self.method {
-                OutlierMethod::Iqr { multiplier } => {
-                    count_iqr_outliers(col, multiplier)?
-                }
-                OutlierMethod::ZScore { threshold } => {
-                    count_zscore_outliers(col, threshold)?
-                }
+                OutlierMethod::Iqr { multiplier } => count_iqr_outliers(col, multiplier)?,
+                OutlierMethod::ZScore { threshold } => count_zscore_outliers(col, threshold)?,
             };
 
             let outlier_pct = outlier_count as f64 / total_rows as f64 * 100.0;
@@ -282,12 +291,14 @@ impl DataValidator for OutlierCheck {
                     DataIssue::new(
                         IssueSeverity::Warning,
                         "outliers",
-                        &format!("{:.1}% outliers detected (threshold: {:.1}%)",
-                            outlier_pct, self.max_outlier_pct)
+                        &format!(
+                            "{:.1}% outliers detected (threshold: {:.1}%)",
+                            outlier_pct, self.max_outlier_pct
+                        ),
                     )
                     .with_column(col_name)
                     .with_row_count(outlier_count)
-                    .with_detail("outlier_pct", &format!("{:.2}", outlier_pct))
+                    .with_detail("outlier_pct", &format!("{:.2}", outlier_pct)),
                 );
             }
         }
@@ -304,13 +315,15 @@ fn count_iqr_outliers(col: &Column, multiplier: f64) -> Result<usize> {
     let series = col.as_materialized_series();
 
     // Get quantiles using Series methods
-    let q1_val = series.quantile_reduce(0.25, QuantileMethod::Linear)
+    let q1_val = series
+        .quantile_reduce(0.25, QuantileMethod::Linear)
         .map_err(|e| SigcError::Runtime(format!("Quantile error: {}", e)))?
         .value()
         .extract::<f64>()
         .unwrap_or(0.0);
 
-    let q3_val = series.quantile_reduce(0.75, QuantileMethod::Linear)
+    let q3_val = series
+        .quantile_reduce(0.75, QuantileMethod::Linear)
         .map_err(|e| SigcError::Runtime(format!("Quantile error: {}", e)))?
         .value()
         .extract::<f64>()
@@ -377,11 +390,14 @@ impl DataValidator for FreshnessCheck {
         let mut result = ValidationResult::new();
         result.checks_run = 1;
 
-        let col = df.column(&self.date_column)
-            .map_err(|_| SigcError::Runtime(format!("Date column '{}' not found", self.date_column)))?;
+        let col = df.column(&self.date_column).map_err(|_| {
+            SigcError::Runtime(format!("Date column '{}' not found", self.date_column))
+        })?;
 
         // Get max date from column
-        let _max_date = col.as_materialized_series().max_reduce()
+        let _max_date = col
+            .as_materialized_series()
+            .max_reduce()
             .map_err(|e| SigcError::Runtime(format!("Max date error: {}", e)))?;
 
         // For now, just check if column exists and has data
@@ -391,9 +407,9 @@ impl DataValidator for FreshnessCheck {
                 DataIssue::new(
                     IssueSeverity::Critical,
                     "freshness",
-                    "Date column contains only null values"
+                    "Date column contains only null values",
                 )
-                .with_column(&self.date_column)
+                .with_column(&self.date_column),
             );
         }
 
@@ -434,7 +450,8 @@ impl DataValidator for DuplicateCheck {
             let mut key = String::new();
             for col_name in &self.key_columns {
                 if let Ok(col) = df.column(col_name) {
-                    let val = col.get(row_idx)
+                    let val = col
+                        .get(row_idx)
                         .map(|v| format!("{:?}", v))
                         .unwrap_or_default();
                     key.push_str(&val);
@@ -452,10 +469,10 @@ impl DataValidator for DuplicateCheck {
                 DataIssue::new(
                     IssueSeverity::Error,
                     "duplicates",
-                    &format!("{} duplicate rows found", duplicate_count)
+                    &format!("{} duplicate rows found", duplicate_count),
                 )
                 .with_row_count(duplicate_count)
-                .with_detail("key_columns", &self.key_columns.join(", "))
+                .with_detail("key_columns", &self.key_columns.join(", ")),
             );
         }
 
@@ -488,7 +505,9 @@ impl DataQualityValidator {
     pub fn default_checks() -> Self {
         DataQualityValidator::new()
             .add(Box::new(MissingDataCheck::new(10.0)))
-            .add(Box::new(OutlierCheck::new(OutlierMethod::Iqr { multiplier: 1.5 })))
+            .add(Box::new(OutlierCheck::new(OutlierMethod::Iqr {
+                multiplier: 1.5,
+            })))
     }
 
     /// Validate data and return all issues
@@ -519,7 +538,8 @@ mod tests {
             "date" => &["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"],
             "price" => &[100.0, 101.0, 99.0, 102.0, 100.0],
             "volume" => &[1000, 1100, 900, 1200, 1000]
-        }.unwrap()
+        }
+        .unwrap()
     }
 
     #[test]
@@ -536,7 +556,8 @@ mod tests {
     fn test_missing_data_check_fail() {
         let df = df! {
             "value" => &[Some(1.0), None, None, Some(4.0), None]
-        }.unwrap();
+        }
+        .unwrap();
 
         let check = MissingDataCheck::new(10.0);
         let result = check.validate(&df).unwrap();
@@ -551,10 +572,10 @@ mod tests {
         // Data with obvious outlier
         let df = df! {
             "value" => &[10.0, 11.0, 10.5, 10.2, 100.0] // 100 is outlier
-        }.unwrap();
+        }
+        .unwrap();
 
-        let check = OutlierCheck::new(OutlierMethod::Iqr { multiplier: 1.5 })
-            .with_max_pct(10.0);
+        let check = OutlierCheck::new(OutlierMethod::Iqr { multiplier: 1.5 }).with_max_pct(10.0);
         let result = check.validate(&df).unwrap();
 
         assert_eq!(result.issues.len(), 1);
@@ -565,10 +586,10 @@ mod tests {
         // Test with extreme outlier
         let df = df! {
             "value" => &[10.0, 10.2, 10.5, 10.3, 10.4, 10.1, 10.6, 10.2, 10.3, 1000.0] // 1000 is extreme outlier
-        }.unwrap();
+        }
+        .unwrap();
 
-        let check = OutlierCheck::new(OutlierMethod::ZScore { threshold: 2.0 })
-            .with_max_pct(5.0);
+        let check = OutlierCheck::new(OutlierMethod::ZScore { threshold: 2.0 }).with_max_pct(5.0);
         let result = check.validate(&df).unwrap();
 
         // Should detect the outlier
@@ -581,7 +602,8 @@ mod tests {
             "date" => &["2024-01-01", "2024-01-01", "2024-01-02"],
             "symbol" => &["AAPL", "AAPL", "AAPL"],
             "price" => &[100.0, 100.0, 101.0]
-        }.unwrap();
+        }
+        .unwrap();
 
         let check = DuplicateCheck::new(vec!["date".to_string(), "symbol".to_string()]);
         let result = check.validate(&df).unwrap();
@@ -597,7 +619,9 @@ mod tests {
 
         let validator = DataQualityValidator::new()
             .add(Box::new(MissingDataCheck::new(10.0)))
-            .add(Box::new(OutlierCheck::new(OutlierMethod::Iqr { multiplier: 1.5 })));
+            .add(Box::new(OutlierCheck::new(OutlierMethod::Iqr {
+                multiplier: 1.5,
+            })));
 
         let result = validator.validate(&df).unwrap();
 

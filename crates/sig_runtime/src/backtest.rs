@@ -33,7 +33,8 @@ impl Backtester {
         let (port_returns, turnover) = self.calculate_portfolio_returns(weights, &returns)?;
 
         // Extract returns series as Vec
-        let returns_series: Vec<f64> = port_returns.f64()
+        let returns_series: Vec<f64> = port_returns
+            .f64()
             .map(|ca| ca.into_iter().map(|v| v.unwrap_or(0.0)).collect())
             .unwrap_or_default();
 
@@ -47,7 +48,7 @@ impl Backtester {
                 .map(|d| d.as_secs())
                 .unwrap_or(0),
             metrics,
-            positions: None,  // TODO: Populate from weights
+            positions: None, // TODO: Populate from weights
             returns_series,
             benchmark_metrics: None,
         })
@@ -89,7 +90,8 @@ impl Backtester {
         let mut prev_weights: Option<Vec<f64>> = None;
 
         // Get asset names from weights (excluding date)
-        let weight_cols: Vec<String> = weights.get_column_names()
+        let weight_cols: Vec<String> = weights
+            .get_column_names()
             .iter()
             .filter(|&name| *name != "date")
             .map(|s| s.to_string())
@@ -147,17 +149,19 @@ impl Backtester {
             0.0
         };
 
-        Ok((Series::new("port_returns".into(), port_returns), annualized_turnover))
+        Ok((
+            Series::new("port_returns".into(), port_returns),
+            annualized_turnover,
+        ))
     }
 
     fn calculate_metrics(&self, returns: &Series, turnover: f64) -> Result<BacktestMetrics> {
-        let returns_f64 = returns.f64()
+        let returns_f64 = returns
+            .f64()
             .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
         // Collect returns into vec for multiple passes
-        let returns_vec: Vec<f64> = returns_f64.into_iter()
-            .map(|v| v.unwrap_or(0.0))
-            .collect();
+        let returns_vec: Vec<f64> = returns_f64.into_iter().map(|v| v.unwrap_or(0.0)).collect();
 
         // Total return (cumulative)
         let mut cum_return: f64 = 1.0;
@@ -244,8 +248,16 @@ impl Backtester {
         };
 
         // Profit factor (avg win / avg loss)
-        let avg_win = if wins > 0 { win_total / wins as f64 } else { 0.0 };
-        let avg_loss = if losses > 0 { loss_total / losses as f64 } else { 0.0 };
+        let avg_win = if wins > 0 {
+            win_total / wins as f64
+        } else {
+            0.0
+        };
+        let avg_loss = if losses > 0 {
+            loss_total / losses as f64
+        } else {
+            0.0
+        };
         let profit_factor = if avg_loss > 0.0 {
             avg_win / avg_loss
         } else {
@@ -282,7 +294,10 @@ mod tests {
         // Same-bar trading would earn the 10% spike; the 1-bar lag must not.
         let weights = df!("A" => &[0.0, 1.0, 0.0]).unwrap();
         let returns = df!("A" => &[0.0, 0.10, 0.0]).unwrap();
-        let bt = Backtester { cost_bps: 0.0, slippage_coef: 0.0 };
+        let bt = Backtester {
+            cost_bps: 0.0,
+            slippage_coef: 0.0,
+        };
         let (port, _) = bt.calculate_portfolio_returns(&weights, &returns).unwrap();
         let series: Vec<f64> = port
             .f64()
@@ -304,9 +319,17 @@ mod tests {
         // proving the lag doesn't drop legitimate P&L.
         let weights = df!("A" => &[1.0, 1.0, 1.0]).unwrap();
         let returns = df!("A" => &[0.0, 0.10, 0.05]).unwrap();
-        let bt = Backtester { cost_bps: 0.0, slippage_coef: 0.0 };
+        let bt = Backtester {
+            cost_bps: 0.0,
+            slippage_coef: 0.0,
+        };
         let (port, _) = bt.calculate_portfolio_returns(&weights, &returns).unwrap();
-        let series: Vec<f64> = port.f64().unwrap().into_iter().map(|v| v.unwrap()).collect();
+        let series: Vec<f64> = port
+            .f64()
+            .unwrap()
+            .into_iter()
+            .map(|v| v.unwrap())
+            .collect();
         // bar 0: no prior position -> 0; bar 1: prev=1*ret=0.10; bar 2: prev=1*ret=0.05
         assert_eq!(series, vec![0.0, 0.10, 0.05]);
     }

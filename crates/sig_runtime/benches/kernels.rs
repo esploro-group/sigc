@@ -2,12 +2,14 @@
 //!
 //! Run with: cargo bench --package sig_runtime
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion, BenchmarkId};
+use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
 use polars::prelude::*;
 use sig_runtime::kernels;
 
 fn generate_series(n: usize) -> Series {
-    let values: Vec<f64> = (0..n).map(|i| 100.0 + (i as f64 * 0.01).sin() * 10.0).collect();
+    let values: Vec<f64> = (0..n)
+        .map(|i| 100.0 + (i as f64 * 0.01).sin() * 10.0)
+        .collect();
     Series::new("data".into(), values)
 }
 
@@ -125,7 +127,14 @@ fn bench_long_short(c: &mut Criterion) {
     for size in [1000, 10000, 100000].iter() {
         let series = generate_series(*size);
         group.bench_with_input(BenchmarkId::from_parameter(size), size, |b, _| {
-            b.iter(|| kernels::long_short(black_box(&series), black_box(0.2), black_box(0.2), black_box(1.0)))
+            b.iter(|| {
+                kernels::long_short(
+                    black_box(&series),
+                    black_box(0.2),
+                    black_box(0.2),
+                    black_box(1.0),
+                )
+            })
         });
     }
     group.finish();

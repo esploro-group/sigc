@@ -14,8 +14,8 @@ pub fn ret(series: &Series, periods: i32) -> Result<Series> {
     let current = series.clone();
 
     // (current / lagged) - 1
-    let ratio = (&current / &lagged)
-        .map_err(|e| SigcError::Runtime(format!("Division failed: {}", e)))?;
+    let ratio =
+        (&current / &lagged).map_err(|e| SigcError::Runtime(format!("Division failed: {}", e)))?;
 
     Ok(&ratio - 1.0)
 }
@@ -26,7 +26,8 @@ pub fn rolling_mean(series: &Series, window: usize) -> Result<Series> {
         .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -47,7 +48,8 @@ pub fn rolling_std(series: &Series, window: usize) -> Result<Series> {
         .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -89,7 +91,8 @@ pub fn rank(series: &Series) -> Result<Series> {
         .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     // Get values with indices
@@ -113,16 +116,19 @@ pub fn rank(series: &Series) -> Result<Series> {
 
 /// Winsorize values at percentiles
 pub fn winsor(series: &Series, lower_pct: f64, upper_pct: f64) -> Result<Series> {
-    let sorted = series.sort(SortOptions::default())
+    let sorted = series
+        .sort(SortOptions::default())
         .map_err(|e| SigcError::Runtime(format!("Sort failed: {}", e)))?;
 
     let n = series.len();
     let lower_idx = (n as f64 * lower_pct) as usize;
     let upper_idx = (n as f64 * upper_pct) as usize;
 
-    let lower_val = sorted.get(lower_idx.min(n.saturating_sub(1)))
+    let lower_val = sorted
+        .get(lower_idx.min(n.saturating_sub(1)))
         .map_err(|e| SigcError::Runtime(format!("Get lower failed: {}", e)))?;
-    let upper_val = sorted.get(upper_idx.min(n.saturating_sub(1)))
+    let upper_val = sorted
+        .get(upper_idx.min(n.saturating_sub(1)))
         .map_err(|e| SigcError::Runtime(format!("Get upper failed: {}", e)))?;
 
     // Extract f64 values
@@ -147,7 +153,8 @@ pub fn winsor(series: &Series, lower_pct: f64, upper_pct: f64) -> Result<Series>
 
 /// Clip values to range
 pub fn clip(series: &Series, min: f64, max: f64) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| x.max(min).min(max)))
         .into_series();
@@ -161,7 +168,8 @@ pub fn long_short(series: &Series, long_pct: f64, short_pct: f64, cap: f64) -> R
     let n = series.len();
 
     // Top long_pct get positive weights, bottom short_pct get negative
-    let weights = ranked.f64()
+    let weights = ranked
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| {
             v.map(|r| {
@@ -183,7 +191,8 @@ pub fn long_short(series: &Series, long_pct: f64, short_pct: f64, cap: f64) -> R
 
 /// Absolute value
 pub fn abs(series: &Series) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| x.abs()))
         .into_series();
@@ -192,16 +201,28 @@ pub fn abs(series: &Series) -> Result<Series> {
 
 /// Sign function (-1, 0, or 1)
 pub fn sign(series: &Series) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
-        .apply(|v| v.map(|x| if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }))
+        .apply(|v| {
+            v.map(|x| {
+                if x > 0.0 {
+                    1.0
+                } else if x < 0.0 {
+                    -1.0
+                } else {
+                    0.0
+                }
+            })
+        })
         .into_series();
     Ok(result)
 }
 
 /// Natural logarithm
 pub fn log(series: &Series) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| x.ln()))
         .into_series();
@@ -210,7 +231,8 @@ pub fn log(series: &Series) -> Result<Series> {
 
 /// Exponential
 pub fn exp(series: &Series) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| x.exp()))
         .into_series();
@@ -219,7 +241,8 @@ pub fn exp(series: &Series) -> Result<Series> {
 
 /// Power
 pub fn pow(series: &Series, exponent: f64) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| x.powf(exponent)))
         .into_series();
@@ -228,7 +251,8 @@ pub fn pow(series: &Series, exponent: f64) -> Result<Series> {
 
 /// Square root
 pub fn sqrt(series: &Series) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| x.sqrt()))
         .into_series();
@@ -237,7 +261,8 @@ pub fn sqrt(series: &Series) -> Result<Series> {
 
 /// Floor
 pub fn floor(series: &Series) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| x.floor()))
         .into_series();
@@ -246,7 +271,8 @@ pub fn floor(series: &Series) -> Result<Series> {
 
 /// Ceiling
 pub fn ceil(series: &Series) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| x.ceil()))
         .into_series();
@@ -256,7 +282,8 @@ pub fn ceil(series: &Series) -> Result<Series> {
 /// Round to decimals
 pub fn round(series: &Series, decimals: i32) -> Result<Series> {
     let factor = 10f64.powi(decimals);
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| (x * factor).round() / factor))
         .into_series();
@@ -265,16 +292,19 @@ pub fn round(series: &Series, decimals: i32) -> Result<Series> {
 
 /// Element-wise minimum of two series
 pub fn min_series(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let result: Vec<f64> = a_f64.into_iter()
+    let result: Vec<f64> = a_f64
+        .into_iter()
         .zip(b_f64.into_iter())
-        .map(|(x, y)| {
-            match (x, y) {
-                (Some(a), Some(b)) => a.min(b),
-                _ => f64::NAN,
-            }
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => a.min(b),
+            _ => f64::NAN,
         })
         .collect();
 
@@ -283,16 +313,19 @@ pub fn min_series(a: &Series, b: &Series) -> Result<Series> {
 
 /// Element-wise maximum of two series
 pub fn max_series(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let result: Vec<f64> = a_f64.into_iter()
+    let result: Vec<f64> = a_f64
+        .into_iter()
         .zip(b_f64.into_iter())
-        .map(|(x, y)| {
-            match (x, y) {
-                (Some(a), Some(b)) => a.max(b),
-                _ => f64::NAN,
-            }
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => a.max(b),
+            _ => f64::NAN,
         })
         .collect();
 
@@ -309,87 +342,208 @@ pub fn delta(series: &Series, periods: i32) -> Result<Series> {
 
 /// Greater than
 pub fn gt(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let result: Vec<f64> = a_f64.into_iter().zip(b_f64.into_iter())
-        .map(|(x, y)| match (x, y) { (Some(a), Some(b)) => if a > b { 1.0 } else { 0.0 }, _ => f64::NAN })
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let result: Vec<f64> = a_f64
+        .into_iter()
+        .zip(b_f64.into_iter())
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => {
+                if a > b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => f64::NAN,
+        })
         .collect();
     Ok(Series::new(a.name().clone(), result))
 }
 
 /// Less than
 pub fn lt(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let result: Vec<f64> = a_f64.into_iter().zip(b_f64.into_iter())
-        .map(|(x, y)| match (x, y) { (Some(a), Some(b)) => if a < b { 1.0 } else { 0.0 }, _ => f64::NAN })
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let result: Vec<f64> = a_f64
+        .into_iter()
+        .zip(b_f64.into_iter())
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => {
+                if a < b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => f64::NAN,
+        })
         .collect();
     Ok(Series::new(a.name().clone(), result))
 }
 
 /// Greater or equal
 pub fn ge(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let result: Vec<f64> = a_f64.into_iter().zip(b_f64.into_iter())
-        .map(|(x, y)| match (x, y) { (Some(a), Some(b)) => if a >= b { 1.0 } else { 0.0 }, _ => f64::NAN })
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let result: Vec<f64> = a_f64
+        .into_iter()
+        .zip(b_f64.into_iter())
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => {
+                if a >= b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => f64::NAN,
+        })
         .collect();
     Ok(Series::new(a.name().clone(), result))
 }
 
 /// Less or equal
 pub fn le(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let result: Vec<f64> = a_f64.into_iter().zip(b_f64.into_iter())
-        .map(|(x, y)| match (x, y) { (Some(a), Some(b)) => if a <= b { 1.0 } else { 0.0 }, _ => f64::NAN })
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let result: Vec<f64> = a_f64
+        .into_iter()
+        .zip(b_f64.into_iter())
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => {
+                if a <= b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => f64::NAN,
+        })
         .collect();
     Ok(Series::new(a.name().clone(), result))
 }
 
 /// Equal
 pub fn eq_series(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let result: Vec<f64> = a_f64.into_iter().zip(b_f64.into_iter())
-        .map(|(x, y)| match (x, y) { (Some(a), Some(b)) => if (a - b).abs() < 1e-10 { 1.0 } else { 0.0 }, _ => f64::NAN })
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let result: Vec<f64> = a_f64
+        .into_iter()
+        .zip(b_f64.into_iter())
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => {
+                if (a - b).abs() < 1e-10 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => f64::NAN,
+        })
         .collect();
     Ok(Series::new(a.name().clone(), result))
 }
 
 /// Not equal
 pub fn ne_series(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let result: Vec<f64> = a_f64.into_iter().zip(b_f64.into_iter())
-        .map(|(x, y)| match (x, y) { (Some(a), Some(b)) => if (a - b).abs() >= 1e-10 { 1.0 } else { 0.0 }, _ => f64::NAN })
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let result: Vec<f64> = a_f64
+        .into_iter()
+        .zip(b_f64.into_iter())
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => {
+                if (a - b).abs() >= 1e-10 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => f64::NAN,
+        })
         .collect();
     Ok(Series::new(a.name().clone(), result))
 }
 
 /// Logical and (treats non-zero as true)
 pub fn and_series(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let result: Vec<f64> = a_f64.into_iter().zip(b_f64.into_iter())
-        .map(|(x, y)| match (x, y) { (Some(a), Some(b)) => if a != 0.0 && b != 0.0 { 1.0 } else { 0.0 }, _ => f64::NAN })
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let result: Vec<f64> = a_f64
+        .into_iter()
+        .zip(b_f64.into_iter())
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => {
+                if a != 0.0 && b != 0.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => f64::NAN,
+        })
         .collect();
     Ok(Series::new(a.name().clone(), result))
 }
 
 /// Logical or
 pub fn or_series(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let result: Vec<f64> = a_f64.into_iter().zip(b_f64.into_iter())
-        .map(|(x, y)| match (x, y) { (Some(a), Some(b)) => if a != 0.0 || b != 0.0 { 1.0 } else { 0.0 }, _ => f64::NAN })
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let result: Vec<f64> = a_f64
+        .into_iter()
+        .zip(b_f64.into_iter())
+        .map(|(x, y)| match (x, y) {
+            (Some(a), Some(b)) => {
+                if a != 0.0 || b != 0.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => f64::NAN,
+        })
         .collect();
     Ok(Series::new(a.name().clone(), result))
 }
 
 /// Logical not
 pub fn not_series(series: &Series) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| if x == 0.0 { 1.0 } else { 0.0 }))
         .into_series();
@@ -398,18 +552,29 @@ pub fn not_series(series: &Series) -> Result<Series> {
 
 /// Conditional select: where(cond, x, y) returns x where cond != 0, else y
 pub fn where_series(cond: &Series, x: &Series, y: &Series) -> Result<Series> {
-    let c = cond.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let x_f64 = x.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let y_f64 = y.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let c = cond
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let x_f64 = x
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let y_f64 = y
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let result: Vec<f64> = c.into_iter()
+    let result: Vec<f64> = c
+        .into_iter()
         .zip(x_f64.into_iter())
         .zip(y_f64.into_iter())
-        .map(|((c, x), y)| {
-            match (c, x, y) {
-                (Some(cond), Some(xv), Some(yv)) => if cond != 0.0 { xv } else { yv },
-                _ => f64::NAN,
+        .map(|((c, x), y)| match (c, x, y) {
+            (Some(cond), Some(xv), Some(yv)) => {
+                if cond != 0.0 {
+                    xv
+                } else {
+                    yv
+                }
             }
+            _ => f64::NAN,
         })
         .collect();
     Ok(Series::new(cond.name().clone(), result))
@@ -419,7 +584,8 @@ pub fn where_series(cond: &Series, x: &Series, y: &Series) -> Result<Series> {
 
 /// Check for NaN (returns 1.0 if NaN, 0.0 otherwise)
 pub fn is_nan(series: &Series) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| if x.is_nan() { 1.0 } else { 0.0 }))
         .into_series();
@@ -428,7 +594,8 @@ pub fn is_nan(series: &Series) -> Result<Series> {
 
 /// Fill NaN values with a constant
 pub fn fill_nan(series: &Series, value: f64) -> Result<Series> {
-    let result = series.f64()
+    let result = series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|x| if x.is_nan() { value } else { x }))
         .into_series();
@@ -437,9 +604,15 @@ pub fn fill_nan(series: &Series, value: f64) -> Result<Series> {
 
 /// Coalesce: return first non-NaN value from two series
 pub fn coalesce(a: &Series, b: &Series) -> Result<Series> {
-    let a_f64 = a.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let b_f64 = b.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let result: Vec<f64> = a_f64.into_iter().zip(b_f64.into_iter())
+    let a_f64 = a
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let b_f64 = b
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let result: Vec<f64> = a_f64
+        .into_iter()
+        .zip(b_f64.into_iter())
         .map(|(x, y)| match (x, y) {
             (Some(av), _) if !av.is_nan() => av,
             (_, Some(bv)) => bv,
@@ -451,7 +624,9 @@ pub fn coalesce(a: &Series, b: &Series) -> Result<Series> {
 
 /// Cumulative sum
 pub fn cumsum(series: &Series) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
     let mut result = vec![0.0; values.len()];
     let mut sum = 0.0;
@@ -464,7 +639,9 @@ pub fn cumsum(series: &Series) -> Result<Series> {
 
 /// Cumulative product
 pub fn cumprod(series: &Series) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(1.0)).collect();
     let mut result = vec![0.0; values.len()];
     let mut prod = 1.0;
@@ -477,8 +654,13 @@ pub fn cumprod(series: &Series) -> Result<Series> {
 
 /// Cumulative maximum
 pub fn cummax(series: &Series) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NEG_INFINITY)).collect();
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let values: Vec<f64> = ca
+        .into_iter()
+        .map(|v| v.unwrap_or(f64::NEG_INFINITY))
+        .collect();
     let mut result = vec![0.0; values.len()];
     let mut max_val = f64::NEG_INFINITY;
     for (i, &v) in values.iter().enumerate() {
@@ -490,7 +672,9 @@ pub fn cummax(series: &Series) -> Result<Series> {
 
 /// Cumulative minimum
 pub fn cummin(series: &Series) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::INFINITY)).collect();
     let mut result = vec![0.0; values.len()];
     let mut min_val = f64::INFINITY;
@@ -503,9 +687,11 @@ pub fn cummin(series: &Series) -> Result<Series> {
 
 /// Rolling sum
 pub fn rolling_sum(series: &Series, window: usize) -> Result<Series> {
-    let f64_series = series.cast(&DataType::Float64)
+    let f64_series = series
+        .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -521,9 +707,11 @@ pub fn rolling_sum(series: &Series, window: usize) -> Result<Series> {
 
 /// Rolling minimum
 pub fn rolling_min(series: &Series, window: usize) -> Result<Series> {
-    let f64_series = series.cast(&DataType::Float64)
+    let f64_series = series
+        .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
@@ -531,7 +719,10 @@ pub fn rolling_min(series: &Series, window: usize) -> Result<Series> {
 
     for i in 0..values.len() {
         let start = i.saturating_sub(window - 1);
-        result[i] = values[start..=i].iter().cloned().fold(f64::INFINITY, f64::min);
+        result[i] = values[start..=i]
+            .iter()
+            .cloned()
+            .fold(f64::INFINITY, f64::min);
     }
 
     Ok(Series::new(series.name().clone(), result))
@@ -539,9 +730,11 @@ pub fn rolling_min(series: &Series, window: usize) -> Result<Series> {
 
 /// Rolling maximum
 pub fn rolling_max(series: &Series, window: usize) -> Result<Series> {
-    let f64_series = series.cast(&DataType::Float64)
+    let f64_series = series
+        .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
@@ -549,7 +742,10 @@ pub fn rolling_max(series: &Series, window: usize) -> Result<Series> {
 
     for i in 0..values.len() {
         let start = i.saturating_sub(window - 1);
-        result[i] = values[start..=i].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        result[i] = values[start..=i]
+            .iter()
+            .cloned()
+            .fold(f64::NEG_INFINITY, f64::max);
     }
 
     Ok(Series::new(series.name().clone(), result))
@@ -557,9 +753,11 @@ pub fn rolling_max(series: &Series, window: usize) -> Result<Series> {
 
 /// Linear decay weighted average
 pub fn decay_linear(series: &Series, window: usize) -> Result<Series> {
-    let f64_series = series.cast(&DataType::Float64)
+    let f64_series = series
+        .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -583,9 +781,11 @@ pub fn decay_linear(series: &Series, window: usize) -> Result<Series> {
 
 /// Exponential moving average
 pub fn ema(series: &Series, span: usize) -> Result<Series> {
-    let f64_series = series.cast(&DataType::Float64)
+    let f64_series = series
+        .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let ca = f64_series.f64()
+    let ca = f64_series
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
@@ -605,15 +805,20 @@ pub fn ema(series: &Series, span: usize) -> Result<Series> {
 
 /// Index of max value in rolling window (0-indexed from window start)
 pub fn ts_argmax(series: &Series, window: usize) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
     let mut result = vec![0.0; values.len()];
     for i in 0..values.len() {
         let start = i.saturating_sub(window - 1);
         let slice = &values[start..=i];
-        let max_idx = slice.iter().enumerate()
+        let max_idx = slice
+            .iter()
+            .enumerate()
             .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(idx, _)| idx).unwrap_or(0);
+            .map(|(idx, _)| idx)
+            .unwrap_or(0);
         result[i] = max_idx as f64;
     }
     Ok(Series::new(series.name().clone(), result))
@@ -621,15 +826,20 @@ pub fn ts_argmax(series: &Series, window: usize) -> Result<Series> {
 
 /// Index of min value in rolling window
 pub fn ts_argmin(series: &Series, window: usize) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
     let mut result = vec![0.0; values.len()];
     for i in 0..values.len() {
         let start = i.saturating_sub(window - 1);
         let slice = &values[start..=i];
-        let min_idx = slice.iter().enumerate()
+        let min_idx = slice
+            .iter()
+            .enumerate()
             .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(idx, _)| idx).unwrap_or(0);
+            .map(|(idx, _)| idx)
+            .unwrap_or(0);
         result[i] = min_idx as f64;
     }
     Ok(Series::new(series.name().clone(), result))
@@ -637,7 +847,9 @@ pub fn ts_argmin(series: &Series, window: usize) -> Result<Series> {
 
 /// Rank within rolling window (0 to 1)
 pub fn ts_rank(series: &Series, window: usize) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
     let mut result = vec![0.0; values.len()];
     for i in 0..values.len() {
@@ -652,7 +864,9 @@ pub fn ts_rank(series: &Series, window: usize) -> Result<Series> {
 
 /// Rolling skewness
 pub fn ts_skew(series: &Series, window: usize) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
     let mut result = vec![0.0; values.len()];
     for i in 0..values.len() {
@@ -663,7 +877,11 @@ pub fn ts_skew(series: &Series, window: usize) -> Result<Series> {
         let variance = slice.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n;
         let std = variance.sqrt();
         if std > 1e-10 {
-            let m3 = slice.iter().map(|x| ((x - mean) / std).powi(3)).sum::<f64>() / n;
+            let m3 = slice
+                .iter()
+                .map(|x| ((x - mean) / std).powi(3))
+                .sum::<f64>()
+                / n;
             result[i] = m3;
         }
     }
@@ -672,7 +890,9 @@ pub fn ts_skew(series: &Series, window: usize) -> Result<Series> {
 
 /// Rolling kurtosis
 pub fn ts_kurt(series: &Series, window: usize) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
     let mut result = vec![0.0; values.len()];
     for i in 0..values.len() {
@@ -683,7 +903,11 @@ pub fn ts_kurt(series: &Series, window: usize) -> Result<Series> {
         let variance = slice.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n;
         let std = variance.sqrt();
         if std > 1e-10 {
-            let m4 = slice.iter().map(|x| ((x - mean) / std).powi(4)).sum::<f64>() / n;
+            let m4 = slice
+                .iter()
+                .map(|x| ((x - mean) / std).powi(4))
+                .sum::<f64>()
+                / n;
             result[i] = m4 - 3.0; // excess kurtosis
         }
     }
@@ -692,7 +916,9 @@ pub fn ts_kurt(series: &Series, window: usize) -> Result<Series> {
 
 /// Rolling product
 pub fn ts_product(series: &Series, window: usize) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(1.0)).collect();
     let mut result = vec![0.0; values.len()];
     for i in 0..values.len() {
@@ -704,7 +930,9 @@ pub fn ts_product(series: &Series, window: usize) -> Result<Series> {
 
 /// Rolling z-score (time series, not cross-sectional)
 pub fn ts_zscore(series: &Series, window: usize) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
     let mut result = vec![0.0; values.len()];
     for i in 0..values.len() {
@@ -743,11 +971,13 @@ pub fn demean(series: &Series) -> Result<Series> {
 
 /// Cross-sectional quantile value
 pub fn quantile(series: &Series, q: f64) -> Result<Series> {
-    let sorted = series.sort(SortOptions::default())
+    let sorted = series
+        .sort(SortOptions::default())
         .map_err(|e| SigcError::Runtime(format!("Sort failed: {}", e)))?;
     let n = series.len();
     let idx = ((n as f64 - 1.0) * q) as usize;
-    let val = sorted.get(idx.min(n.saturating_sub(1)))
+    let val = sorted
+        .get(idx.min(n.saturating_sub(1)))
         .map_err(|e| SigcError::Runtime(format!("Get failed: {}", e)))?;
     let q_val = match val {
         AnyValue::Float64(v) => v,
@@ -763,7 +993,8 @@ pub fn quantile(series: &Series, q: f64) -> Result<Series> {
 /// Assign to N equal-sized buckets (1 to N)
 pub fn bucket(series: &Series, n: usize) -> Result<Series> {
     let ranked = rank(series)?;
-    let result = ranked.f64()
+    let result = ranked
+        .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?
         .apply(|v| v.map(|r| ((r * n as f64).ceil()).max(1.0).min(n as f64)))
         .into_series();
@@ -780,8 +1011,11 @@ pub fn median(series: &Series) -> Result<Series> {
 /// Median absolute deviation
 pub fn mad(series: &Series) -> Result<Series> {
     let med = series.median().unwrap_or(0.0);
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let deviations: Vec<f64> = ca.into_iter()
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let deviations: Vec<f64> = ca
+        .into_iter()
         .map(|v| (v.unwrap_or(0.0) - med).abs())
         .collect();
     let dev_series = Series::new("dev".into(), deviations);
@@ -794,19 +1028,26 @@ pub fn mad(series: &Series) -> Result<Series> {
 
 /// Relative Strength Index
 pub fn rsi(series: &Series, window: usize) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
     let mut result = vec![50.0; values.len()]; // default to neutral
 
-    if values.len() < 2 { return Ok(Series::new(series.name().clone(), result)); }
+    if values.len() < 2 {
+        return Ok(Series::new(series.name().clone(), result));
+    }
 
     // Calculate price changes
     let mut gains = vec![0.0; values.len()];
     let mut losses = vec![0.0; values.len()];
     for i in 1..values.len() {
         let change = values[i] - values[i - 1];
-        if change > 0.0 { gains[i] = change; }
-        else { losses[i] = -change; }
+        if change > 0.0 {
+            gains[i] = change;
+        } else {
+            losses[i] = -change;
+        }
     }
 
     // Calculate RSI using EMA-style smoothing
@@ -832,11 +1073,15 @@ pub fn rsi(series: &Series, window: usize) -> Result<Series> {
 
 /// MACD (returns the MACD line = fast EMA - slow EMA)
 pub fn macd(series: &Series, fast: usize, slow: usize, _signal: usize) -> Result<Series> {
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
     let mut result = vec![0.0; values.len()];
 
-    if values.is_empty() { return Ok(Series::new(series.name().clone(), result)); }
+    if values.is_empty() {
+        return Ok(Series::new(series.name().clone(), result));
+    }
 
     let alpha_fast = 2.0 / (fast as f64 + 1.0);
     let alpha_slow = 2.0 / (slow as f64 + 1.0);
@@ -855,7 +1100,9 @@ pub fn macd(series: &Series, fast: usize, slow: usize, _signal: usize) -> Result
 /// Average True Range (simplified - uses only close prices, treating them as range)
 pub fn atr(series: &Series, window: usize) -> Result<Series> {
     // Simplified ATR using absolute returns as proxy for true range
-    let ca = series.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = series
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
     let mut result = vec![0.0; values.len()];
 
@@ -876,8 +1123,12 @@ pub fn atr(series: &Series, window: usize) -> Result<Series> {
 
 /// Volume-weighted average price (requires price and volume as two inputs)
 pub fn vwap(price: &Series, volume: &Series) -> Result<Series> {
-    let p = price.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let v = volume.f64().map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let p = price
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let v = volume
+        .f64()
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let mut cum_pv = 0.0;
     let mut cum_v = 0.0;

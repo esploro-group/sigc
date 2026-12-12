@@ -363,7 +363,11 @@ portfolio main:
 
     let compiler = sig_compiler::Compiler::new();
     let result = compiler.compile(source);
-    assert!(result.is_ok(), "Multiple inputs should compile: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Multiple inputs should compile: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -394,7 +398,11 @@ portfolio main:
 
     let compiler = sig_compiler::Compiler::new();
     let result = compiler.compile(source);
-    assert!(result.is_ok(), "Signal combination should compile: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Signal combination should compile: {:?}",
+        result.err()
+    );
 }
 
 // ============================================================================
@@ -424,7 +432,11 @@ portfolio main:
 
     let compiler = sig_compiler::Compiler::new();
     let result = compiler.compile(source);
-    assert!(result.is_ok(), "Identity transform should compile: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Identity transform should compile: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -457,7 +469,11 @@ portfolio main:
 
     let compiler = sig_compiler::Compiler::new();
     let result = compiler.compile(source);
-    assert!(result.is_ok(), "Large window should compile: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Large window should compile: {:?}",
+        result.err()
+    );
 }
 
 // ============================================================================
@@ -538,7 +554,7 @@ fn test_nested_parentheses() {
 
 #[test]
 fn test_operator_precedence() {
-    test_operator_compiles("  result = px + 1 * 2");  // Should be px + (1*2)
+    test_operator_compiles("  result = px + 1 * 2"); // Should be px + (1*2)
 }
 
 // ============================================================================

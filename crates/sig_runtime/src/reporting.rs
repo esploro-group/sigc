@@ -60,7 +60,10 @@ impl ReportExporter {
             "csv" => Self::to_csv(report, path),
             "parquet" | "pq" => Self::to_parquet(report, path),
             "html" | "htm" => Self::to_html(report, path),
-            _ => Err(SigcError::Runtime(format!("Unknown export format: {}", ext))),
+            _ => Err(SigcError::Runtime(format!(
+                "Unknown export format: {}",
+                ext
+            ))),
         }
     }
 
@@ -83,7 +86,8 @@ impl ReportExporter {
                 metrics.max_drawdown,
                 metrics.turnover,
             ]
-        }.map_err(|e| SigcError::Runtime(format!("Failed to create DataFrame: {}", e)))?;
+        }
+        .map_err(|e| SigcError::Runtime(format!("Failed to create DataFrame: {}", e)))?;
 
         Ok(df)
     }
@@ -92,7 +96,8 @@ impl ReportExporter {
     fn generate_html(report: &BacktestReport) -> String {
         let metrics = &report.metrics;
 
-        format!(r#"<!DOCTYPE html>
+        format!(
+            r#"<!DOCTYPE html>
 <html>
 <head>
     <title>Backtest Report</title>
@@ -146,9 +151,17 @@ impl ReportExporter {
     </div>
 </body>
 </html>"#,
-            if metrics.total_return >= 0.0 { "positive" } else { "negative" },
+            if metrics.total_return >= 0.0 {
+                "positive"
+            } else {
+                "negative"
+            },
             metrics.total_return * 100.0,
-            if metrics.annualized_return >= 0.0 { "positive" } else { "negative" },
+            if metrics.annualized_return >= 0.0 {
+                "positive"
+            } else {
+                "negative"
+            },
             metrics.annualized_return * 100.0,
             metrics.sharpe_ratio,
             metrics.max_drawdown * 100.0,
@@ -190,7 +203,8 @@ impl Attribution {
             "category" => categories,
             "name" => names,
             "contribution" => values
-        }.map_err(|e| SigcError::Runtime(format!("Failed to create DataFrame: {}", e)))?;
+        }
+        .map_err(|e| SigcError::Runtime(format!("Failed to create DataFrame: {}", e)))?;
 
         let mut file = fs::File::create(path)
             .map_err(|e| SigcError::Runtime(format!("Failed to create file: {}", e)))?;
@@ -270,14 +284,8 @@ mod tests {
     #[test]
     fn test_attribution_csv() {
         let attribution = Attribution {
-            factors: vec![
-                ("momentum".to_string(), 0.05),
-                ("value".to_string(), 0.03),
-            ],
-            sectors: vec![
-                ("tech".to_string(), 0.02),
-                ("finance".to_string(), -0.01),
-            ],
+            factors: vec![("momentum".to_string(), 0.05), ("value".to_string(), 0.03)],
+            sectors: vec![("tech".to_string(), 0.02), ("finance".to_string(), -0.01)],
             alpha: 0.04,
         };
 

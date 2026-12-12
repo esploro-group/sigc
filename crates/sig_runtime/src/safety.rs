@@ -146,7 +146,10 @@ impl CircuitBreaker {
             CircuitState::HalfOpen => {
                 *state = CircuitState::Open;
                 *self.last_failure.write().unwrap() = Some(Instant::now());
-                tracing::warn!("Circuit breaker {} reopened after failure in half-open", self.name);
+                tracing::warn!(
+                    "Circuit breaker {} reopened after failure in half-open",
+                    self.name
+                );
             }
             _ => {}
         }
@@ -595,10 +598,7 @@ pub struct SafetyManager {
 }
 
 impl SafetyManager {
-    pub fn new(
-        position_limits: PositionLimits,
-        order_rules: OrderValidationRules,
-    ) -> Self {
+    pub fn new(position_limits: PositionLimits, order_rules: OrderValidationRules) -> Self {
         SafetyManager {
             circuit_breakers: HashMap::new(),
             position_enforcer: PositionLimitEnforcer::new(position_limits),
@@ -615,8 +615,10 @@ impl SafetyManager {
 
     /// Add a rate limiter
     pub fn add_rate_limiter(&mut self, name: &str, capacity: u64, refill_rate: u64) {
-        self.rate_limiters
-            .insert(name.to_string(), RateLimiter::new(name, capacity, refill_rate));
+        self.rate_limiters.insert(
+            name.to_string(),
+            RateLimiter::new(name, capacity, refill_rate),
+        );
     }
 
     /// Check all safety systems before executing
@@ -639,10 +641,7 @@ impl SafetyManager {
         // Rate limiting
         for (name, rl) in &self.rate_limiters {
             if !rl.try_acquire() {
-                return Err(SigcError::Runtime(format!(
-                    "Rate limit {} exceeded",
-                    name
-                )));
+                return Err(SigcError::Runtime(format!("Rate limit {} exceeded", name)));
             }
         }
 
@@ -780,7 +779,9 @@ mod tests {
         assert!(enforcer.check_trade("AAPL", 50_000.0, 1_000_000.0).is_ok());
 
         // Should fail
-        assert!(enforcer.check_trade("AAPL", 150_000.0, 1_000_000.0).is_err());
+        assert!(enforcer
+            .check_trade("AAPL", 150_000.0, 1_000_000.0)
+            .is_err());
     }
 
     #[test]
@@ -795,7 +796,9 @@ mod tests {
         assert!(enforcer.check_trade("AAPL", 30_000.0, 1_000_000.0).is_ok());
 
         // Should fail (10%)
-        assert!(enforcer.check_trade("AAPL", 100_000.0, 1_000_000.0).is_err());
+        assert!(enforcer
+            .check_trade("AAPL", 100_000.0, 1_000_000.0)
+            .is_err());
     }
 
     #[test]
@@ -869,10 +872,8 @@ mod tests {
 
     #[test]
     fn test_safety_manager() {
-        let manager = SafetyManager::new(
-            PositionLimits::default(),
-            OrderValidationRules::default(),
-        );
+        let manager =
+            SafetyManager::new(PositionLimits::default(), OrderValidationRules::default());
 
         manager.order_validator.set_reference_price("AAPL", 150.0);
 
@@ -895,10 +896,8 @@ mod tests {
 
     #[test]
     fn test_safety_status() {
-        let mut manager = SafetyManager::new(
-            PositionLimits::default(),
-            OrderValidationRules::default(),
-        );
+        let mut manager =
+            SafetyManager::new(PositionLimits::default(), OrderValidationRules::default());
 
         manager.add_circuit_breaker("api", CircuitBreakerConfig::default());
 

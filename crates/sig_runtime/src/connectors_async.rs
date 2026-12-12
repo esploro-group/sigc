@@ -147,10 +147,7 @@ impl AsyncPgConnector {
 
     /// Check if connection is healthy
     pub async fn is_healthy(&self) -> bool {
-        sqlx::query("SELECT 1")
-            .fetch_one(&self.pool)
-            .await
-            .is_ok()
+        sqlx::query("SELECT 1").fetch_one(&self.pool).await.is_ok()
     }
 
     /// Get pool statistics
@@ -242,7 +239,9 @@ impl AsyncConnectorRegistry {
     }
 
     pub async fn load(&self, name: &str, query: &str) -> Result<DataFrame> {
-        let connector = self.connectors.get(name)
+        let connector = self
+            .connectors
+            .get(name)
             .ok_or_else(|| SigcError::Runtime(format!("Connector not found: {}", name)))?;
         connector.load(query).await
     }

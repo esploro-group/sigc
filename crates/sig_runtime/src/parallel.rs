@@ -228,11 +228,7 @@ impl Default for ParallelExecutor {
 }
 
 /// Helper function for quick parallel execution
-pub fn execute_parallel(
-    ir: &Ir,
-    prices: &DataFrame,
-    input_name: &str,
-) -> Result<Vec<AssetResult>> {
+pub fn execute_parallel(ir: &Ir, prices: &DataFrame, input_name: &str) -> Result<Vec<AssetResult>> {
     let executor = ParallelExecutor::default();
     executor.execute_parallel(ir, prices, input_name)
 }
@@ -244,13 +240,13 @@ where
     F: Fn(R, &T) -> R + Sync + Send,
     R: Clone + Send + Sync,
 {
-    items.par_iter().fold(
-        || init.clone(),
-        |acc, item| fold_fn(acc, item),
-    ).reduce(
-        || init.clone(),
-        |a, _b| a, // Simple reduction - caller should combine
-    )
+    items
+        .par_iter()
+        .fold(|| init.clone(), |acc, item| fold_fn(acc, item))
+        .reduce(
+            || init.clone(),
+            |a, _b| a, // Simple reduction - caller should combine
+        )
 }
 
 #[cfg(test)]
@@ -261,7 +257,9 @@ mod tests {
         let mut columns = Vec::with_capacity(n_assets + 1);
 
         // Date column
-        let dates: Vec<String> = (0..n_rows).map(|i| format!("2020-01-{:02}", i % 28 + 1)).collect();
+        let dates: Vec<String> = (0..n_rows)
+            .map(|i| format!("2020-01-{:02}", i % 28 + 1))
+            .collect();
         columns.push(Column::new("date".into(), dates));
 
         // Asset columns
