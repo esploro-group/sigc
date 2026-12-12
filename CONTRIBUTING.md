@@ -26,7 +26,7 @@ Run the same checks CI runs before you push:
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy -p sig_mcp --all-targets -- -D warnings   # new code: no warnings
+cargo clippy -p sig_mcp --all-targets --no-deps -- -D warnings   # new code: no warnings
 cargo clippy --workspace --exclude pysigc --all-targets  # older crates: don't add new warnings
 cargo test --workspace --exclude pysigc
 scripts/smoke.sh            # CLI + MCP end-to-end smoke test
