@@ -7,12 +7,14 @@ name = "pysigc"
 version = "0.1.0"
 description = "Python bindings for sigc - signal compiler and backtester"
 readme = "README.md"
+license = { text = "MIT OR Apache-2.0" }
 requires-python = ">=3.8"
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: Apache Software License",
 ]
 
 [tool.maturin]
