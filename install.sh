@@ -1,10 +1,10 @@
 #!/bin/bash
 #
 # sigc installer
-# https://github.com/skelf-Research/sigc
+# https://github.com/esploro-group/sigc
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/skelf-Research/sigc/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/esploro-group/sigc/main/install.sh | bash
 #   or
 #   ./install.sh
 #
@@ -27,7 +27,7 @@ CROSS="${RED}✗${NC}"
 ARROW="${CYAN}→${NC}"
 INFO="${BLUE}ℹ${NC}"
 
-GITHUB_REPO="skelf-Research/sigc"
+GITHUB_REPO="esploro-group/sigc"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 
 # -----------------------------------------------------------------------------
@@ -329,7 +329,7 @@ main() {
     echo ""
     echo -e "  ${ARROW} Run the demo:        ${CYAN}./demo.sh${NC}"
     echo -e "  ${ARROW} Quick start:         ${CYAN}sigc run examples/momentum.sig${NC}"
-    echo -e "  ${ARROW} Read the docs:       ${CYAN}https://docs.skelfresearch.com/sigc${NC}"
+    echo -e "  ${ARROW} Read the docs:       ${CYAN}https://docs.esploro.group/sigc${NC}"
     echo ""
 }
 

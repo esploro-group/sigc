@@ -35,7 +35,7 @@ Create `data/prices.csv` with at least 60 days of data for 10 stocks:
 
 ```bash
 # Download sample data from the docs
-curl -o data/prices.csv https://docs.skelfresearch.com/sigc/assets/sample-data/prices.csv
+curl -o data/prices.csv https://docs.esploro.group/sigc/assets/sample-data/prices.csv
 ```
 
 Or create your own CSV with columns: `date,AAPL,MSFT,GOOGL,...`

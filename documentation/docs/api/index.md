@@ -140,4 +140,4 @@ Current version: **0.10.0** (pre-1.0)
 
 - [Rust API](rust/index.md) - Complete Rust documentation
 - [Python API](python/index.md) - Complete Python documentation
-- [Examples](https://github.com/skelf-Research/sigc/tree/main/examples) - Code examples
+- [Examples](https://github.com/esploro-group/sigc/tree/main/examples) - Code examples

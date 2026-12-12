@@ -262,7 +262,7 @@ Warning W003: Single position (AAPL) exceeds 10% of portfolio
 If you encounter an error not listed here:
 
 1. Check the [documentation](../index.md)
-2. Search [GitHub Issues](https://github.com/skelf-Research/sigc/issues)
+2. Search [GitHub Issues](https://github.com/esploro-group/sigc/issues)
 3. Open a new issue with:
    - Error message
    - Minimal reproducing example

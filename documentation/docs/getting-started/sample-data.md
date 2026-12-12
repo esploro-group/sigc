@@ -10,7 +10,7 @@ The documentation includes sample price data you can use for testing:
 
 ```bash
 # From the docs assets
-curl -o data/prices.csv https://docs.skelfresearch.com/sigc/assets/sample-data/prices.csv
+curl -o data/prices.csv https://docs.esploro.group/sigc/assets/sample-data/prices.csv
 ```
 
 Or copy from the repository:

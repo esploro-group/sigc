@@ -101,7 +101,7 @@ match Strategy::from_file("strategy.sig") {
 ## Building from Source
 
 ```bash
-git clone https://github.com/skelf-Research/sigc
+git clone https://github.com/esploro-group/sigc
 cd sigc
 cargo build --release
 ```

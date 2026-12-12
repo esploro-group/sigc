@@ -6,7 +6,7 @@
   "publisher": "sigc",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sigc/sigc"
+    "url": "https://github.com/esploro-group/sigc"
   },
   "engines": {
     "vscode": "^1.75.0"

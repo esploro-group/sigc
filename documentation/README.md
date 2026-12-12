@@ -58,7 +58,7 @@ documentation/
 
 ## Deployment
 
-Documentation is automatically deployed to https://docs.skelfresearch.com/sigc when changes are merged to the main branch.
+Documentation is automatically deployed to https://docs.esploro.group/sigc when changes are merged to the main branch.
 
 ### Manual Deployment
 

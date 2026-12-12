@@ -18,7 +18,7 @@ Help improve sigc! We welcome contributions.
 
 ```bash
 # Fork on GitHub, then clone
-git clone https://github.com/YOUR_USERNAME/sigc.git
+git clone https://github.com/esploro-group/sigc.git
 cd sigc
 ```
 
@@ -183,8 +183,8 @@ We follow the [Rust Code of Conduct](https://www.rust-lang.org/policies/code-of-
 
 ## Getting Help
 
-- [GitHub Discussions](https://github.com/skelf-Research/sigc/discussions)
-- [Issues](https://github.com/skelf-Research/sigc/issues)
+- [GitHub Discussions](https://github.com/esploro-group/sigc/discussions)
+- [Issues](https://github.com/esploro-group/sigc/issues)
 
 ## Documentation Index
 

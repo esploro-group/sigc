@@ -27,7 +27,7 @@ docker run -d \
   -p 5555:5555 \
   -p 9090:9090 \
   ghcr.io/skelf-Research/sigc:latest \
-  daemon --config /etc/sigc/sigc.yaml
+  daemon --config /etc/esploro-group/sigc.yaml
 ```
 
 ## Dockerfile
@@ -45,13 +45,13 @@ WORKDIR /app
 COPY strategies/ /app/strategies/
 
 # Copy configuration
-COPY config/sigc.yaml /etc/sigc/sigc.yaml
+COPY config/sigc.yaml /etc/esploro-group/sigc.yaml
 
 # Expose ports
 EXPOSE 5555 9090 8080
 
 # Run daemon
-CMD ["daemon", "--config", "/etc/sigc/sigc.yaml"]
+CMD ["daemon", "--config", "/etc/esploro-group/sigc.yaml"]
 ```
 
 ### Build Custom Image
@@ -87,7 +87,7 @@ services:
       - ALPACA_API_KEY=${ALPACA_API_KEY}
       - ALPACA_API_SECRET=${ALPACA_API_SECRET}
       - SIGC_RPC_TOKEN=${SIGC_RPC_TOKEN}
-    command: daemon --config /etc/sigc/sigc.yaml
+    command: daemon --config /etc/esploro-group/sigc.yaml
 
 volumes:
   sigc-cache:
@@ -118,7 +118,7 @@ services:
     environment:
       - ALPACA_API_KEY=${ALPACA_API_KEY}
       - ALPACA_API_SECRET=${ALPACA_API_SECRET}
-    command: daemon --config /etc/sigc/sigc.yaml
+    command: daemon --config /etc/esploro-group/sigc.yaml
     networks:
       - sigc-network
 
@@ -194,7 +194,7 @@ spec:
       containers:
         - name: sigc
           image: ghcr.io/skelf-Research/sigc:latest
-          args: ["daemon", "--config", "/etc/sigc/sigc.yaml"]
+          args: ["daemon", "--config", "/etc/esploro-group/sigc.yaml"]
           ports:
             - containerPort: 5555
               name: rpc
@@ -323,7 +323,7 @@ data:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SIGC_CONFIG` | Config file path | `/etc/sigc/sigc.yaml` |
+| `SIGC_CONFIG` | Config file path | `/etc/esploro-group/sigc.yaml` |
 | `SIGC_LOG_LEVEL` | Log level | `info` |
 | `SIGC_RPC_TOKEN` | RPC auth token | - |
 | `AWS_ACCESS_KEY_ID` | AWS access key | - |

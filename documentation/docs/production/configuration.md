@@ -210,7 +210,7 @@ monitoring:
   logging:
     level: info                # debug | info | warn | error
     format: json               # json | text
-    file: /var/log/sigc/sigc.log
+    file: /var/log/esploro-group/sigc.log
     max_size_mb: 100
     max_files: 10
     compress: true

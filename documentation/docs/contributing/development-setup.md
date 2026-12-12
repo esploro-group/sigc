@@ -18,7 +18,7 @@ Set up your development environment for contributing to sigc.
 ## Clone the Repository
 
 ```bash
-git clone https://github.com/skelf-Research/sigc.git
+git clone https://github.com/esploro-group/sigc.git
 cd sigc
 ```
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # sigc interactive demo
-# https://github.com/skelf-Research/sigc
+# https://github.com/esploro-group/sigc
 #
 # A colorful, step-by-step demonstration of sigc capabilities
 #
@@ -432,7 +432,7 @@ main() {
     echo -e "   ${BOLD}Next steps:${NC}"
     echo ""
     echo -e "   ${ARROW} Explore strategies:  ${CYAN}ls strategies/${NC}"
-    echo -e "   ${ARROW} Read the docs:       ${CYAN}https://docs.skelfresearch.com/sigc${NC}"
+    echo -e "   ${ARROW} Read the docs:       ${CYAN}https://docs.esploro.group/sigc${NC}"
     echo -e "   ${ARROW} Try your own data:   ${CYAN}sigc run your_strategy.sig${NC}"
     echo ""
 

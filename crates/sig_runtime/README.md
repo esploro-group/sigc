@@ -37,7 +37,7 @@ println!("Sharpe: {:.2}", results.sharpe_ratio());
 
 ## Part of sigc
 
-This crate is part of the [sigc](https://github.com/skelf-Research/sigc) quantitative finance platform.
+This crate is part of the [sigc](https://github.com/esploro-group/sigc) quantitative finance platform.
 
 ## License
 
