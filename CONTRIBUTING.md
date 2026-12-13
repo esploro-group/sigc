@@ -5,8 +5,8 @@ server, MCP server, Python bindings) plus a VS Code extension and an MkDocs
 site. Bug reports, operator implementations, example strategies and doc fixes
 are all welcome.
 
-For anything larger than a bug fix, please open an issue or a
-[discussion](https://github.com/esploro-group/sigc/discussions) first so we
+For anything larger than a bug fix, please open an
+[issue](https://github.com/esploro-group/sigc/issues) first so we
 can agree on the approach before you write code.
 
 ## Development setup
