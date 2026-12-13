@@ -24,7 +24,7 @@
 use sig_types::{Result, SigcError};
 
 /// Euler–Mascheroni constant (used by the expected-maximum-Sharpe estimator).
-const EULER_MASCHERONI: f64 = 0.577_215_664_901_532_9;
+const EULER_MASCHERONI: f64 = std::f64::consts::EULER_GAMMA;
 
 // ---------------------------------------------------------------------------
 // Normal distribution helpers
