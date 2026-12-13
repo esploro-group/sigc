@@ -183,7 +183,6 @@ We follow the [Rust Code of Conduct](https://www.rust-lang.org/policies/code-of-
 
 ## Getting Help
 
-- [GitHub Discussions](https://github.com/esploro-group/sigc/discussions)
 - [Issues](https://github.com/esploro-group/sigc/issues)
 
 ## Documentation Index

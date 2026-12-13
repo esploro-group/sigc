@@ -209,7 +209,6 @@ See the [Changelog](changelog.md) for release history.
 
 - **Documentation**: You're reading it!
 - **GitHub Issues**: [Report bugs or request features](https://github.com/esploro-group/sigc/issues)
-- **Discussions**: [Ask questions and share strategies](https://github.com/esploro-group/sigc/discussions)
 
 ---
 

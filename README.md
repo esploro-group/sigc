@@ -1,258 +1,251 @@
-# sigc — The Quant's Compiler
-
-**The Quant's Compiler: From Alpha Idea to Production in Minutes**
-
-[![Crates.io](https://img.shields.io/crates/v/sigc.svg)](https://crates.io/crates/sigc)
-[![Documentation](https://img.shields.io/badge/docs-docs.esploro.group-blue)](https://docs.esploro.group/sigc)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Rust](https://img.shields.io/badge/rust-1.70%2B-orange.svg)](https://www.rust-lang.org)
-[![Downloads](https://img.shields.io/crates/d/sigc.svg)](https://crates.io/crates/sigc)
-
-*A type-safe DSL and high-performance runtime for quantitative trading strategies.*
-
-*Write signals like sentences. Backtest in milliseconds. Deploy with confidence.*
-
-[Documentation](https://docs.esploro.group/sigc) | [Crates.io](https://crates.io/crates/sigc) | [GitHub](https://github.com/esploro-group/sigc)
+<p align="center">
+  <a href="https://sigc.esploro.group"><img src="docs/assets/sigc-hero.svg" alt="sigc: the quant's compiler" width="820"></a>
+</p>
 
 <p align="center">
-  <a href="https://sigc.esploro.group"><b>Website</b></a> •
-  <a href="https://docs.esploro.group/sigc">Documentation</a> •
-  <a href="https://www.esploro.group">Esploro Group</a>
+  <b>The Quant's Compiler: from alpha idea to production in minutes.</b><br>
+  A typed signal language and Rust runtime for cross-sectional strategies. It refuses look-ahead bias at compile time and reports how much of a backtest's Sharpe ratio survives multiple testing.
+</p>
+
+<p align="center">
+  <a href="https://github.com/esploro-group/sigc/actions/workflows/ci.yml"><img src="https://github.com/esploro-group/sigc/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://crates.io/crates/sigc"><img src="https://img.shields.io/crates/v/sigc.svg" alt="crates.io"></a>
+  <a href="https://docs.esploro.group/sigc/"><img src="https://img.shields.io/badge/docs-docs.esploro.group-14324f" alt="Documentation"></a>
+  <a href="documentation/docs/integrations/mcp.md"><img src="https://img.shields.io/badge/MCP-server-b79b52" alt="MCP server"></a>
+  <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue" alt="Licence: MIT OR Apache-2.0"></a>
+</p>
+
+<p align="center">
+  <a href="https://sigc.esploro.group">Website</a> ·
+  <a href="https://docs.esploro.group/sigc/">Documentation</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#mcp-server-for-ai-assistants">MCP server</a> ·
+  <a href="#integrations">Integrations</a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/screenshots/cli-backtest.png" alt="sigc run examples/quickstart.sig: compiled signal, backtest metrics and a statistical rigor section" width="760">
 </p>
 
 ---
 
-## Why sigc?
+## Why sigc
 
-Every quant team that scales past a handful of researchers eventually builds the same thing: a typed, reproducible signal language. We've seen it at every major desk. **sigc** is that system — open-sourced.
+Most signal research lives in notebooks, where a misaligned index or a `shift(-1)` can leak the future into a backtest without anyone noticing. sigc moves that work into a small language with a compiler:
 
-| Problem | sigc Solution |
-|---------|---------------|
-| Ad-hoc notebooks with mismatched calendars | Type-safe DSL with compile-time shape checking |
-| Non-deterministic backtests | Content-addressed caching, identical inputs = identical outputs |
-| Fragile pandas joins at 3am | 120+ vectorized operators, SIMD-optimized |
-| "It worked in research" → fails in prod | Same binary: `sigc run` → `sigc daemon` |
-| Factor code copy-pasted across teams | Macros, functions, importable signal libraries |
+- **Look-ahead bias is a compile error.** Every operator carries how far it peeks forward in time. If an emitted signal reads a bar that would not be observable at decision time, compilation fails with the signal's name and the number of bars it leaks.
+- **Backtests come with a statistical health check.** Each `sigc run` reports the probabilistic Sharpe ratio, a deflated Sharpe ratio for multiple testing, a Bonferroni haircut, a sign-flip permutation p-value and a minimum track record length.
+- **One binary from research to service.** `sigc compile`, `sigc run`, `sigc daemon`, an LSP server for editors and an MCP server for AI assistants all share the same compiler and runtime.
 
-## Quick Start
+<p align="center">
+  <img src="docs/assets/screenshots/cli-lookahead-error.png" alt="sigc compile examples/leaky/future_return.sig fails with a look-ahead bias type error" width="760">
+</p>
+
+## Quickstart
+
+You need a Rust toolchain ([rustup.rs](https://rustup.rs)). Clone and run the quickstart strategy on the bundled sample data:
 
 ```bash
-# Install from crates.io
-cargo install sigc
-
-# Or build from source
-git clone https://github.com/esploro-group/sigc.git
-cd sigc && cargo build --release
+git clone https://github.com/esploro-group/sigc
+cd sigc
+cargo install --path crates/sigc     # installs the `sigc` binary
+sigc run examples/quickstart.sig
 ```
 
-Create `momentum.sig`:
+The first build compiles the workspace from source and takes a few minutes. After that you should see the output in the screenshot above. The sample file is `docs/examples/data/sample_prices.csv`: 5 tickers, 105 daily rows from 2024-01-02 to 2024-05-31. It is there to show the tool working. A Sharpe ratio measured on 105 rows is not evidence of anything, and the rigor section says so (P[Sharpe > 0] = 0.82, permutation p = 0.159).
 
-```sig
+Other things to try:
+
+```bash
+sigc compile examples/leaky/future_return.sig     # rejected: look-ahead bias
+sigc explain examples/quickstart.sig              # print the compiled node graph
+sigc run examples/quickstart.sig -o report.json   # write the report as JSON (or .csv)
+sigc --help
+```
+
+> crates.io has `sigc` 0.1.0, which predates the MCP server. Until the next release, install from Git to get `sigc mcp`:
+> `cargo install --git https://github.com/esploro-group/sigc sigc`
+
+## A strategy
+
+```
+// examples/quickstart.sig
 data:
-  prices: load parquet from "prices.parquet"
-
-params:
-  lookback = 20
-  top_pct = 0.2
+  prices: load csv from "docs/examples/data/sample_prices.csv"
 
 signal momentum:
-  returns = ret(prices, lookback)
-  score = zscore(returns)
-  emit winsor(score, p=0.01)
+  r = ret(prices, periods=10)
+  emit winsor(zscore(r), p=0.05)
 
 portfolio main:
-  weights = rank(momentum).long_short(top=top_pct, bottom=top_pct)
+  weights = rank(momentum).long_short(top=0.2, bottom=0.2)
   backtest from 2024-01-01 to 2024-12-31
 ```
 
-Run it:
+A program declares its data, defines signals as expressions over price panels, and builds a portfolio from them. `sigc explain` shows what this compiles to:
+
+```
+Node Graph:
+  #1: Ret { periods: 10 } [#0] -> Float64
+  #2: Zscore [#1] -> Float64
+  #3: Winsor { lower: 0.05, upper: 0.95 } [#2] -> Float64
+```
+
+> **Known limitation.** Window and period arguments are currently applied only when written as literal keyword arguments, such as `ret(prices, periods=10)`. Positional values (`ret(prices, 10)`) and names from a `params` block in those positions are not yet passed through by the compiler. `long_short` currently uses a fixed 20% for each side. See [issues](https://github.com/esploro-group/sigc/issues).
+
+The [strategy library](strategies/) has 23 example strategies across momentum, mean reversion, volatility, statistical arbitrage, technical and multi-factor styles. The [operator reference](https://docs.esploro.group/sigc/operators/) documents 67 operators.
+
+## Features
+
+| | What it does |
+|---|---|
+| Typed DSL | `data`, `params`, `signal` and `portfolio` blocks; shapes and dtypes are checked at compile time |
+| Point-in-time safety | Every node tracks its forward peek, and emitted signals with peek > 0 fail to compile |
+| Operators | Time series (`ret`, `lag`, `delta`, rolling stats), cross-sectional (`rank`, `zscore`, `winsor`, `demean`), technical indicators and more; see the [operator table](https://docs.esploro.group/sigc/operators/) |
+| Backtester | Long/short portfolios over a wide price panel, reporting total and annualised return, Sharpe, Sortino, Calmar, max drawdown and turnover |
+| Statistical rigor | PSR, DSR (pass the number of trials and the variance of their Sharpe ratios), Bonferroni haircut, permutation p-value, minimum track record length |
+| Data | CSV and Parquet locally; S3 and HTTP sources; `sigc fetch` pulls a daily panel into Parquet |
+| Caching | Content-addressed cache of compiled IR (`sigc cache stats`, `verify`, `clear`) |
+| Service mode | `sigc daemon` plus `sigc request ping/compile/run/status/shutdown` over TCP |
+| Editor support | `sigc-lsp` provides diagnostics, hover and completion; there is a VS Code extension in [`editors/vscode`](editors/vscode) |
+| MCP server | `sigc mcp` lets Claude, Cursor, VS Code and other MCP clients check, explain and backtest strategies |
+| Python | `pysigc` (PyO3) exposes compile, backtest and the rigor functions to Python and Jupyter |
+
+## MCP server for AI assistants
+
+`sigc mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. An assistant can then write a strategy, compile it, read the diagnostics, fix the strategy and backtest it, all without shell access. Every tool is read-only.
+
+| Tool | Purpose |
+|---|---|
+| `check_strategy` | Compile a strategy (inline source or a `.sig` path) and return structured diagnostics with line and column |
+| `run_backtest` | Compile and backtest on the bundled sample, a synthetic panel or the strategy's own data. Returns the metrics, the rigor section and a description of the dataset |
+| `explain_operator` | Signature and description of an operator, with suggestions for misspelt names |
+| `language_reference` | The language reference, so the model writes valid syntax |
+| `list_examples` / `get_example` | Browse and fetch the strategy library |
+
+Claude Code:
 
 ```bash
-$ sigc run momentum.sig
-
-=== Backtest Results ===
-Total Return:      15.23%
-Sharpe Ratio:       1.45
-Max Drawdown:       8.12%
-Turnover:         312.00%
+claude mcp add sigc -- sigc mcp
 ```
 
-## For Quants: Express Alpha, Not Boilerplate
+Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json`) and other clients that use `mcpServers`:
 
-Write signals that read like your research notes:
-
-```sig
-// Momentum with skip-month
-signal momentum:
-  total_ret = ret(prices, 252)
-  skip_ret = ret(prices, 21)
-  mom = total_ret - skip_ret
-  emit zscore(mom)
-
-// Mean reversion on residuals
-signal stat_arb:
-  beta = rolling_beta(stock, market, 60)
-  residual = stock - beta * market
-  z = (residual - rolling_mean(residual, 20)) / rolling_std(residual, 20)
-  emit -z
-
-// Combine factors with explicit weights
-signal multi_factor:
-  emit 0.4 * momentum + 0.3 * value + 0.3 * quality
+```json
+{
+  "mcpServers": {
+    "sigc": { "command": "sigc", "args": ["mcp"] }
+  }
+}
 ```
 
-**120+ operators** built-in: `zscore`, `rank`, `rolling_mean`, `ema`, `rsi`, `macd`, `atr`, `vwap`, `neutralize`, `winsor`, and more.
+VS Code (`.vscode/mcp.json`):
 
-## For Developers: Rust-Native, Zero Runtime Overhead
-
-```rust
-use sigc::{Strategy, Backtest};
-
-// Embed in your systems
-let strategy = Strategy::from_file("alpha.sig")?;
-let results = strategy
-    .with_param("lookback", 60)
-    .with_param("threshold", 1.5)
-    .run()?;
-
-println!("Sharpe: {:.2}", results.sharpe_ratio());
-
-// Access raw data
-let weights: Vec<f64> = results.weights();
-let returns: Vec<f64> = results.daily_returns();
+```json
+{
+  "servers": {
+    "sigc": { "type": "stdio", "command": "sigc", "args": ["mcp"] }
+  }
+}
 ```
 
-**Architecture:**
-- **Single binary** — compiler, runtime, daemon, CLI in one executable
-- **Polars/Arrow** columnar execution with Rayon parallelism
-- **SIMD kernels** for factor math (AVX2/AVX-512 where available)
-- **Content-addressed cache** (sled + blake3) for reproducibility
-- **nng RPC** for daemon mode, sub-millisecond latency
+Relative `.sig` paths resolve against the working directory, or against `--root <dir>` if given. Registry metadata is in [`mcp/server.json`](mcp/server.json) and full setup notes are in the [MCP guide](documentation/docs/integrations/mcp.md).
 
-## For Architects: Production-Grade Infrastructure
-
-```yaml
-# sigc.yaml - Production configuration
-mode: production
-
-safety:
-  circuit_breakers:
-    max_drawdown: 0.15
-    max_position: 0.10
-    kill_switch: true
-
-  rate_limits:
-    orders_per_minute: 100
-
-alerts:
-  slack:
-    webhook: ${SLACK_WEBHOOK}
-    channels: ["#trading-alerts"]
-
-schedule:
-  jobs:
-    - name: rebalance
-      cron: "0 9 * * 1-5"
-      strategy: momentum
-```
-
-**Enterprise features:**
-- Circuit breakers with automatic position flattening
-- Prometheus metrics (`/metrics` endpoint)
-- Structured audit logging (JSON, compliance-ready)
-- Slack/email alerting on anomalies
-- Docker & Kubernetes ready (`ghcr.io/skelf-Research/sigc`)
-
-## Crate Ecosystem
-
-| Crate | Purpose |
-|-------|---------|
-| [`sigc`](https://crates.io/crates/sigc) | CLI and main entry point |
-| [`sig_compiler`](https://crates.io/crates/sig_compiler) | DSL parser and type checker |
-| [`sig_runtime`](https://crates.io/crates/sig_runtime) | Execution engine with 120+ operators |
-| [`sig_types`](https://crates.io/crates/sig_types) | Core type definitions |
-| [`sig_cache`](https://crates.io/crates/sig_cache) | Deterministic caching layer |
-| [`sig_lsp`](https://crates.io/crates/sig_lsp) | Language server for IDE support |
-
-## IDE Support
-
-**VS Code Extension** with full language server:
-- Real-time error diagnostics
-- Hover documentation for all operators
-- Code completion with signatures
-- Go-to-definition for signals/functions
-- 25+ snippets for common patterns
-
-```bash
-code --install-extension skelf-Research.sigc-vscode
-```
+<p align="center">
+  <img src="docs/assets/screenshots/mcp-python-client.png" alt="examples/agents/mcp_client.py listing the sigc MCP tools, checking a strategy and backtesting it on the bundled sample" width="760">
+</p>
 
 ## Integrations
 
-| Integration | Status | Description |
-|-------------|--------|-------------|
-| **Alpaca** | ✅ | Paper & live trading |
-| **Yahoo Finance** | ✅ | Free market data |
-| **PostgreSQL** | ✅ | Async connection pooling |
-| **S3/GCS** | ✅ | Cloud data sources |
-| **Python** | ✅ | `pysigc` bindings for notebooks |
+| Integration | Example | How it is tested |
+|---|---|---|
+| **MCP** (Claude Code, Claude Desktop, Cursor, VS Code) | [`mcp/`](mcp/), [MCP guide](documentation/docs/integrations/mcp.md) | `crates/sig_mcp/tests`, `scripts/mcp_smoke.py` |
+| **Python MCP client** | [`examples/agents/mcp_client.py`](examples/agents/mcp_client.py) (`uv run examples/agents/mcp_client.py`) | Run by hand; output in the screenshot above |
+| **Claude Agent SDK** | [`examples/agents/claude_agent.py`](examples/agents/claude_agent.py): an agent that writes, checks and backtests a strategy through the MCP server | Needs credentials and makes billed calls, so it is not run in CI |
+| **Python (pysigc)** | [`crates/pysigc`](crates/pysigc): `pip install maturin && maturin develop` in that directory | `crates/pysigc/tests` (pytest, CI) |
+| **Jupyter** | [`examples/notebooks/pysigc_quickstart.ipynb`](examples/notebooks/pysigc_quickstart.ipynb): a lookback sweep with the DSR deflated across the sweep, committed with its outputs | Executed before commit |
+| **DuckDB / Parquet** | [`examples/duckdb/duckdb_pipeline.py`](examples/duckdb/duckdb_pipeline.py): long table to wide Parquet, run sigc, then query the JSON report in DuckDB | Run by hand |
+| **VS Code / LSP** | [`editors/vscode`](editors/vscode), `sigc-lsp` binary | `crates/sig_lsp` tests |
+| **Docker** | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml) | Not built in CI. The release workflow builds and pushes the image on version tags |
+| **Prometheus** | `sig_runtime::metrics()` renders counters and timings in Prometheus text format (`export_prometheus`); [`deploy/prometheus.yml`](deploy/prometheus.yml) is a scrape config | The daemon does not serve `/metrics` yet, so you need to expose it yourself |
 
-## Performance
+<p align="center">
+  <img src="docs/assets/screenshots/lsp-diagnostics-hover.png" alt="Editor view rendered from real sigc-lsp responses: a look-ahead diagnostic and hover documentation for zscore" width="760">
+</p>
 
-Benchmarked on 5 years of daily data, 500 securities:
+**VS Code extension.** The extension is not on the Marketplace yet. Install the committed build with `code --install-extension editors/vscode/sigc-0.1.0.vsix`, then build the language server with `cargo install --path crates/sig_lsp`. The screenshot above is rendered from the real `sigc-lsp` diagnostics and hover responses for [`scripts/screenshots/leaky_demo.sig`](scripts/screenshots/leaky_demo.sig).
 
-| Operation | Time |
-|-----------|------|
-| Parse + compile | 2ms |
-| Full backtest | 45ms |
-| Incremental update | 3ms |
+**Container images.** No image has been published yet. From the next tagged release, the release workflow pushes to `ghcr.io/esploro-group/sigc`. Older docs referred to `ghcr.io/skelf-Research/sigc`, which never had an image. For now, build locally with `docker build -t sigc .`. See [Docker deployment](documentation/docs/production/docker.md).
 
-Memory-mapped data loading. Warm cache hits in microseconds.
+## Architecture
+
+```mermaid
+flowchart LR
+  src[".sig source"] --> parser["sig_compiler<br/>parse, type and peek check"]
+  parser --> ir["IR graph<br/>(sig_types)"]
+  ir --> cache[("sig_cache<br/>content-addressed")]
+  ir --> rt["sig_runtime<br/>operators, backtest, rigor"]
+  data[("CSV / Parquet / S3 / HTTP")] --> rt
+  rt --> report["report<br/>terminal, JSON, CSV"]
+
+  cli["sigc CLI<br/>compile, run, explain, daemon"] --> parser
+  lsp["sigc-lsp"] --> parser
+  mcp["sigc mcp<br/>(sig_mcp)"] --> parser
+  mcp --> rt
+  py["pysigc<br/>(Python)"] --> parser
+  py --> rt
+```
+
+| Crate | Role |
+|---|---|
+| [`sig_types`](crates/sig_types) | AST, IR and shared types |
+| [`sig_compiler`](crates/sig_compiler) | Parser, type checker and look-ahead analysis; lowers to IR |
+| [`sig_runtime`](crates/sig_runtime) | Operator kernels, data loaders, backtester, rigor statistics |
+| [`sig_cache`](crates/sig_cache) | Content-addressed artifact cache |
+| [`sigc`](crates/sigc) | Command-line interface and daemon |
+| [`sig_lsp`](crates/sig_lsp) | Language server (`sigc-lsp`) |
+| [`sig_mcp`](crates/sig_mcp) | MCP server (`sigc mcp`) |
+| [`pysigc`](crates/pysigc) | Python bindings |
 
 ## Documentation
 
-- **[Full Documentation](https://docs.esploro.group/sigc)** — Tutorials, API reference, deployment guides
-- **[Quant Guide](https://docs.esploro.group/sigc/quant-guide/)** — 9-chapter deep dive for researchers
-- **[Strategy Library](https://docs.esploro.group/sigc/strategies/)** — 23 ready-to-use strategies
-- **[Operator Reference](https://docs.esploro.group/sigc/operators/)** — All 120+ operators documented
+- [Documentation site](https://docs.esploro.group/sigc/): [getting started](https://docs.esploro.group/sigc/getting-started/quickstart/), [quant guide](https://docs.esploro.group/sigc/quant-guide/), [strategies](https://docs.esploro.group/sigc/strategies/), [operators](https://docs.esploro.group/sigc/operators/), [Python](https://docs.esploro.group/sigc/integrations/python/)
+- The source lives in [`documentation/`](documentation/). Build it with `mkdocs build -f documentation/mkdocs.yml`.
+
+<p align="center">
+  <img src="docs/assets/screenshots/docs-mcp-page.png" alt="The MCP server page of the sigc documentation site" width="760">
+</p>
+
+Some documentation pages describe planned features. Where a docs page and the code disagree, the code and this README describe what ships.
 
 ## Contributing
 
-We welcome contributions. Please open an issue to discuss before submitting large PRs.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the checks CI runs: `cargo fmt`, clippy, `cargo test --workspace --exclude pysigc`, the pysigc tests and `scripts/smoke.sh`. Please also read the [Code of Conduct](CODE_OF_CONDUCT.md). Ask questions in [GitHub Issues](https://github.com/esploro-group/sigc/issues).
 
-```bash
-# Development setup
-git clone https://github.com/esploro-group/sigc.git
-cd sigc
-cargo build
-cargo test
-```
+**Security.** Please report vulnerabilities privately to hello@esploro.group rather than opening a public issue. See [SECURITY.md](SECURITY.md).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+sigc is research software. Backtest results describe the past on the data you supply. They are not investment advice.
 
-## License
+## Licence
 
-MIT License — see [LICENSE](LICENSE) for details.
+Dual-licensed under either of
 
----
+- MIT licence ([LICENSE-MIT](LICENSE-MIT))
+- Apache Licence, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
 
-**Built by quants, for quants.**
-
-[Get Started](https://docs.esploro.group/sigc/getting-started/quickstart/) | [View Strategies](https://docs.esploro.group/sigc/strategies/) | [Join Discussions](https://github.com/esploro-group/sigc/discussions)
-
-*Esploro Group — [esploro.group](https://www.esploro.group)*
-
----
+at your option. Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in this work, as defined in the Apache-2.0 licence, is dual-licensed as above, without any additional terms or conditions.
 
 ## Part of Esploro
 
 `sigc` is built by **[Esploro](https://www.esploro.group)**, which does evidence-first investment research and open-sources the tools it builds to do it.
 
-🌐 [Website](https://sigc.esploro.group) · 📚 [Documentation](https://docs.esploro.group/sigc)
+[Website](https://sigc.esploro.group) · [Documentation](https://docs.esploro.group/sigc)
 
 | Project | Description |
 | --- | --- |
-| [closegate](https://github.com/esploro-group/closegate) | The policy chokepoint for finance AI agents: policy-as-code, HITL approval, audit log. |
-| [bondfoundry](https://github.com/esploro-group/bondfoundry) | AI assistant for the buy-side fixed-income desk; reference implementation of FINOS AIGF v2.0. |
+| [closegate](https://github.com/esploro-group/closegate) | The policy chokepoint for finance AI agents: policy-as-code, human-in-the-loop approval, audit log. |
+| [bondfoundry](https://bondfoundry.esploro.group) | An AI assistant for the buy-side fixed-income desk, and a reference implementation of the FINOS AI Governance Framework v2.0. |
+| eventindex | Event-risk hedging for treasury and risk teams: express timing, regulatory and macro exposures, with audit trails. (Not yet public.) |
+| autoxgb | AutoML for financial tabular data built around XGBoost: walk-forward validation, SHAP explanations and model cards. (Not yet public.) |
 
-<sub>Released under MIT / Apache-2.0. © Skelf Research Limited.</sub>
+<sub>© Skelf Research Limited. Released under MIT OR Apache-2.0.</sub>
