@@ -236,6 +236,16 @@ flowchart LR
 
 Some documentation pages describe planned features. Where a docs page and the code disagree, the code and this README describe what ships.
 
+## Roadmap
+
+Planned work is grouped into milestones, and every item is an issue on the [roadmap board](https://github.com/orgs/esploro-group/projects/1):
+
+- [0.2: results you can trust](https://github.com/esploro-group/sigc/milestone/1): the backtester computes what the language says ([#1](https://github.com/esploro-group/sigc/issues/1) to [#5](https://github.com/esploro-group/sigc/issues/5), [#26](https://github.com/esploro-group/sigc/issues/26)), reports record what produced them ([#27](https://github.com/esploro-group/sigc/issues/27)), and the first release ships ([#6](https://github.com/esploro-group/sigc/issues/6) to [#8](https://github.com/esploro-group/sigc/issues/8)).
+- [0.3: a research workflow](https://github.com/esploro-group/sigc/milestone/2): point-in-time fundamentals and sector neutralisation ([#28](https://github.com/esploro-group/sigc/issues/28)), transaction costs ([#29](https://github.com/esploro-group/sigc/issues/29)), sweeps and walk-forward with honest trial counts ([#30](https://github.com/esploro-group/sigc/issues/30)), signal diagnostics ([#31](https://github.com/esploro-group/sigc/issues/31)), DataFrames in Python ([#32](https://github.com/esploro-group/sigc/issues/32)) and a formatter ([#33](https://github.com/esploro-group/sigc/issues/33)).
+- [Later: point-in-time universes and scale](https://github.com/esploro-group/sigc/milestone/3): survivorship-free universes ([#34](https://github.com/esploro-group/sigc/issues/34)) and a performance budget at realistic scale ([#35](https://github.com/esploro-group/sigc/issues/35)).
+
+Items labelled [`roadmap`](https://github.com/esploro-group/sigc/issues?q=is%3Aopen+label%3Aroadmap) are larger pieces of work that one person can own end to end; each lists the design questions to settle first. [docs/ROADMAP.md](docs/ROADMAP.md) has the same plan in more detail.
+
 ## Contributing
 
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the checks CI runs: `cargo fmt`, clippy, `cargo test --workspace --exclude pysigc`, the pysigc tests and `scripts/smoke.sh`. Please also read the [Code of Conduct](CODE_OF_CONDUCT.md). Open work is on the [roadmap board](https://github.com/orgs/esploro-group/projects/1); comment on an issue to claim it. [AGENTS.md](AGENTS.md) lists the build, test and lint commands. Ask questions in [Discussions](https://github.com/esploro-group/sigc/discussions/categories/q-a).
