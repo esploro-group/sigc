@@ -63,7 +63,7 @@ The compiler and runtime currently disagree with the language in several ways. R
 - #4 cross-sectional operators run per asset over the full history
 - #5 results depend on the column order of the price file
 
-Fixing these changes backtest results. How to handle that is being discussed in the RFC linked from the repository's Discussions.
+Fixing these changes backtest results. How to handle that is being discussed in the RFC: https://github.com/esploro-group/sigc/discussions/16
 
 ## Conventions
 
