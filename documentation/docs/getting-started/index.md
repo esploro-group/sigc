@@ -46,7 +46,7 @@ By the end of this section, you'll be able to:
 Before starting, ensure you have:
 
 - **Operating System**: Linux, macOS, or Windows (WSL2)
-- **Rust Toolchain**: Version 1.70 or later
+- **Rust Toolchain**: Version 1.88 or later, plus a C compiler and CMake (see [Installation](installation.md))
 - **Basic Knowledge**: Familiarity with command-line tools
 
 !!! note "No Rust experience required"
@@ -56,8 +56,8 @@ Before starting, ensure you have:
 
 | Page | Description | Time |
 |------|-------------|------|
-| [Installation](installation.md) | Install Rust and build sigc | 10 min |
-| [Quickstart](quickstart.md) | Run your first backtest | 5 min |
+| [Installation](installation.md) | Install Rust and build sigc from source | 20 min |
+| [Quickstart](quickstart.md) | Compile, explain and run the bundled example | 5 min |
 | [First Strategy](first-strategy.md) | Build a complete momentum strategy | 15 min |
 | [IDE Setup](ide-setup.md) | Configure VS Code extension | 5 min |
 | [Sample Data](sample-data.md) | Work with included datasets | 5 min |
