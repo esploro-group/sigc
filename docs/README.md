@@ -107,11 +107,11 @@ sigc explain strategy.sig
 
 - Run `sigc --help` for CLI help
 - Check [Error Messages](reference/operators-table.md#common-issues) for troubleshooting
-- Open issues at [GitHub](https://github.com/anthropics/sigc/issues)
+- Open issues at [GitHub](https://github.com/esploro-group/sigc/issues)
 
 ## Roadmap
 
-See the **[Production Roadmap](ROADMAP.md)** for planned features and implementation phases.
+See the **[roadmap](ROADMAP.md)** for the milestones and the larger pieces of work that are open for contributors.
 
 ## Contributing
 
