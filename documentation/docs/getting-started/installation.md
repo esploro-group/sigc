@@ -1,238 +1,105 @@
 # Installation
 
-This guide covers how to install sigc on your system.
+There are no prebuilt binaries or packages for sigc yet, so you build it from source. This takes 10 to 30 minutes the first time, depending on the machine.
+
+!!! warning "Pre-release"
+    sigc builds and runs, but the backtester does not yet compute what the language describes, so the backtest numbers it prints are not meaningful. See the [status section of the README](https://github.com/esploro-group/sigc#status) and issues [#4](https://github.com/esploro-group/sigc/issues/4) and [#5](https://github.com/esploro-group/sigc/issues/5).
 
 ## Prerequisites
 
-### Rust Toolchain
-
-sigc is written in Rust and requires the Rust toolchain to build from source.
-
-=== "Linux / macOS"
+- **Rust 1.88 or newer.** Install it with [rustup](https://rustup.rs):
 
     ```bash
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+    rustc --version   # 1.88.0 or later
     ```
 
-    Follow the prompts and restart your terminal.
+- **A C compiler and CMake.** The daemon's `nng` dependency builds a C library.
+- **On Linux, `pkg-config` and the OpenSSL headers**, used by the HTTP and S3 data loaders.
 
-=== "Windows"
-
-    Download and run [rustup-init.exe](https://rustup.rs/).
-
-    !!! warning "Windows Support"
-        sigc is primarily developed on Linux/macOS. Windows users should use WSL2 for the best experience.
-
-Verify your installation:
-
-```bash
-rustc --version
-# rustc 1.70.0 or later
-```
-
-## Installation Methods
-
-### Build from Source (Recommended)
-
-Building from source ensures you have the latest features and optimizations for your system.
-
-```bash
-# Clone the repository
-git clone https://github.com/esploro-group/sigc.git
-cd sigc
-
-# Build in release mode
-cargo build --release
-
-# The binary is at ./target/release/sigc
-```
-
-Verify the build:
-
-```bash
-./target/release/sigc --version
-# sigc 0.10.0
-```
-
-### Add to PATH
-
-To use `sigc` from anywhere, add it to your PATH:
-
-=== "Linux / macOS (bash/zsh)"
+=== "Debian / Ubuntu"
 
     ```bash
-    # Add to ~/.bashrc or ~/.zshrc
-    export PATH="$PATH:/path/to/sigc/target/release"
-
-    # Reload shell
-    source ~/.bashrc  # or ~/.zshrc
-    ```
-
-=== "Fish"
-
-    ```fish
-    # Add to ~/.config/fish/config.fish
-    set -gx PATH $PATH /path/to/sigc/target/release
-    ```
-
-### Pre-built Binaries
-
-Pre-built binaries are available for common platforms on the [GitHub Releases](https://github.com/esploro-group/sigc/releases) page.
-
-```bash
-# Download for Linux x86_64
-curl -L https://github.com/esploro-group/sigc/releases/latest/download/sigc-linux-x86_64.tar.gz | tar xz
-
-# Download for macOS (Apple Silicon)
-curl -L https://github.com/esploro-group/sigc/releases/latest/download/sigc-darwin-arm64.tar.gz | tar xz
-```
-
-## Verify Installation
-
-Run these commands to verify sigc is installed correctly:
-
-```bash
-# Check version
-sigc --version
-
-# Show help
-sigc --help
-
-# Compile a test file
-echo 'data:
-  prices: load csv from "test.csv"
-signal test:
-  emit prices
-portfolio main:
-  weights = test
-  backtest from 2024-01-01 to 2024-12-31' > test.sig
-
-sigc compile test.sig
-```
-
-Expected output:
-
-```
-INFO sigc: sigc v0.10.0
-INFO sig_compiler: Parsing source
-INFO sig_compiler: Parsed 1 data, 0 params, 1 signals, 1 portfolios
-INFO sig_compiler: Lowered to 2 IR nodes
-INFO sigc: Compilation complete: 2 nodes
-```
-
-## Optional: Python Integration
-
-To use sigc from Python (Jupyter notebooks, scripts), install the `pysigc` package:
-
-```bash
-# From the sigc repository
-cd crates/pysigc
-pip install maturin
-maturin develop --release
-```
-
-Verify Python installation:
-
-```python
-import pysigc
-print(pysigc.__version__)
-```
-
-See [Python Integration](../integrations/python.md) for detailed usage.
-
-## Optional: VS Code Extension
-
-For the best development experience, install the VS Code extension:
-
-```bash
-cd editors/vscode
-npm install
-npm run compile
-npx @vscode/vsce package
-```
-
-Then install the generated `sigc-0.1.0.vsix` in VS Code.
-
-See [IDE Setup](ide-setup.md) for detailed instructions.
-
-## Troubleshooting
-
-### Build Fails with "linker not found"
-
-Install build essentials:
-
-=== "Ubuntu/Debian"
-
-    ```bash
-    sudo apt install build-essential
+    sudo apt install build-essential cmake pkg-config libssl-dev
     ```
 
 === "Fedora"
 
     ```bash
-    sudo dnf install gcc
+    sudo dnf install gcc cmake pkgconf openssl-devel
     ```
 
 === "macOS"
 
     ```bash
     xcode-select --install
+    brew install cmake
     ```
 
-### Build Fails with OpenSSL Errors
+=== "Windows"
 
-Install OpenSSL development headers:
+    CI builds the Windows binary with the MSVC toolchain, but sigc is developed on Linux and macOS. WSL2 with the Debian / Ubuntu steps is the most tested route.
 
-=== "Ubuntu/Debian"
-
-    ```bash
-    sudo apt install libssl-dev pkg-config
-    ```
-
-=== "Fedora"
-
-    ```bash
-    sudo dnf install openssl-devel
-    ```
-
-=== "macOS"
-
-    ```bash
-    brew install openssl
-    export OPENSSL_DIR=$(brew --prefix openssl)
-    ```
-
-### "Command not found: sigc"
-
-Ensure the binary is in your PATH:
+## Build and install
 
 ```bash
-# Check if sigc is in PATH
-which sigc
-
-# If not found, add it
-export PATH="$PATH:/path/to/sigc/target/release"
+git clone https://github.com/esploro-group/sigc.git
+cd sigc
+cargo install --locked --path crates/sigc
 ```
 
-### Slow Build Times
+This puts the `sigc` binary in `~/.cargo/bin`, which rustup adds to your `PATH`. `--locked` builds with the dependency versions in `Cargo.lock`, the ones CI tests.
 
-Enable incremental compilation and use `sccache`:
+To build without installing, use `cargo build --release -p sigc`; the binary is then `target/release/sigc`. Build the `sigc` package rather than the whole workspace: a plain `cargo build` at the repository root also builds the Python bindings, which need Python 3.12 or older.
+
+Check that it works, from the repository root:
 
 ```bash
-# Install sccache
-cargo install sccache
-
-# Set as compiler wrapper
-export RUSTC_WRAPPER=sccache
-
-# Rebuild
-cargo build --release
+sigc --version                                # sigc 0.1.0
+sigc compile examples/quickstart.sig          # ✓ Compiled 3 nodes, 1 outputs
+sigc compile examples/leaky/future_return.sig # fails: look-ahead bias
 ```
 
-## Next Steps
+## Other install routes
 
-Now that sigc is installed, continue to:
+- **Prebuilt binaries and `install.sh`.** There are no GitHub releases yet, and `install.sh` asks for asset names the release workflow does not produce, so it cannot work until both are fixed ([#6](https://github.com/esploro-group/sigc/issues/6)).
+- **crates.io.** `cargo install sigc` installs version 0.1.0, which is older than this repository and has no MCP server ([#7](https://github.com/esploro-group/sigc/issues/7)). To install the current code without cloning: `cargo install --locked --git https://github.com/esploro-group/sigc sigc`.
+- **Docker.** No image is published yet. Build one locally with `docker build -t sigc .`; see [Docker deployment](../production/docker.md).
 
-- [5-Minute Quickstart](quickstart.md) - Run your first backtest
-- [Your First Strategy](first-strategy.md) - Build a complete strategy
-- [IDE Setup](ide-setup.md) - Configure VS Code
+## Optional: Python bindings
+
+`pysigc` needs Python 3.9 to 3.12 and [maturin](https://www.maturin.rs/). It is not on PyPI yet. From the repository root:
+
+```bash
+python3.12 -m venv .venv && . .venv/bin/activate
+pip install maturin
+maturin develop -m crates/pysigc/Cargo.toml
+python -c "import pysigc; print(pysigc.compile(open('examples/quickstart.sig').read()))"
+```
+
+See [Python integration](../integrations/python.md).
+
+## Optional: language server and VS Code
+
+```bash
+cargo install --locked --path crates/sig_lsp   # installs sigc-lsp
+```
+
+The VS Code extension in `editors/vscode` is not on the Marketplace yet, and its packaged `.vsix` currently loads syntax highlighting and snippets only ([#8](https://github.com/esploro-group/sigc/issues/8)). See [IDE setup](ide-setup.md).
+
+## Troubleshooting
+
+**`failed to run custom build command for nng-sys` or `is cmake not installed?`** Install CMake (see the prerequisites above).
+
+**`Could not find openssl via pkg-config` or `failed to run custom build command for openssl-sys`.** Install `pkg-config` and the OpenSSL headers (`libssl-dev` on Debian and Ubuntu, `openssl-devel` on Fedora).
+
+**`the configured Python interpreter version (3.13) is newer than PyO3's maximum supported version (3.12)`** (or 3.14, and so on). You ran `cargo build` for the whole workspace, which includes the Python bindings. Use `cargo build -p sigc` or `cargo build --workspace --exclude pysigc`, or build `pysigc` with maturin against Python 3.12.
+
+**`linker 'cc' not found`.** Install a C toolchain (`build-essential` on Debian and Ubuntu, `gcc` on Fedora, `xcode-select --install` on macOS).
+
+**`sigc: command not found`.** Make sure `~/.cargo/bin` is on your `PATH`, or open a new terminal after installing rustup.
+
+## Next steps
+
+- [Quickstart](quickstart.md): run the bundled example
+- [IDE setup](ide-setup.md)

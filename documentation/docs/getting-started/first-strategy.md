@@ -5,6 +5,9 @@ This tutorial walks you through building a complete momentum strategy from scrat
 !!! tip "Time Required"
     About 15-20 minutes to complete.
 
+!!! warning "This tutorial is ahead of the code"
+    This page describes the language as designed. Several steps do not yet work as written: positional and `params` arguments are ignored ([#1](https://github.com/esploro-group/sigc/issues/1)), numeric literals fail at runtime ([#2](https://github.com/esploro-group/sigc/issues/2)), the `portfolio` block is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)), and cross-sectional operators read future data ([#4](https://github.com/esploro-group/sigc/issues/4)). The sample outputs below are illustrations, not results from a run. Start with the [Quickstart](quickstart.md), which matches what ships.
+
 ## Overview
 
 We'll build a **volatility-adjusted momentum strategy** that:
