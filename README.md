@@ -254,6 +254,14 @@ Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers 
 
 sigc is research software. Backtest results describe the past on the data you supply. They are not investment advice.
 
+<!-- contributors:start -->
+## Contributors
+
+No outside contributions yet. Yours could be the first.
+
+Want to join them? Pick a [good first issue](https://github.com/esploro-group/sigc/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22+no%3Aassignee), comment to claim it, and see [CONTRIBUTING.md](CONTRIBUTING.md).
+<!-- contributors:end -->
+
 ## Licence
 
 Dual-licensed under either of
