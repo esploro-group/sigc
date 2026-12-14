@@ -220,7 +220,7 @@ Some documentation pages describe planned features. Where a docs page and the co
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the checks CI runs: `cargo fmt`, clippy, `cargo test --workspace --exclude pysigc`, the pysigc tests and `scripts/smoke.sh`. Please also read the [Code of Conduct](CODE_OF_CONDUCT.md). Ask questions in [GitHub Issues](https://github.com/esploro-group/sigc/issues).
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the checks CI runs: `cargo fmt`, clippy, `cargo test --workspace --exclude pysigc`, the pysigc tests and `scripts/smoke.sh`. Please also read the [Code of Conduct](CODE_OF_CONDUCT.md). Open work is on the [roadmap board](https://github.com/orgs/esploro-group/projects/1); comment on an issue to claim it. [AGENTS.md](AGENTS.md) lists the build, test and lint commands. Ask questions in [Discussions](https://github.com/esploro-group/sigc/discussions/categories/q-a).
 
 **Security.** Please report vulnerabilities privately to hello@esploro.group rather than opening a public issue. See [SECURITY.md](SECURITY.md).
 

@@ -9,6 +9,28 @@ For anything larger than a bug fix, please open an
 [issue](https://github.com/esploro-group/sigc/issues) first so we
 can agree on the approach before you write code.
 
+## Finding and claiming an issue
+
+- All open work is on the [roadmap board](https://github.com/orgs/esploro-group/projects/1),
+  with a priority and a rough size.
+- [`good first issue`](https://github.com/esploro-group/sigc/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+  issues are small and self-contained. [`agent-ready`](https://github.com/esploro-group/sigc/issues?q=is%3Aissue+is%3Aopen+label%3Aagent-ready)
+  issues name the files involved and list "Done when" criteria.
+  [`domain-review`](https://github.com/esploro-group/sigc/issues?q=is%3Aissue+is%3Aopen+label%3Adomain-review)
+  issues ask for a check by someone with quant or risk experience and need no code, and
+  [`research`](https://github.com/esploro-group/sigc/issues?q=is%3Aissue+is%3Aopen+label%3Aresearch)
+  issues are open questions where a notebook, benchmark or write-up is a contribution.
+- To claim an issue, comment on it saying you are working on it. If nobody has
+  claimed it, it is yours; there is no need to wait for a reply. If you stop,
+  say so in a comment so someone else can pick it up. An issue with no update for
+  two weeks can be picked up by someone else.
+- Keep each pull request to one issue and link it with `Fixes #N`.
+- Questions are welcome in the
+  [Q&A discussions](https://github.com/esploro-group/sigc/discussions/categories/q-a).
+
+[AGENTS.md](AGENTS.md) has the layout, commands and conventions in one place,
+for people and coding agents alike.
+
 ## Development setup
 
 You need a recent stable Rust toolchain (the MCP server needs Rust 1.88 or
