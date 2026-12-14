@@ -34,15 +34,21 @@ for people and coding agents alike.
 ## Development setup
 
 You need a recent stable Rust toolchain (the MCP server needs Rust 1.88 or
-newer) and, for the Python bindings, Python 3.9 to 3.12 with
-[maturin](https://www.maturin.rs/).
+newer), a C compiler, CMake, and on Linux `pkg-config` and the OpenSSL
+headers (`sudo apt install build-essential cmake pkg-config libssl-dev` on
+Debian and Ubuntu). For the Python bindings you also need Python 3.9 to 3.12
+with [maturin](https://www.maturin.rs/).
 
 ```bash
 git clone https://github.com/esploro-group/sigc.git
 cd sigc
-cargo build
+cargo build --workspace --exclude pysigc
 cargo test --workspace --exclude pysigc
 ```
+
+Leave out `pysigc` as shown: a plain `cargo build` also builds the Python
+bindings, which fails if your default `python3` is 3.13 or newer. Set
+`CARGO_PROFILE_DEV_DEBUG=0` to keep `target/` to about 3.5 GB.
 
 Run the same checks CI runs before you push:
 

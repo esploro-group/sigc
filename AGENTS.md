@@ -26,7 +26,7 @@ maturin develop -m crates/pysigc/Cargo.toml
 pytest -q crates/pysigc/tests
 ```
 
-Minimum Rust version: 1.88 (`rust-version` in `crates/sig_mcp/Cargo.toml`; the `sigc` binary includes the MCP server by default). Edition 2021.
+Minimum Rust version: 1.88 (`rust-version` in `crates/sig_mcp/Cargo.toml`; the `sigc` binary includes the MCP server by default). Edition 2021. Native build dependencies: a C compiler and CMake (`nng-sys`), and on Linux `pkg-config` and the OpenSSL headers (`openssl-sys`). Always pass `--exclude pysigc` (or `-p <crate>`) to workspace-wide cargo commands: building `pysigc` with cargo fails when the default `python3` is 3.13 or newer (PyO3 0.21 supports up to 3.12).
 
 The workspace is large (polars, sqlx, object_store). A debug build with full debug info takes several GB under `target/`. CI sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_INCREMENTAL=0`; doing the same locally keeps `target/` to about 3.5 GB.
 

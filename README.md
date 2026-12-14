@@ -4,7 +4,11 @@
 
 <p align="center">
   <b>The Quant's Compiler: from alpha idea to production in minutes.</b><br>
-  A typed signal language and Rust runtime for cross-sectional strategies. It refuses look-ahead bias at compile time and reports how much of a backtest's Sharpe ratio survives multiple testing.
+  A typed signal language and Rust runtime for cross-sectional strategies. The compiler rejects signals that read future bars, and each backtest reports how much of its Sharpe ratio survives multiple testing.
+</p>
+
+<p align="center">
+  <b>Pre-release.</b> The backtester does not yet compute what the language describes, so the numbers it prints are not meaningful. See <a href="#status">Status</a>.
 </p>
 
 <p align="center">
@@ -23,36 +27,50 @@
   <a href="#integrations">Integrations</a>
 </p>
 
-<p align="center">
-  <img src="docs/assets/screenshots/cli-backtest.png" alt="sigc run examples/quickstart.sig: compiled signal, backtest metrics and a statistical rigor section" width="760">
-</p>
-
 ---
 
 ## Why sigc
 
 Most signal research lives in notebooks, where a misaligned index or a `shift(-1)` can leak the future into a backtest without anyone noticing. sigc moves that work into a small language with a compiler:
 
-- **Look-ahead bias is a compile error.** Every operator carries how far it peeks forward in time. If an emitted signal reads a bar that would not be observable at decision time, compilation fails with the signal's name and the number of bars it leaks.
-- **Backtests come with a statistical health check.** Each `sigc run` reports the probabilistic Sharpe ratio, a deflated Sharpe ratio for multiple testing, a Bonferroni haircut, a sign-flip permutation p-value and a minimum track record length.
+- **Look-ahead bias is a compile error.** Every operator carries how far it peeks forward in time. If an emitted signal reads a bar that would not be observable at decision time, compilation fails with the signal's name and the number of bars it leaks. This check covers what the program says. It does not yet cover the runtime, whose cross-sectional operators currently read future data ([#4](https://github.com/esploro-group/sigc/issues/4)).
+- **Backtests come with a statistical health check.** Each `sigc run` reports the probabilistic Sharpe ratio, a deflated Sharpe ratio for multiple testing, a Bonferroni haircut, a sign-flip permutation p-value and a minimum track record length. The statistics are computed correctly from the return series they are given; until the backtester issues below are fixed, that return series is not trustworthy.
 - **One binary from research to service.** `sigc compile`, `sigc run`, `sigc daemon`, an LSP server for editors and an MCP server for AI assistants all share the same compiler and runtime.
 
 <p align="center">
   <img src="docs/assets/screenshots/cli-lookahead-error.png" alt="sigc compile examples/leaky/future_return.sig fails with a look-ahead bias type error" width="760">
 </p>
 
+## Status
+
+sigc is pre-release. The compiler, the look-ahead check, the CLI, the MCP server, the language server and the rigor statistics work and are tested. The backtester does not yet compute what the language describes, so **do not read anything into the backtest numbers `sigc run` prints, including the quickstart's**:
+
+- Cross-sectional operators (`zscore`, `rank`, `winsor`, `demean`) run down each asset's full history instead of across assets on each date, so they read future data ([#4](https://github.com/esploro-group/sigc/issues/4)). The compile-time check does not catch this because it happens in the runtime.
+- Results depend on the column order of the price file. Reversing the five columns of the quickstart's sample file changes its Sharpe ratio from 1.46 to -2.31 ([#5](https://github.com/esploro-group/sigc/issues/5)).
+- Positional and `params` arguments are ignored ([#1](https://github.com/esploro-group/sigc/issues/1)), numeric literals fail at runtime so 18 of the 23 bundled strategies cannot run ([#2](https://github.com/esploro-group/sigc/issues/2)), and the `portfolio` block is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)).
+- If a strategy's data file is missing, `sigc run` backtests synthetic prices instead of failing, and only logs a warning ([#9](https://github.com/esploro-group/sigc/issues/9)).
+- There are no releases yet. Build from source as below. `install.sh` does not work until there is a release ([#6](https://github.com/esploro-group/sigc/issues/6)), and `sigc` 0.1.0 on crates.io is older than this repository ([#7](https://github.com/esploro-group/sigc/issues/7)).
+
+How the fixes change existing results is being discussed in the [design RFC](https://github.com/esploro-group/sigc/discussions/16). Help is welcome: see [Contributing](#contributing).
+
 ## Quickstart
 
-You need a Rust toolchain ([rustup.rs](https://rustup.rs)). Clone and run the quickstart strategy on the bundled sample data:
+There are no prebuilt binaries yet, so you build sigc from source. You need:
+
+- Rust 1.88 or newer ([rustup.rs](https://rustup.rs)).
+- A C compiler and CMake (the daemon's `nng` dependency builds a C library).
+- On Linux, `pkg-config` and the OpenSSL headers. On Debian or Ubuntu: `sudo apt install build-essential cmake pkg-config libssl-dev`. On Fedora: `sudo dnf install gcc cmake pkgconf openssl-devel`. On macOS: `xcode-select --install` and `brew install cmake`.
+
+Then clone, build and run the quickstart strategy on the bundled sample data:
 
 ```bash
 git clone https://github.com/esploro-group/sigc
 cd sigc
-cargo install --path crates/sigc     # installs the `sigc` binary
+cargo install --locked --path crates/sigc   # builds and installs the `sigc` binary into ~/.cargo/bin
 sigc run examples/quickstart.sig
 ```
 
-The first build compiles the workspace from source and takes a few minutes. After that you should see the output in the screenshot above. The sample file is `docs/examples/data/sample_prices.csv`: 5 tickers, 105 daily rows from 2024-01-02 to 2024-05-31. It is there to show the tool working. A Sharpe ratio measured on 105 rows is not evidence of anything, and the rigor section says so (P[Sharpe > 0] = 0.82, permutation p = 0.159).
+The first build compiles about 570 crates and takes 10 to 30 minutes depending on the machine; `--locked` uses the dependency versions CI tests. `sigc run` prints a results section and a statistical rigor section. The sample file is `docs/examples/data/sample_prices.csv`: 5 tickers, 105 daily rows from 2024-01-02 to 2024-05-31. It is there to show the tool working end to end. The numbers are not meaningful, for the reasons under [Status](#status), and a Sharpe ratio measured on 105 rows would not be evidence of anything even once they are.
 
 Other things to try:
 
@@ -63,8 +81,8 @@ sigc run examples/quickstart.sig -o report.json   # write the report as JSON (or
 sigc --help
 ```
 
-> crates.io has `sigc` 0.1.0, which predates the MCP server. Until the next release, install from Git to get `sigc mcp`:
-> `cargo install --git https://github.com/esploro-group/sigc sigc`
+> `cargo install sigc` installs 0.1.0 from crates.io, which predates the MCP server and the fixes in this repository. Until the next release, build from a clone as above, or install straight from Git:
+> `cargo install --locked --git https://github.com/esploro-group/sigc sigc`
 
 ## A strategy
 
@@ -91,7 +109,7 @@ Node Graph:
   #3: Winsor { lower: 0.05, upper: 0.95 } [#2] -> Float64
 ```
 
-> **Known limitation.** Window and period arguments are currently applied only when written as literal keyword arguments, such as `ret(prices, periods=10)`. Positional values (`ret(prices, 10)`) and names from a `params` block in those positions are not yet passed through by the compiler. `long_short` currently uses a fixed 20% for each side. See [issues](https://github.com/esploro-group/sigc/issues).
+> **Known limitation.** Window and period arguments are currently applied only when written as literal keyword arguments, such as `ret(prices, periods=10)`. Positional values (`ret(prices, 10)`) and names from a `params` block in those positions are silently ignored ([#1](https://github.com/esploro-group/sigc/issues/1)). The `portfolio` block is not read: `long_short` uses a fixed 20% for each side whatever you write, and the backtest date range is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)). See [Status](#status) for the rest.
 
 The [strategy library](strategies/) has 23 example strategies across momentum, mean reversion, volatility, statistical arbitrage, technical and multi-factor styles. The [operator reference](https://docs.esploro.group/sigc/operators/) documents 67 operators.
 
@@ -100,7 +118,7 @@ The [strategy library](strategies/) has 23 example strategies across momentum, m
 | | What it does |
 |---|---|
 | Typed DSL | `data`, `params`, `signal` and `portfolio` blocks; shapes and dtypes are checked at compile time |
-| Point-in-time safety | Every node tracks its forward peek, and emitted signals with peek > 0 fail to compile |
+| Point-in-time safety | Every node tracks its forward peek, and emitted signals with peek > 0 fail to compile. The runtime's cross-sectional operators still leak ([#4](https://github.com/esploro-group/sigc/issues/4)) |
 | Operators | Time series (`ret`, `lag`, `delta`, rolling stats), cross-sectional (`rank`, `zscore`, `winsor`, `demean`), technical indicators and more; see the [operator table](https://docs.esploro.group/sigc/operators/) |
 | Backtester | Long/short portfolios over a wide price panel, reporting total and annualised return, Sharpe, Sortino, Calmar, max drawdown and turnover |
 | Statistical rigor | PSR, DSR (pass the number of trials and the variance of their Sharpe ratios), Bonferroni haircut, permutation p-value, minimum track record length |
@@ -162,7 +180,7 @@ Relative `.sig` paths resolve against the working directory, or against `--root 
 | **MCP** (Claude Code, Claude Desktop, Cursor, VS Code) | [`mcp/`](mcp/), [MCP guide](documentation/docs/integrations/mcp.md) | `crates/sig_mcp/tests`, `scripts/mcp_smoke.py` |
 | **Python MCP client** | [`examples/agents/mcp_client.py`](examples/agents/mcp_client.py) (`uv run examples/agents/mcp_client.py`) | Run by hand; output in the screenshot above |
 | **Claude Agent SDK** | [`examples/agents/claude_agent.py`](examples/agents/claude_agent.py): an agent that writes, checks and backtests a strategy through the MCP server | Needs credentials and makes billed calls, so it is not run in CI |
-| **Python (pysigc)** | [`crates/pysigc`](crates/pysigc): `pip install maturin && maturin develop` in that directory | `crates/pysigc/tests` (pytest, CI) |
+| **Python (pysigc)** | [`crates/pysigc`](crates/pysigc): Python 3.9 to 3.12, then `pip install maturin && maturin develop -m crates/pysigc/Cargo.toml` | `crates/pysigc/tests` (pytest, CI) |
 | **Jupyter** | [`examples/notebooks/pysigc_quickstart.ipynb`](examples/notebooks/pysigc_quickstart.ipynb): a lookback sweep with the DSR deflated across the sweep, committed with its outputs | Executed before commit |
 | **DuckDB / Parquet** | [`examples/duckdb/duckdb_pipeline.py`](examples/duckdb/duckdb_pipeline.py): long table to wide Parquet, run sigc, then query the JSON report in DuckDB | Run by hand |
 | **VS Code / LSP** | [`editors/vscode`](editors/vscode), `sigc-lsp` binary | `crates/sig_lsp` tests |
@@ -173,7 +191,7 @@ Relative `.sig` paths resolve against the working directory, or against `--root 
   <img src="docs/assets/screenshots/lsp-diagnostics-hover.png" alt="Editor view rendered from real sigc-lsp responses: a look-ahead diagnostic and hover documentation for zscore" width="760">
 </p>
 
-**VS Code extension.** The extension is not on the Marketplace yet. Install the committed build with `code --install-extension editors/vscode/sigc-0.1.0.vsix`, then build the language server with `cargo install --path crates/sig_lsp`. The screenshot above is rendered from the real `sigc-lsp` diagnostics and hover responses for [`scripts/screenshots/leaky_demo.sig`](scripts/screenshots/leaky_demo.sig).
+**VS Code extension.** The extension is not on the Marketplace yet, and the committed `editors/vscode/sigc-0.1.0.vsix` gives syntax highlighting and snippets only: its commands and the language-server client fail to load because a dependency is not bundled ([#8](https://github.com/esploro-group/sigc/issues/8)). Build the language server with `cargo install --locked --path crates/sig_lsp`; any editor with a generic LSP client can run `sigc-lsp` over stdio. The screenshot above is rendered from the real `sigc-lsp` diagnostics and hover responses for [`scripts/screenshots/leaky_demo.sig`](scripts/screenshots/leaky_demo.sig).
 
 **Container images.** No image has been published yet. From the next tagged release, the release workflow pushes to `ghcr.io/esploro-group/sigc`. Older docs referred to `ghcr.io/skelf-Research/sigc`, which never had an image. For now, build locally with `docker build -t sigc .`. See [Docker deployment](documentation/docs/production/docker.md).
 
