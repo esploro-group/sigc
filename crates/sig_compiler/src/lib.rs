@@ -506,59 +506,59 @@ impl IrLowering {
                 Ok(Operator::Delta { periods })
             }
             "rolling_mean" | "ts_mean" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::RollingMean { window })
             }
             "rolling_std" | "ts_std" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::RollingStd { window })
             }
             "rolling_sum" | "ts_sum" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::RollingSum { window })
             }
             "rolling_min" | "ts_min" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::RollingMin { window })
             }
             "rolling_max" | "ts_max" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::RollingMax { window })
             }
             "decay_linear" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::DecayLinear { window })
             }
             "ema" => {
-                let span = self.get_int_kwarg(kwargs, "span").unwrap_or(20) as usize;
+                let span = self.get_window_kwarg(func, kwargs, "span", 20)?;
                 Ok(Operator::Ema { span })
             }
             "ts_argmax" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::TsArgmax { window })
             }
             "ts_argmin" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::TsArgmin { window })
             }
             "ts_rank" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::TsRank { window })
             }
             "ts_skew" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::TsSkew { window })
             }
             "ts_kurt" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::TsKurt { window })
             }
             "ts_product" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::TsProduct { window })
             }
             "ts_zscore" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(20) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::TsZscore { window })
             }
 
@@ -584,7 +584,7 @@ impl IrLowering {
                 Ok(Operator::Quantile { q })
             }
             "bucket" | "ntile" => {
-                let n = self.get_int_kwarg(kwargs, "n").unwrap_or(5) as usize;
+                let n = self.get_window_kwarg(func, kwargs, "n", 5)?;
                 Ok(Operator::Bucket { n })
             }
             "median" => Ok(Operator::Median),
@@ -595,17 +595,17 @@ impl IrLowering {
 
             // Technical indicators
             "rsi" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(14) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 14)?;
                 Ok(Operator::Rsi { window })
             }
             "macd" => {
-                let fast = self.get_int_kwarg(kwargs, "fast").unwrap_or(12) as usize;
-                let slow = self.get_int_kwarg(kwargs, "slow").unwrap_or(26) as usize;
-                let signal = self.get_int_kwarg(kwargs, "signal").unwrap_or(9) as usize;
+                let fast = self.get_window_kwarg(func, kwargs, "fast", 12)?;
+                let slow = self.get_window_kwarg(func, kwargs, "slow", 26)?;
+                let signal = self.get_window_kwarg(func, kwargs, "signal", 9)?;
                 Ok(Operator::Macd { fast, slow, signal })
             }
             "atr" => {
-                let window = self.get_int_kwarg(kwargs, "window").unwrap_or(14) as usize;
+                let window = self.get_window_kwarg(func, kwargs, "window", 14)?;
                 Ok(Operator::Atr { window })
             }
             "vwap" => Ok(Operator::Vwap),
@@ -734,6 +734,26 @@ impl IrLowering {
                 None
             }
         })
+    }
+
+    /// Read an integer keyword argument that must be at least 1 (a window,
+    /// span, bucket count or MACD period). Zero or negative values are
+    /// rejected at compile time; a missing argument keeps its default.
+    fn get_window_kwarg(
+        &self,
+        func: &str,
+        kwargs: &[(String, ast::Spanned<ast::Expr>)],
+        name: &str,
+        default: usize,
+    ) -> Result<usize> {
+        match self.get_int_kwarg(kwargs, name) {
+            None => Ok(default),
+            Some(value) if value < 1 => Err(SigcError::Type(format!(
+                "{}: {} must be at least 1, got {}",
+                func, name, value
+            ))),
+            Some(value) => Ok(value as usize),
+        }
     }
 
     fn get_float_kwarg(
