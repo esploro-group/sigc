@@ -157,8 +157,7 @@ It does not:
   daemon behind a TLS-terminating proxy (for example stunnel, Envoy or
   HAProxy, ideally with client certificates), or reach it through an SSH
   tunnel (`ssh -L 7240:127.0.0.1:7240 host`) and keep it on loopback.
-  Native `tls+tcp://` support is planned in
-  [#51](https://github.com/esploro-group/sigc/issues/51);
+  The daemon does not yet support nng's `tls+tcp://` transport;
 - limit request size, rate or run time: a caller with a `run` token can still
   submit expensive backtests;
 - protect `Ping`, which always answers;
