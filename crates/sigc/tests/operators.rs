@@ -599,3 +599,108 @@ fn test_multiple_rolling_operations() {
   result = zscore(trend)"#,
     );
 }
+
+// ============================================================================
+// Window arguments must be at least 1
+// ============================================================================
+
+fn compile_signal(signal_body: &str) -> Result<(), String> {
+    let source = format!(
+        r#"
+data:
+  px: load csv from "test.csv"
+
+signal test:
+{}
+  emit result
+
+portfolio main:
+  weights = rank(test).long_short(top=0.2, bottom=0.2)
+  backtest from 2024-01-01 to 2024-12-31
+"#,
+        signal_body
+    );
+    sig_compiler::Compiler::new()
+        .compile(&source)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn test_window_zero_and_negative_rejected() {
+    let cases: &[(&str, &str)] = &[
+        ("rolling_mean", "rolling_mean(px, window=0)"),
+        ("rolling_mean", "rolling_mean(px, window=-3)"),
+        ("ts_mean", "ts_mean(px, window=0)"),
+        ("rolling_std", "rolling_std(px, window=0)"),
+        ("ts_std", "ts_std(px, window=0)"),
+        ("rolling_sum", "rolling_sum(px, window=0)"),
+        ("ts_sum", "ts_sum(px, window=0)"),
+        ("rolling_min", "rolling_min(px, window=0)"),
+        ("ts_min", "ts_min(px, window=0)"),
+        ("rolling_max", "rolling_max(px, window=0)"),
+        ("ts_max", "ts_max(px, window=0)"),
+        ("decay_linear", "decay_linear(px, window=0)"),
+        ("ema", "ema(px, span=0)"),
+        ("ts_argmax", "ts_argmax(px, window=0)"),
+        ("ts_argmin", "ts_argmin(px, window=0)"),
+        ("ts_rank", "ts_rank(px, window=0)"),
+        ("ts_skew", "ts_skew(px, window=0)"),
+        ("ts_kurt", "ts_kurt(px, window=0)"),
+        ("ts_product", "ts_product(px, window=0)"),
+        ("ts_zscore", "ts_zscore(px, window=0)"),
+        ("rsi", "rsi(px, window=0)"),
+        ("atr", "atr(px, window=0)"),
+        ("bucket", "bucket(px, n=0)"),
+        ("ntile", "ntile(px, n=0)"),
+        ("macd", "macd(px, fast=0)"),
+        ("macd", "macd(px, slow=0)"),
+        ("macd", "macd(px, signal=0)"),
+    ];
+    for (op, expr) in cases {
+        let result = compile_signal(&format!("  result = {}", expr));
+        match result {
+            Ok(_) => panic!("{} compiled with a non-positive window", expr),
+            Err(msg) => {
+                assert!(
+                    msg.contains(op) && msg.contains("at least 1"),
+                    "{}: error should name the operator and the limit, got: {}",
+                    expr,
+                    msg
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_positive_windows_still_compile() {
+    for expr in [
+        "rolling_mean(px, window=1)",
+        "ema(px, span=5)",
+        "macd(px, fast=1, slow=2, signal=1)",
+        "bucket(px, n=1)",
+        "rsi(px, window=14)",
+        "atr(px, window=14)",
+        "ts_rank(px)",
+    ] {
+        let result = compile_signal(&format!("  result = {}", expr));
+        assert!(result.is_ok(), "{} should compile: {:?}", expr, result.err());
+    }
+}
+
+#[test]
+fn test_negative_periods_are_not_window_errors() {
+    // Negative periods stay legal on ret/lag/delta: they are caught by the
+    // look-ahead check, never by the window rule.
+    for expr in ["lag(px, periods=-1)", "ret(px, periods=-2)", "delta(px, periods=-3)"] {
+        if let Err(msg) = compile_signal(&format!("  result = {}", expr)) {
+            assert!(
+                !msg.contains("at least 1"),
+                "{}: negative periods must not hit the window rule: {}",
+                expr,
+                msg
+            );
+        }
+    }
+}
