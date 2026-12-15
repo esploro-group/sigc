@@ -2,6 +2,7 @@
 //!
 //! A single binary that exposes subcommands for compiling and running signals.
 
+mod access;
 mod daemon;
 
 use anyhow::Result;
@@ -150,6 +151,17 @@ enum Commands {
         /// Number of concurrent runtime workers (defaults to CPU count)
         #[arg(long)]
         workers: Option<usize>,
+
+        /// File of accepted bearer tokens and their scopes (compile, run,
+        /// admin). Required to listen on anything other than loopback.
+        #[arg(long)]
+        token_file: Option<PathBuf>,
+
+        /// Directory or URL prefix that `Run` may read data from (repeatable).
+        /// With --token-file and no --allow-data, only paths under the
+        /// working directory are allowed and URLs are refused.
+        #[arg(long = "allow-data", value_name = "PATH_OR_URL_PREFIX")]
+        allow_data: Vec<String>,
     },
 
     /// Send request to daemon
@@ -157,6 +169,10 @@ enum Commands {
         /// Daemon address
         #[arg(long, default_value = "tcp://127.0.0.1:7240")]
         addr: String,
+
+        /// File holding the token to send (otherwise SIGC_TOKEN is used)
+        #[arg(long)]
+        token_file: Option<PathBuf>,
 
         #[command(subcommand)]
         action: RequestAction,
@@ -217,6 +233,38 @@ enum RequestAction {
     Shutdown,
 }
 
+/// Report a response that is not the one asked for. Errors from the daemon
+/// (such as a refused token) become a non-zero exit.
+fn unexpected_response(response: daemon::Response) -> Result<()> {
+    match response {
+        daemon::Response::Error { message } => anyhow::bail!("daemon error: {message}"),
+        other => anyhow::bail!("unexpected response from daemon: {other:?}"),
+    }
+}
+
+/// Build the daemon's access settings from its command-line flags.
+fn daemon_config(
+    token_file: Option<&std::path::Path>,
+    allow_data: &[String],
+) -> Result<daemon::DaemonConfig> {
+    let base_dir = std::env::current_dir()?;
+    let tokens = token_file.map(access::TokenStore::from_file).transpose()?;
+    let data_policy = if !allow_data.is_empty() {
+        access::DataPolicy::allow_list(allow_data, &base_dir)?
+    } else if tokens.is_some() {
+        // Authenticated daemons may be reachable from other machines: by
+        // default, only read files under the working directory.
+        access::DataPolicy::allow_list(&[".".to_string()], &base_dir)?
+    } else {
+        access::DataPolicy::Unrestricted
+    };
+    Ok(daemon::DaemonConfig {
+        tokens,
+        data_policy,
+        base_dir,
+    })
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -252,10 +300,16 @@ fn main() -> Result<()> {
     tracing::info!("sigc v{}", env!("CARGO_PKG_VERSION"));
 
     // Handle Request commands without cache (they connect to daemon via async)
-    if let Some(Commands::Request { addr, action }) = cli.command {
+    if let Some(Commands::Request {
+        addr,
+        token_file,
+        action,
+    }) = cli.command
+    {
+        let token = access::client_token(token_file.as_deref())?;
         let runtime = tokio::runtime::Runtime::new()?;
         return runtime.block_on(async {
-            let client = daemon::Client::new(&addr)?;
+            let client = daemon::Client::new(&addr, token)?;
 
             match action {
                 RequestAction::Ping => {
@@ -280,7 +334,7 @@ fn main() -> Result<()> {
                                 println!("Compilation failed: {}", error.unwrap_or_default());
                             }
                         }
-                        _ => println!("Unexpected response"),
+                        other => unexpected_response(other)?,
                     }
                 }
 
@@ -305,7 +359,7 @@ fn main() -> Result<()> {
                                 println!("Run failed: {}", error.unwrap_or_default());
                             }
                         }
-                        _ => println!("Unexpected response"),
+                        other => unexpected_response(other)?,
                     }
                 }
 
@@ -320,13 +374,13 @@ fn main() -> Result<()> {
                         println!("  Uptime:   {}s", uptime_secs);
                         println!("  Requests: {}", requests_handled);
                     }
-                    _ => println!("Unexpected response"),
+                    other => unexpected_response(other)?,
                 },
 
-                RequestAction::Shutdown => {
-                    client.shutdown().await?;
-                    println!("Daemon shutdown requested");
-                }
+                RequestAction::Shutdown => match client.shutdown().await? {
+                    daemon::Response::Shutdown => println!("Daemon shutdown requested"),
+                    other => unexpected_response(other)?,
+                },
             }
             Ok(())
         });
@@ -646,15 +700,21 @@ fn main() -> Result<()> {
             }
         }
 
-        Some(Commands::Daemon { listen, workers }) => {
+        Some(Commands::Daemon {
+            listen,
+            workers,
+            token_file,
+            allow_data,
+        }) => {
             tracing::info!("Starting daemon on {}", listen);
+            let config = daemon_config(token_file.as_deref(), &allow_data)?;
             let runtime = tokio::runtime::Runtime::new()?;
             runtime.block_on(async {
                 let mut daemon = if let Some(pool_size) = workers {
                     tracing::info!("Using {} runtime workers", pool_size);
-                    daemon::Daemon::with_pool_size(&listen, pool_size)?
+                    daemon::Daemon::with_pool_size(&listen, pool_size, config)?
                 } else {
-                    daemon::Daemon::new(&listen)?
+                    daemon::Daemon::new(&listen, config)?
                 };
                 daemon.run().await
             })?;

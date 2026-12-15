@@ -20,6 +20,10 @@ Daemon mode provides:
 sigc daemon
 ```
 
+This listens on `tcp://127.0.0.1:7240` with no authentication. Any process
+on the same machine can call it, and `Run` requests may read any file or URL
+the daemon's user can. Use it for local development only.
+
 ### With Configuration
 
 ```bash
@@ -38,6 +42,129 @@ sigc daemon --daemonize
 sigc daemon --pid-file /var/run/sigc.pid
 ```
 
+## Access control
+
+`sigc daemon` speaks JSON over an nng REQ/REP socket. Requests are `Ping`,
+`Compile`, `Run`, `Status` and `Shutdown`.
+
+### Tokens and scopes
+
+Pass `--token-file` to require a bearer token on every request:
+
+```bash
+sigc daemon --listen tcp://10.0.0.5:7240 --token-file /etc/sigc/tokens.toml
+```
+
+A token file ending in `.toml` looks like this:
+
+```toml
+[[token]]
+token = "a-long-random-string-for-the-backtest-runner"
+scopes = ["run"]
+
+[[token]]
+# SHA-256 of the token in hex, so the plain text need not be on disk:
+#   printf %s "$TOKEN" | sha256sum
+sha256 = "<64 hex characters>"
+scopes = ["admin"]
+```
+
+Any other file uses one `token scope,scope` per line; blank lines and lines
+starting with `#` are ignored:
+
+```text
+# token                                        scopes
+a-long-random-string-for-the-backtest-runner   run
+another-long-random-string-for-operations      admin
+```
+
+Plain-text tokens must be at least 16 characters. Generate them with, for
+example, `openssl rand -hex 32`. The daemon keeps only SHA-256 hashes in
+memory and compares them in constant time. Keep the token file readable by
+the daemon's user only.
+
+| Request    | Scope needed                       |
+|------------|------------------------------------|
+| `Ping`     | none (no token needed, for health checks) |
+| `Status`   | any valid token                    |
+| `Compile`  | `compile`, `run` or `admin`        |
+| `Run`      | `run` or `admin`                   |
+| `Shutdown` | `admin`                            |
+
+A request with no token, an unknown token or too narrow a scope gets an
+`Error` response, and the daemon logs the refusal (without the token).
+
+The token travels in each message as a `token` field next to `type`, for
+example `{"type":"Status","token":"..."}`. Clients that do not send `token`
+still work against a daemon without `--token-file`.
+
+### Sending a token
+
+`sigc request` reads the token from `--token-file` (the first word of the
+first non-comment line) or, failing that, from the `SIGC_TOKEN` environment
+variable:
+
+```bash
+sigc request --addr tcp://10.0.0.5:7240 --token-file ~/.config/sigc/token status
+SIGC_TOKEN="$(cat ~/.config/sigc/token)" sigc request --addr tcp://10.0.0.5:7240 run strategy.sig
+```
+
+### Listen addresses
+
+Without `--token-file`, the daemon refuses to listen on anything other than a
+loopback address (`127.0.0.1` or another `127.x` address, `::1`, `localhost`)
+or a local `ipc://` socket, whose file permissions decide who can connect.
+`tcp://0.0.0.0:7240` and other addresses need `--token-file`.
+
+### Data access for `Run`
+
+A `Run` request carries strategy source, and its `data` section names a file
+path or an `s3://`, `http://` or `https://` URL that the daemon reads with
+its own credentials. Restrict this with `--allow-data`, which you can repeat:
+
+```bash
+sigc daemon --token-file /etc/sigc/tokens.toml \
+  --allow-data /srv/sigc/data \
+  --allow-data s3://research-prices/daily/
+```
+
+- An entry containing `://` is a URL prefix. A data URL must start with it,
+  at a `/` boundary, and may not contain `..`.
+- Any other entry is a directory, resolved against the daemon's working
+  directory. Data paths are resolved the same way, with symbolic links
+  followed, and must fall under one of the directories.
+- With `--token-file` and no `--allow-data`, the default is the daemon's
+  working directory only, and every URL is refused.
+- Without `--token-file` (loopback development mode) and no `--allow-data`,
+  there is no restriction.
+
+A refused data source gets an `Error` response before any data is read.
+
+### What this protects against, and what it does not
+
+It does:
+
+- stop callers without a valid token from compiling, running, reading status
+  or shutting the daemon down;
+- stop a `run` or `compile` token from shutting the daemon down;
+- stop `Run` requests from reading files or URLs outside the allow-list;
+- stop an unauthenticated daemon from listening on a network interface.
+
+It does not:
+
+- **encrypt traffic.** Tokens, strategy source and results cross the network
+  in plain text. Anyone who can watch the traffic can copy a token. Put the
+  daemon behind a TLS-terminating proxy (for example stunnel, Envoy or
+  HAProxy, ideally with client certificates), or reach it through an SSH
+  tunnel (`ssh -L 7240:127.0.0.1:7240 host`) and keep it on loopback.
+  The daemon does not yet support nng's `tls+tcp://` transport;
+- limit request size, rate or run time: a caller with a `run` token can still
+  submit expensive backtests;
+- protect `Ping`, which always answers;
+- separate local users: on loopback without tokens, any local process can
+  call the daemon, including `Shutdown`;
+- rotate tokens while running: edit the file and restart the daemon.
+
 ## Configuration
 
 ```yaml
@@ -46,8 +173,7 @@ daemon:
   # RPC settings
   rpc:
     address: "127.0.0.1:5555"
-    auth: token
-    token: ${SIGC_RPC_TOKEN}
+    # Authentication is set with --token-file; see "Access control" above.
 
   # Process settings
   pid_file: /var/run/sigc.pid
