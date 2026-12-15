@@ -2,6 +2,7 @@
 //!
 //! Enables efficient updates when new data arrives without full recomputation.
 
+use crate::kernels;
 use polars::prelude::*;
 use sig_types::{Result, SigcError};
 use std::collections::HashMap;
@@ -154,10 +155,12 @@ impl Default for CumsumState {
     }
 }
 
-/// State for incremental RSI
+/// State for incremental RSI (Wilder), matching `kernels::rsi` value for value
 #[derive(Debug, Clone)]
 pub struct RsiState {
-    pub alpha: f64,
+    pub window: usize,
+    /// Price changes seen so far, counted up to `window`
+    pub seeded: usize,
     pub avg_gain: f64,
     pub avg_loss: f64,
     pub prev_value: f64,
@@ -167,7 +170,8 @@ pub struct RsiState {
 impl RsiState {
     pub fn new(window: usize) -> Self {
         RsiState {
-            alpha: 1.0 / window as f64,
+            window,
+            seeded: 0,
             avg_gain: 0.0,
             avg_loss: 0.0,
             prev_value: 0.0,
@@ -181,24 +185,28 @@ impl RsiState {
             self.initialized = true;
             return 50.0;
         }
-
-        let change = value - self.prev_value;
-        self.prev_value = value;
-
-        let gain = if change > 0.0 { change } else { 0.0 };
-        let loss = if change < 0.0 { -change } else { 0.0 };
-
-        self.avg_gain = self.alpha * gain + (1.0 - self.alpha) * self.avg_gain;
-        self.avg_loss = self.alpha * loss + (1.0 - self.alpha) * self.avg_loss;
-
-        if self.avg_loss > 1e-10 {
-            let rs = self.avg_gain / self.avg_loss;
-            100.0 - (100.0 / (1.0 + rs))
-        } else if self.avg_gain > 1e-10 {
-            100.0
-        } else {
-            50.0
+        if self.window == 0 {
+            return 50.0;
         }
+
+        let (gain, loss) = kernels::gain_loss(value - self.prev_value);
+        self.prev_value = value;
+        let w = self.window as f64;
+
+        if self.seeded < self.window {
+            self.seeded += 1;
+            self.avg_gain += gain;
+            self.avg_loss += loss;
+            if self.seeded < self.window {
+                return 50.0;
+            }
+            self.avg_gain /= w;
+            self.avg_loss /= w;
+        } else {
+            self.avg_gain = (self.avg_gain * (w - 1.0) + gain) / w;
+            self.avg_loss = (self.avg_loss * (w - 1.0) + loss) / w;
+        }
+        kernels::rsi_from_averages(self.avg_gain, self.avg_loss)
     }
 }
 
@@ -353,11 +361,7 @@ impl IncrementalCompute {
             }
             "rsi" => {
                 if let Some(state) = self.rsis.get_mut(name) {
-                    let alpha = state.alpha;
-                    *state = RsiState {
-                        alpha,
-                        ..RsiState::new(1)
-                    };
+                    *state = RsiState::new(state.window);
                 }
             }
             _ => {}
@@ -509,13 +513,43 @@ mod tests {
     fn test_rsi_state() {
         let mut state = RsiState::new(14);
 
-        // Initial value
-        let rsi = state.update(100.0);
-        assert_eq!(rsi, 50.0);
-
-        // Price increase
-        let rsi = state.update(105.0);
+        // Wilder (1978): no RSI until 14 changes have been seen, i.e. the 15th price.
+        for i in 0..14 {
+            assert_eq!(state.update(100.0 + i as f64), 50.0);
+        }
+        let rsi = state.update(114.0);
         assert!(rsi > 50.0);
+    }
+
+    #[test]
+    fn test_rsi_state_matches_batch() {
+        // ChartSchool's 14-day RSI data set; batch values are checked against Wilder in kernels.rs.
+        let closes = crate::kernels::tests::CHARTSCHOOL_CLOSES;
+        for window in [1usize, 2, 14, 30] {
+            let batch = kernels::rsi(&Series::new("px".into(), closes.to_vec()), window).unwrap();
+            let batch: Vec<f64> = batch.f64().unwrap().into_no_null_iter().collect();
+            let mut state = RsiState::new(window);
+            for (i, &p) in closes.iter().enumerate() {
+                let v = state.update(p);
+                assert!((v - batch[i]).abs() < 1e-9, "window {window}, index {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_rsi_reset_keeps_window() {
+        let mut compute = IncrementalCompute::new();
+        compute.register_rsi("rsi", 3);
+        for p in [1.0, 2.0, 3.0, 4.0, 5.0] {
+            compute.update_rsi("rsi", p).unwrap();
+        }
+        compute.reset("rsi", "rsi");
+        let after: Vec<f64> = [1.0, 2.0, 3.0, 2.0]
+            .iter()
+            .map(|&p| compute.update_rsi("rsi", p).unwrap())
+            .collect();
+        assert_eq!(&after[..3], &[50.0, 50.0, 50.0]);
+        assert!(after[3] < 100.0 && after[3] > 50.0);
     }
 
     #[test]

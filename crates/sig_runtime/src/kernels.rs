@@ -1026,49 +1026,64 @@ pub fn mad(series: &Series) -> Result<Series> {
 
 // Technical indicators
 
-/// Relative Strength Index
+/// Relative Strength Index, as defined by Wilder (1978).
+///
+/// The average gain and loss start as the simple mean of the first `window`
+/// price changes, so the first RSI is at index `window`; after that each
+/// average is smoothed as `(prev * (window - 1) + current) / window`.
+/// Indices before `window` are 50.0 (neutral).
 pub fn rsi(series: &Series, window: usize) -> Result<Series> {
     let ca = series
         .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
-    let mut result = vec![50.0; values.len()]; // default to neutral
+    let mut result = vec![50.0; values.len()];
 
-    if values.len() < 2 {
+    if window == 0 || values.len() <= window {
         return Ok(Series::new(series.name().clone(), result));
     }
 
-    // Calculate price changes
-    let mut gains = vec![0.0; values.len()];
-    let mut losses = vec![0.0; values.len()];
-    for i in 1..values.len() {
-        let change = values[i] - values[i - 1];
-        if change > 0.0 {
-            gains[i] = change;
-        } else {
-            losses[i] = -change;
-        }
-    }
-
-    // Calculate RSI using EMA-style smoothing
-    let alpha = 1.0 / window as f64;
+    let w = window as f64;
     let mut avg_gain = 0.0;
     let mut avg_loss = 0.0;
+    for i in 1..=window {
+        let (gain, loss) = gain_loss(values[i] - values[i - 1]);
+        avg_gain += gain;
+        avg_loss += loss;
+    }
+    avg_gain /= w;
+    avg_loss /= w;
+    result[window] = rsi_from_averages(avg_gain, avg_loss);
 
-    for i in 1..values.len() {
-        avg_gain = alpha * gains[i] + (1.0 - alpha) * avg_gain;
-        avg_loss = alpha * losses[i] + (1.0 - alpha) * avg_loss;
-
-        if avg_loss > 1e-10 {
-            let rs = avg_gain / avg_loss;
-            result[i] = 100.0 - (100.0 / (1.0 + rs));
-        } else if avg_gain > 1e-10 {
-            result[i] = 100.0;
-        } else {
-            result[i] = 50.0;
-        }
+    for i in (window + 1)..values.len() {
+        let (gain, loss) = gain_loss(values[i] - values[i - 1]);
+        avg_gain = (avg_gain * (w - 1.0) + gain) / w;
+        avg_loss = (avg_loss * (w - 1.0) + loss) / w;
+        result[i] = rsi_from_averages(avg_gain, avg_loss);
     }
     Ok(Series::new(series.name().clone(), result))
+}
+
+/// Shared by `rsi` and `RsiState` so batch and streaming give the same bits.
+pub(crate) fn gain_loss(change: f64) -> (f64, f64) {
+    if change > 0.0 {
+        (change, 0.0)
+    } else if change < 0.0 {
+        (0.0, -change)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+pub(crate) fn rsi_from_averages(avg_gain: f64, avg_loss: f64) -> f64 {
+    if avg_loss > 1e-10 {
+        let rs = avg_gain / avg_loss;
+        100.0 - (100.0 / (1.0 + rs))
+    } else if avg_gain > 1e-10 {
+        100.0
+    } else {
+        50.0
+    }
 }
 
 /// MACD (returns the MACD line = fast EMA - slow EMA)
@@ -1147,7 +1162,7 @@ pub fn vwap(price: &Series, volume: &Series) -> Result<Series> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1171,5 +1186,86 @@ mod tests {
         let s = Series::new("test".into(), vec![3.0, 1.0, 4.0, 1.0, 5.0]);
         let r = rank(&s).unwrap();
         assert_eq!(r.len(), 5);
+    }
+
+    /// Closes of the 14-day RSI worked example in StockCharts ChartSchool,
+    /// "Relative Strength Index (RSI)".
+    pub(crate) const CHARTSCHOOL_CLOSES: [f64; 33] = [
+        44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84, 46.08, 45.89, 46.03, 45.61,
+        46.28, 46.28, 46.00, 46.03, 46.41, 46.22, 45.64, 46.21, 46.25, 45.71, 46.45, 45.78, 45.35,
+        44.03, 44.18, 44.22, 44.57, 43.42, 42.66, 43.13,
+    ];
+
+    fn rsi_values(closes: &[f64], window: usize) -> Vec<f64> {
+        let s = Series::new("px".into(), closes.to_vec());
+        let r = rsi(&s, window).unwrap();
+        r.f64().unwrap().into_no_null_iter().collect()
+    }
+
+    /// 2-decimal random-walk closes, so the test does not depend on a random seed crate.
+    fn random_walk(n: usize) -> Vec<f64> {
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut cents: i64 = 10_000;
+        (0..n)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                cents = (cents + ((state >> 33) % 201) as i64 - 100).max(100);
+                cents as f64 / 100.0
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_rsi_wilder_chartschool() {
+        // Wilder, New Concepts in Technical Trading Systems (1978), evaluated
+        // exactly (unrounded) on the ChartSchool closes. ChartSchool's own table
+        // rounds intermediate values, so a few of its second decimals differ.
+        let r = rsi_values(&CHARTSCHOOL_CLOSES, 14);
+        assert!(r[..14].iter().all(|&v| v == 50.0));
+        let expected = [
+            (14, 70.46),
+            (15, 66.25),
+            (16, 66.48),
+            (17, 69.35),
+            (18, 66.29),
+            (19, 57.92),
+            (32, 37.79),
+        ];
+        for (i, want) in expected {
+            assert!((r[i] - want).abs() < 0.01, "index {i}: {} vs {want}", r[i]);
+        }
+    }
+
+    #[test]
+    fn test_rsi_matches_ta_lib() {
+        // TA-Lib's RSI is Wilder's; it leaves the first `window` bars out, where sigc returns 50.0.
+        let core = ta_lib::Core::new();
+        let walk = random_walk(2_000);
+        for closes in [&CHARTSCHOOL_CLOSES[..], &walk[..]] {
+            for window in [2usize, 14, 30] {
+                let ours = rsi_values(closes, window);
+                let mut theirs = vec![0.0; closes.len()];
+                let out = core
+                    .rsi(0, closes.len() - 1, closes, window as i32, &mut theirs)
+                    .unwrap();
+                assert_eq!(out.beg_idx, window);
+                assert_eq!(out.beg_idx + out.count, closes.len());
+                for (i, want) in (out.beg_idx..).zip(&theirs[..out.count]) {
+                    assert!(
+                        (ours[i] - want).abs() < 1e-9,
+                        "window {window}, index {i}: {} vs {want}",
+                        ours[i]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_rsi_short_series_is_neutral() {
+        assert_eq!(rsi_values(&CHARTSCHOOL_CLOSES[..14], 14), vec![50.0; 14]);
+        assert_eq!(rsi_values(&[], 14), Vec::<f64>::new());
     }
 }
