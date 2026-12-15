@@ -1,0 +1,25 @@
+name: Dependency policy
+
+# Licence, advisory, duplicate-crate and source checks for the whole dependency
+# tree. The policy lives in deny.toml. It runs weekly as well as on pull requests
+# because advisories are published against code that has not changed.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    - cron: "30 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: EmbarkStudios/cargo-deny-action@v2
