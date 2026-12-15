@@ -685,7 +685,12 @@ fn test_positive_windows_still_compile() {
         "ts_rank(px)",
     ] {
         let result = compile_signal(&format!("  result = {}", expr));
-        assert!(result.is_ok(), "{} should compile: {:?}", expr, result.err());
+        assert!(
+            result.is_ok(),
+            "{} should compile: {:?}",
+            expr,
+            result.err()
+        );
     }
 }
 
@@ -693,7 +698,11 @@ fn test_positive_windows_still_compile() {
 fn test_negative_periods_are_not_window_errors() {
     // Negative periods stay legal on ret/lag/delta: they are caught by the
     // look-ahead check, never by the window rule.
-    for expr in ["lag(px, periods=-1)", "ret(px, periods=-2)", "delta(px, periods=-3)"] {
+    for expr in [
+        "lag(px, periods=-1)",
+        "ret(px, periods=-2)",
+        "delta(px, periods=-3)",
+    ] {
         if let Err(msg) = compile_signal(&format!("  result = {}", expr)) {
             assert!(
                 !msg.contains("at least 1"),
