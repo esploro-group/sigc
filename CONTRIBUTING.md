@@ -57,8 +57,15 @@ cargo fmt --all -- --check
 cargo clippy -p sig_mcp --all-targets --no-deps -- -D warnings   # new code: no warnings
 cargo clippy --workspace --exclude pysigc --all-targets  # older crates: don't add new warnings
 cargo test --workspace --exclude pysigc
+cargo deny check            # licences, advisories and duplicate crates (deny.toml)
 scripts/smoke.sh            # CLI + MCP end-to-end smoke test
 ```
+
+`cargo deny check` needs [cargo-deny](https://embarkstudios.github.io/cargo-deny/)
+once: `cargo install cargo-deny --locked`. The policy lives in `deny.toml` and CI runs
+it on every pull request and weekly. If a dependency needs a licence that is not on the
+allowed list, add a per-crate exception there with a reason instead of widening the
+list, and give the advisory you are accepting an entry in `[advisories] ignore`.
 
 `pysigc` is a PyO3 extension module, so it is built and tested with maturin
 rather than plain `cargo test`:
