@@ -47,8 +47,6 @@ uv run examples/duckdb/duckdb_pipeline.py
 ```
 
 !!! note "Column order"
-    PIVOT orders asset columns alphabetically. On the bundled sample this
-    gives a different result from the original CSV column order, because the
-    backtester breaks ranking ties (for example during the look-back warm-up,
-    when every signal is empty) by column position. Keep column order fixed
-    between runs you compare.
+    PIVOT orders asset columns alphabetically. That does not change the
+    result: the backtester sorts assets by name before computing anything,
+    and breaks no tie by column position.

@@ -228,7 +228,7 @@ pub enum Dataset {
     Sample,
     /// Deterministic synthetic random walk (252 bars x 10 assets, fixed seed).
     Synthetic,
-    /// The first data source declared in the strategy's `data:` block.
+    /// The strategy's own `data:` sources (the first is the traded prices).
     Declared,
 }
 
@@ -449,9 +449,17 @@ pub(crate) fn prepare(
 ) -> Result<Prepared, String> {
     let (source, file) = ws.load(input)?;
     let compiler = sig_compiler::Compiler::new();
-    let ir = compiler
+    let mut ir = compiler
         .compile(&source)
         .map_err(|e| format!("compilation failed:\n{e}"))?;
+    // The runtime loads every source after the first (fundamentals, sector
+    // codes, ...) itself; resolve their paths against the workspace, as for
+    // the declared price file.
+    for d in ir.metadata.data_sources.iter_mut().skip(1) {
+        if !d.path.contains("://") {
+            d.path = ws.resolve(&d.path).to_string_lossy().into_owned();
+        }
+    }
 
     // Same plan `sigc run` builds in `Runtime::run_ir`: the date range of
     // the portfolio block, or the whole file.
@@ -842,6 +850,25 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("not found"), "{err}");
+    }
+
+    #[test]
+    fn backtest_loads_every_declared_source_from_the_workspace() {
+        // The second source resolves against the workspace root, not the
+        // server's working directory.
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let ws = Workspace::new(repo);
+        let path = std::path::PathBuf::from("strategies/momentum/cross_sectional_momentum.sig");
+        let out = backtest(&ws, &StrategyInput::Path(path), Dataset::Declared, 1, 0.0)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(out.metrics.total_return.is_finite());
+
+        let src = GOOD.replace(
+            "prices.csv\"\n",
+            "prices.csv\"\n  sector: load csv from \"definitely/missing_sectors.csv\"\n",
+        );
+        let err = backtest(&ws, &StrategyInput::Source(src), Dataset::Sample, 1, 0.0).unwrap_err();
+        assert!(err.contains("missing_sectors.csv"), "{err}");
     }
 
     #[test]

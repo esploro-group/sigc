@@ -114,15 +114,20 @@ impl Engine {
                     .cloned()
                     .ok_or_else(|| match self.missing_sources.get(id) {
                         Some(name) => SigcError::Runtime(format!(
-                            "data source '{}' was not loaded: the runtime currently \
-                             loads only the first source in the `data:` block",
+                            "data source '{}' was not given to the engine",
                             name
                         )),
                         None => SigcError::Runtime(format!("Missing input node: {}", id)),
                     })
             })
             .collect::<Result<_>>()?;
+        Self::apply(node, inputs)
+    }
 
+    /// Evaluate one node on one series per input. Cross-sectional operators
+    /// evaluated this way see a single series, so they normalise along time;
+    /// the runtime evaluates them across assets instead (see `panel_exec`).
+    pub fn apply(node: &IrNode, inputs: Vec<Series>) -> Result<Series> {
         // Literals and `params` values are one-element series. When such a
         // value meets a full series in the same node (`0.5 * x`,
         // `max(x, 0)`), repeat it to the full length so every kernel sees

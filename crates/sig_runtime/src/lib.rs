@@ -25,6 +25,7 @@ pub mod metrics;
 pub mod mmap_data;
 pub mod optimize;
 pub mod panel;
+pub mod panel_exec;
 pub mod parallel;
 pub mod portfolio_opt;
 pub mod regime;
@@ -140,7 +141,6 @@ pub use walk_forward::{FoldResult, WalkForward, WalkForwardConfig, WalkForwardRe
 pub struct Runtime {
     #[allow(dead_code)]
     cache: Option<sig_cache::Cache>,
-    engine: Engine,
     backtester: Backtester,
 }
 
@@ -149,7 +149,6 @@ impl Runtime {
     pub fn new() -> Self {
         Runtime {
             cache: None,
-            engine: Engine::new(),
             backtester: Backtester::new(),
         }
     }
@@ -158,7 +157,6 @@ impl Runtime {
     pub fn with_cache(cache: sig_cache::Cache) -> Self {
         Runtime {
             cache: Some(cache),
-            engine: Engine::new(),
             backtester: Backtester::new(),
         }
     }
@@ -175,7 +173,8 @@ impl Runtime {
         self.execute_on_prices(plan, prices)
     }
 
-    /// Load the price panel referenced by the plan (its first data source),
+    /// Load the price panel referenced by the plan (its first data source;
+    /// `load_extra_sources` loads the others),
     /// restricted to the plan's date range.
     ///
     /// A source that cannot be loaded is an error that names its path. There
@@ -241,145 +240,11 @@ impl Runtime {
         plan: &BacktestPlan,
         prices: DataFrame,
     ) -> Result<BacktestReport> {
-        let n_outputs = plan.ir.outputs.len();
-        tracing::info!(
-            "Computing IR ({} outputs, {} nodes) on {} rows",
-            n_outputs,
-            plan.ir.nodes.len(),
-            prices.height()
-        );
-
-        // Get all price columns (exclude date)
-        let col_names: Vec<String> = prices
-            .get_column_names()
-            .iter()
-            .filter(|&name| *name != "date")
-            .map(|s| s.to_string())
-            .collect();
-
-        let n_assets = col_names.len();
-        let n_rows = prices.height();
-
-        // Get input name from data source
-        let input_name = plan
-            .ir
-            .metadata
-            .data_sources
-            .first()
-            .map(|d| d.name.clone())
-            .unwrap_or_else(|| "prices".to_string());
-
-        // The signal the portfolio trades, and its long/short fractions.
-        // Without a portfolio block: the first emitted signal, 20% each side.
-        let portfolio = plan.ir.metadata.portfolio.as_ref();
-        let traded = portfolio.map(|p| p.output).unwrap_or(0);
-        let (long_pct, short_pct) = portfolio
-            .map(|p| (p.long_pct, p.short_pct))
-            .unwrap_or((0.2, 0.2));
-
-        // Execute IR for each asset to get per-asset signals
-        let mut asset_signals: Vec<Vec<f64>> = Vec::with_capacity(n_assets);
-
-        for col_name in &col_names {
-            let col = prices
-                .column(col_name)
-                .map_err(|e| sig_types::SigcError::Runtime(format!("Column not found: {}", e)))?;
-
-            let values: Vec<f64> = col
-                .f64()
-                .map_err(|e| sig_types::SigcError::Runtime(format!("Cast failed: {}", e)))?
-                .into_iter()
-                .map(|v| v.unwrap_or(f64::NAN))
-                .collect();
-
-            let mut inputs: HashMap<String, Series> = HashMap::new();
-            inputs.insert(
-                input_name.clone(),
-                Series::new(col_name.clone().into(), values),
-            );
-
-            // Execute IR graph for this asset
-            let outputs = self.engine.execute(&plan.ir, &inputs)?;
-
-            let mut signal: Vec<f64> = if let Some(output) = outputs.get(traded) {
-                output
-                    .f64()
-                    .map(|ca| ca.into_iter().map(|v| v.unwrap_or(0.0)).collect())
-                    .unwrap_or_else(|_| vec![0.0; n_rows])
-            } else {
-                vec![0.0; n_rows]
-            };
-            // A constant signal (`emit 1.0`) is a one-element series.
-            if signal.len() == 1 && n_rows > 1 {
-                signal = vec![signal[0]; n_rows];
-            }
-            signal.resize(n_rows, 0.0);
-
-            asset_signals.push(signal);
-        }
-
-        // Convert signals to weights using cross-sectional ranking and long/short
-        let mut weight_cols: Vec<Column> = Vec::with_capacity(n_assets);
-
-        for t in 0..n_rows {
-            // Get cross-section of signals at time t
-            let mut xs: Vec<(usize, f64)> = asset_signals
-                .iter()
-                .enumerate()
-                .map(|(i, signals)| (i, signals[t]))
-                .collect();
-
-            // Rank signals cross-sectionally
-            xs.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-
-            // Create long/short weights based on rank
-            let mut weights_t = vec![0.0; n_assets];
-            let top_n = ((n_assets as f64 * long_pct).ceil() as usize).min(n_assets);
-            // Never hold an asset on both sides.
-            let bottom_n = ((n_assets as f64 * short_pct).ceil() as usize).min(n_assets - top_n);
-
-            // Short bottom ranked
-            for i in 0..bottom_n {
-                let asset_idx = xs[i].0;
-                weights_t[asset_idx] = -1.0 / bottom_n as f64;
-            }
-
-            // Long top ranked
-            for i in (n_assets.saturating_sub(top_n))..n_assets {
-                let asset_idx = xs[i].0;
-                weights_t[asset_idx] = 1.0 / top_n as f64;
-            }
-
-            // Store weights for this time period
-            if t == 0 {
-                for i in 0..n_assets {
-                    weight_cols.push(Column::new(col_names[i].clone().into(), vec![weights_t[i]]));
-                }
-            } else {
-                for i in 0..n_assets {
-                    let col = weight_cols[i].as_series().ok_or_else(|| {
-                        sig_types::SigcError::Runtime("Series conversion failed".to_string())
-                    })?;
-                    let mut values: Vec<f64> = col
-                        .f64()
-                        .map_err(|e| {
-                            sig_types::SigcError::Runtime(format!("Cast to f64 failed: {}", e))
-                        })?
-                        .into_iter()
-                        .map(|v| v.unwrap_or(0.0))
-                        .collect();
-                    values.push(weights_t[i]);
-                    weight_cols[i] = Column::new(col_names[i].clone().into(), values);
-                }
-            }
-        }
-
-        let weights = DataFrame::new(weight_cols).map_err(|e| {
-            sig_types::SigcError::Runtime(format!("Failed to create weights: {}", e))
-        })?;
-
-        // Run backtest
-        let report = self.backtester.run(&weights, &prices, plan)?;
+        let extras = self.load_extra_sources(plan)?;
+        let panel = self.signal_panel_with(plan, prices, &extras)?;
+        let report = self
+            .backtester
+            .run(&panel.weights_frame()?, &panel.prices, plan)?;
 
         tracing::info!(
             "Backtest complete: return={:.2}%, sharpe={:.2}, drawdown={:.2}%",
@@ -391,12 +256,252 @@ impl Runtime {
         Ok(report)
     }
 
+    /// The traded signal and the weights built from it, for every date and
+    /// asset of `prices`, without running the backtest. Loads the plan's
+    /// other `data:` sources as `execute_on_prices` does.
+    pub fn signal_panel(&mut self, plan: &BacktestPlan, prices: DataFrame) -> Result<SignalPanel> {
+        let extras = self.load_extra_sources(plan)?;
+        self.signal_panel_with(plan, prices, &extras)
+    }
+
+    /// Like `signal_panel`, with the other `data:` sources given by name
+    /// (each a frame with a `date` column and one column per asset).
+    pub fn signal_panel_with(
+        &mut self,
+        plan: &BacktestPlan,
+        prices: DataFrame,
+        extras: &HashMap<String, DataFrame>,
+    ) -> Result<SignalPanel> {
+        let err = |m: String| sig_types::SigcError::Runtime(m);
+        tracing::info!(
+            "Computing IR ({} outputs, {} nodes) on {} rows",
+            plan.ir.outputs.len(),
+            plan.ir.nodes.len(),
+            prices.height()
+        );
+
+        // Canonical asset order: by name, whatever the file's column order.
+        let mut assets: Vec<String> = prices
+            .get_column_names()
+            .iter()
+            .filter(|&name| *name != "date")
+            .map(|s| s.to_string())
+            .collect();
+        assets.sort();
+        let mut order: Vec<String> = Vec::with_capacity(assets.len() + 1);
+        if prices.column("date").is_ok() {
+            order.push("date".to_string());
+        }
+        order.extend(assets.iter().cloned());
+        let prices = prices
+            .select(order)
+            .map_err(|e| err(format!("Failed to order price columns: {}", e)))?;
+
+        let n_assets = assets.len();
+        let n_rows = prices.height();
+        let mut price_cols = Vec::with_capacity(n_assets);
+        for a in &assets {
+            price_cols.push(column_values(&prices, a)?);
+        }
+
+        let mut sources: HashMap<String, Vec<Vec<f64>>> = HashMap::new();
+        let mut declared = plan.ir.metadata.data_sources.iter();
+        let primary = declared
+            .next()
+            .map(|d| d.name.clone())
+            .unwrap_or_else(|| "prices".to_string());
+        sources.insert(primary, price_cols);
+        for d in declared {
+            if let Some(df) = extras.get(&d.name) {
+                sources.insert(d.name.clone(), align_asof(&prices, df, &d.name, &assets)?);
+            }
+        }
+
+        let inputs = panel_exec::PanelInputs {
+            n_assets,
+            n_rows,
+            sources,
+        };
+        let outputs = panel_exec::execute_panel(&plan.ir, &inputs)?;
+
+        // The signal the portfolio trades, and its long/short fractions.
+        // Without a portfolio block: the first emitted signal, 20% each side.
+        let portfolio = plan.ir.metadata.portfolio.as_ref();
+        let traded = portfolio.map(|p| p.output).unwrap_or(0);
+        let (long_pct, short_pct) = portfolio
+            .map(|p| (p.long_pct, p.short_pct))
+            .unwrap_or((0.2, 0.2));
+        let signals = outputs
+            .get(traded)
+            .map(|v| v.to_panel(n_assets, n_rows))
+            .unwrap_or_else(|| vec![vec![f64::NAN; n_rows]; n_assets]);
+
+        let mut weights = vec![vec![0.0; n_rows]; n_assets];
+        let mut row = vec![0.0; n_assets];
+        for t in 0..n_rows {
+            for j in 0..n_assets {
+                row[j] = signals[j][t];
+            }
+            let w = panel_exec::long_short_row(&row, long_pct, short_pct);
+            for j in 0..n_assets {
+                weights[j][t] = w[j];
+            }
+        }
+
+        Ok(SignalPanel {
+            assets,
+            signals,
+            weights,
+            prices,
+        })
+    }
+
+    /// Load every `data:` source after the first (the first is the traded
+    /// price panel), each restricted to dates up to the plan's end date.
+    pub fn load_extra_sources(&self, plan: &BacktestPlan) -> Result<HashMap<String, DataFrame>> {
+        let loader = DataLoader::new();
+        let mut out = HashMap::new();
+        for source in plan.ir.metadata.data_sources.iter().skip(1) {
+            tracing::info!(
+                "Loading data source '{}' from: {}",
+                source.name,
+                source.path
+            );
+            let df = loader.load(&source.path).map_err(|e| {
+                sig_types::SigcError::Runtime(format!(
+                    "failed to load data source '{}' from '{}': {}",
+                    source.name, source.path, e
+                ))
+            })?;
+            out.insert(source.name.clone(), df);
+        }
+        Ok(out)
+    }
+
     /// Execute IR with the plan its `portfolio` block describes (see
     /// `BacktestPlan::for_ir`): its date range, or the whole data file.
     pub fn run_ir(&mut self, ir: &Ir) -> Result<BacktestReport> {
         tracing::info!("Running IR with {} nodes", ir.nodes.len());
         self.execute(&BacktestPlan::for_ir(ir))
     }
+}
+
+/// The traded signal and weights of a run, one column per asset in
+/// canonical (sorted) order; `prices` is the price frame in that order.
+#[derive(Debug, Clone)]
+pub struct SignalPanel {
+    pub assets: Vec<String>,
+    /// `signals[asset][row]`; `NaN` where the signal is missing.
+    pub signals: Vec<Vec<f64>>,
+    /// `weights[asset][row]`: the target weights the signal gives on that
+    /// date (the backtester applies them one bar later).
+    pub weights: Vec<Vec<f64>>,
+    pub prices: DataFrame,
+}
+
+impl SignalPanel {
+    /// The weights as a frame with one column per asset.
+    pub fn weights_frame(&self) -> Result<DataFrame> {
+        let cols: Vec<Column> = self
+            .assets
+            .iter()
+            .zip(&self.weights)
+            .map(|(a, w)| Column::new(a.clone().into(), w.clone()))
+            .collect();
+        DataFrame::new(cols)
+            .map_err(|e| sig_types::SigcError::Runtime(format!("Failed to create weights: {}", e)))
+    }
+}
+
+/// A column as `f64`, `NaN` where missing.
+fn column_values(df: &DataFrame, name: &str) -> Result<Vec<f64>> {
+    let err = |m: String| sig_types::SigcError::Runtime(m);
+    let s = df
+        .column(name)
+        .map_err(|e| err(format!("Column not found: {}", e)))?
+        .cast(&DataType::Float64)
+        .map_err(|e| err(format!("Column '{}' is not numeric: {}", name, e)))?;
+    Ok(s.f64()
+        .map_err(|e| err(format!("Cast failed: {}", e)))?
+        .into_iter()
+        .map(|v| v.unwrap_or(f64::NAN))
+        .collect())
+}
+
+/// Sortable date keys: strings as they are (ISO dates sort correctly),
+/// numbers zero-padded so that they sort numerically.
+fn date_keys(df: &DataFrame, what: &str) -> Result<Vec<Option<String>>> {
+    let c = df.column("date").map_err(|_| {
+        sig_types::SigcError::Runtime(format!(
+            "{} has no `date` column, so it cannot be lined up with the prices",
+            what
+        ))
+    })?;
+    let numeric = c.dtype().is_numeric();
+    let s = c
+        .cast(&DataType::String)
+        .map_err(|e| sig_types::SigcError::Runtime(format!("Bad dates in {}: {}", what, e)))?;
+    Ok(s.str()
+        .map_err(|e| sig_types::SigcError::Runtime(format!("Bad dates in {}: {}", what, e)))?
+        .into_iter()
+        .map(|v| {
+            v.map(|d| {
+                if numeric {
+                    format!("{:0>24}", d)
+                } else {
+                    d.to_string()
+                }
+            })
+        })
+        .collect())
+}
+
+/// Line a secondary source up with the price dates: on each price date, the
+/// latest row of `df` dated on or before it (as of that date). Assets the
+/// source lacks are missing (`NaN`). Rows dated after a price date are never
+/// used for it, so the source cannot leak future values.
+fn align_asof(
+    prices: &DataFrame,
+    df: &DataFrame,
+    name: &str,
+    assets: &[String],
+) -> Result<Vec<Vec<f64>>> {
+    let what = format!("data source '{}'", name);
+    let price_dates = date_keys(prices, "the price data")?;
+    let src_dates = date_keys(df, &what)?;
+    let mut idx: Vec<usize> = (0..src_dates.len())
+        .filter(|&i| src_dates[i].is_some())
+        .collect();
+    idx.sort_by(|&a, &b| src_dates[a].cmp(&src_dates[b]));
+    let sorted: Vec<&str> = idx
+        .iter()
+        .map(|&i| src_dates[i].as_deref().unwrap())
+        .collect();
+
+    // For each price row, the source row to use, if any.
+    let pick: Vec<Option<usize>> = price_dates
+        .iter()
+        .map(|d| {
+            let d = d.as_deref()?;
+            let n = sorted.partition_point(|s| *s <= d);
+            (n > 0).then(|| idx[n - 1])
+        })
+        .collect();
+
+    let mut out = Vec::with_capacity(assets.len());
+    for a in assets {
+        if df.column(a).is_err() {
+            out.push(vec![f64::NAN; pick.len()]);
+            continue;
+        }
+        let vals = column_values(df, a)?;
+        out.push(
+            pick.iter()
+                .map(|p| p.map(|i| vals[i]).unwrap_or(f64::NAN))
+                .collect(),
+        );
+    }
+    Ok(out)
 }
 
 impl Default for Runtime {
