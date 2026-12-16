@@ -247,12 +247,13 @@ impl Backtester {
             0.0
         };
 
-        // Profit factor (gross profit / gross loss). Stays 0.0 when there are
-        // no losing periods.
+        // Profit factor (gross profit / gross loss). None when there are no
+        // losing periods: the ratio is undefined, and 0.0 would rank such a
+        // strategy below every losing one.
         let profit_factor = if loss_total > 0.0 {
-            win_total / loss_total
+            Some(win_total / loss_total)
         } else {
-            0.0
+            None
         };
 
         Ok(BacktestMetrics {
@@ -336,7 +337,7 @@ mod tests {
         assert_eq!(metrics.turnover, 2.5);
     }
 
-    fn profit_factor_of(values: Vec<f64>) -> f64 {
+    fn profit_factor_of(values: Vec<f64>) -> Option<f64> {
         let returns = Series::new("returns".into(), values);
         Backtester::new()
             .calculate_metrics(&returns, 0.0)
@@ -347,17 +348,18 @@ mod tests {
     #[test]
     fn test_profit_factor_is_gross_profit_over_gross_loss() {
         // Wins 0.045, losses 0.015: 3.0 (average win / average loss would give 2.0).
-        let pf = profit_factor_of(vec![0.01, -0.005, 0.02, -0.01, 0.015]);
+        let pf = profit_factor_of(vec![0.01, -0.005, 0.02, -0.01, 0.015]).unwrap();
         assert!((pf - 3.0).abs() < 1e-12, "got {pf}");
 
         // Wins 0.15, losses 0.20: 0.75 (average win / average loss would give 0.375).
-        let pf = profit_factor_of(vec![0.10, -0.20, 0.05]);
+        let pf = profit_factor_of(vec![0.10, -0.20, 0.05]).unwrap();
         assert!((pf - 0.75).abs() < 1e-12, "got {pf}");
     }
 
     #[test]
-    fn test_profit_factor_is_zero_without_losing_periods() {
-        let pf = profit_factor_of(vec![0.01, 0.02, 0.03]);
-        assert_eq!(pf, 0.0);
+    fn test_profit_factor_is_none_without_losing_periods() {
+        assert_eq!(profit_factor_of(vec![0.01, 0.02, 0.03]), None);
+        // No gains and no losses is also undefined.
+        assert_eq!(profit_factor_of(vec![0.0, 0.0]), None);
     }
 }

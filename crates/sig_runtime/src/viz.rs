@@ -400,7 +400,7 @@ mod tests {
                 sortino_ratio: 2.0,
                 calmar_ratio: 1.5,
                 win_rate: 0.55,
-                profit_factor: 1.3,
+                profit_factor: Some(1.3),
             },
             positions: None,
             returns_series: vec![0.01, -0.005, 0.02],
