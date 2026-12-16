@@ -15,6 +15,8 @@ signal size:
 signal combo:
   emit 0.5 * value + 0.3 * quality + 0.2 * size
 
+// Position caps, costs, rebalancing schedules and benchmarks are not
+// supported by the backtester yet; the portfolio rebalances every bar.
 portfolio balanced:
-  weights = rank(combo).long_short(top=0.25, bottom=0.25, cap=0.015)
-  backtest rebal=21d benchmark=SPY from 2016-01-01 to 2024-12-31
+  weights = rank(combo).long_short(top=0.25, bottom=0.25)
+  backtest from 2016-01-01 to 2024-12-31

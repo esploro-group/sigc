@@ -283,6 +283,7 @@ mod tests {
                 compiler_version: "0.1".to_string(),
                 parameters: vec![],
                 data_sources: vec![],
+                portfolio: None,
             },
         };
 

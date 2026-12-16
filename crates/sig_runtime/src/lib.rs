@@ -261,6 +261,14 @@ impl Runtime {
             .map(|d| d.name.clone())
             .unwrap_or_else(|| "prices".to_string());
 
+        // The signal the portfolio trades, and its long/short fractions.
+        // Without a portfolio block: the first emitted signal, 20% each side.
+        let portfolio = plan.ir.metadata.portfolio.as_ref();
+        let traded = portfolio.map(|p| p.output).unwrap_or(0);
+        let (long_pct, short_pct) = portfolio
+            .map(|p| (p.long_pct, p.short_pct))
+            .unwrap_or((0.2, 0.2));
+
         // Execute IR for each asset to get per-asset signals
         let mut asset_signals: Vec<Vec<f64>> = Vec::with_capacity(n_assets);
 
@@ -285,8 +293,8 @@ impl Runtime {
             // Execute IR graph for this asset
             let outputs = self.engine.execute(&plan.ir, &inputs)?;
 
-            let mut signal: Vec<f64> = if !outputs.is_empty() {
-                outputs[0]
+            let mut signal: Vec<f64> = if let Some(output) = outputs.get(traded) {
+                output
                     .f64()
                     .map(|ca| ca.into_iter().map(|v| v.unwrap_or(0.0)).collect())
                     .unwrap_or_else(|_| vec![0.0; n_rows])
@@ -318,11 +326,12 @@ impl Runtime {
 
             // Create long/short weights based on rank
             let mut weights_t = vec![0.0; n_assets];
-            let top_n = (n_assets as f64 * 0.2).ceil() as usize;
-            let bottom_n = top_n;
+            let top_n = ((n_assets as f64 * long_pct).ceil() as usize).min(n_assets);
+            // Never hold an asset on both sides.
+            let bottom_n = ((n_assets as f64 * short_pct).ceil() as usize).min(n_assets - top_n);
 
             // Short bottom ranked
-            for i in 0..bottom_n.min(n_assets) {
+            for i in 0..bottom_n {
                 let asset_idx = xs[i].0;
                 weights_t[asset_idx] = -1.0 / bottom_n as f64;
             }
@@ -374,20 +383,11 @@ impl Runtime {
         Ok(report)
     }
 
-    /// Execute IR without creating a full backtest plan
+    /// Execute IR with the plan its `portfolio` block describes (see
+    /// `BacktestPlan::for_ir`): its date range, or the whole data file.
     pub fn run_ir(&mut self, ir: &Ir) -> Result<BacktestReport> {
         tracing::info!("Running IR with {} nodes", ir.nodes.len());
-
-        // Create a default plan
-        let plan = BacktestPlan {
-            ir: ir.clone(),
-            start_date: "2020-01-01".to_string(),
-            end_date: "2024-12-31".to_string(),
-            universe: "default".to_string(),
-            parameters: HashMap::new(),
-        };
-
-        self.execute(&plan)
+        self.execute(&BacktestPlan::for_ir(ir))
     }
 }
 

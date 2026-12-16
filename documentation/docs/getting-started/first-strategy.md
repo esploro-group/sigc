@@ -6,7 +6,7 @@ This tutorial walks you through building a complete momentum strategy from scrat
     About 15-20 minutes to complete.
 
 !!! warning "This tutorial is ahead of the code"
-    This page describes the language as designed. Several steps do not yet work as written: the `portfolio` block is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)), and cross-sectional operators read future data ([#4](https://github.com/esploro-group/sigc/issues/4)). The sample outputs below are illustrations, not results from a run. Start with the [Quickstart](quickstart.md), which matches what ships.
+    This page describes the language as designed. Several steps do not yet work as written: cross-sectional operators read future data ([#4](https://github.com/esploro-group/sigc/issues/4)). The sample outputs below are illustrations, not results from a run. Start with the [Quickstart](quickstart.md), which matches what ships.
 
 ## Overview
 

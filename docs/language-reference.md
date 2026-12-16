@@ -119,6 +119,11 @@ portfolio main:
   backtest from 2024-01-01 to 2024-12-31
 ```
 
+- `weights` must be `<signal>.long_short(top, bottom)`. The signal can be a signal name or an expression; `rank(...)` around it is optional, since `long_short` ranks across assets itself. `top` and `bottom` are the fractions of assets held long and short (default 0.2 each, together at most 1).
+- `backtest from A to B` limits the backtest to dates A to B inclusive (`YYYY-MM-DD`). Without it, the whole data file is used.
+- A program has at most one portfolio. Costs, `rebal=` schedules other than daily, and `benchmark=` are not supported yet and are compile errors.
+- Without a portfolio block, the first emitted signal is traded 20% long, 20% short over the whole file.
+
 ## Operators
 
 ### Operator arguments

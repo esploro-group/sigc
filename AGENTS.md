@@ -57,7 +57,6 @@ cargo run -p sigc -- explain examples/quickstart.sig            # print the IR g
 
 The compiler and runtime currently disagree with the language in several ways. Read these issues before changing anything in `sig_compiler` or `sig_runtime`, and don't write tests that pin the current, wrong behaviour:
 
-- #3 the `portfolio` block is ignored
 - #4 cross-sectional operators run per asset over the full history
 - #5 results depend on the column order of the price file
 
