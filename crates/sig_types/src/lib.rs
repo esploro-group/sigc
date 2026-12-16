@@ -5,6 +5,11 @@
 use rkyv::{Archive, Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Version of the IR layout and of the rules that lower source to IR.
+/// Bump it whenever either changes: compiled IR is cached by source hash,
+/// and a cached IR from an older compiler must not be reused.
+pub const IR_FORMAT_VERSION: u32 = 2;
+
 /// Data types supported by sigc
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Archive, Serialize, Deserialize)]
 pub enum DType {
@@ -103,6 +108,14 @@ impl Default for TypeAnnotation {
 /// Operator types in the IR
 #[derive(Debug, Clone, PartialEq, Archive, Serialize, Deserialize)]
 pub enum Operator {
+    /// A numeric literal. Produces a one-element series that the engine
+    /// broadcasts to the length of the other inputs of the node using it.
+    Const {
+        value: f64,
+    },
+    /// Unary minus: `-x`.
+    Neg,
+
     // Arithmetic
     Add,
     Sub,
@@ -816,6 +829,20 @@ impl Operator {
         use TypeRequirement as TR;
 
         match self {
+            Operator::Const { .. } => OpSignature {
+                arity: Exact(0),
+                input_types: vec![],
+                output_type: OT::OutNumeric,
+                description: "Numeric literal",
+            },
+
+            Operator::Neg => OpSignature {
+                arity: Exact(1),
+                input_types: vec![TR::Numeric],
+                output_type: OT::SameAsFirst,
+                description: "Unary minus",
+            },
+
             // Arithmetic (binary)
             Operator::Add | Operator::Sub | Operator::Mul | Operator::Div => OpSignature {
                 arity: Exact(2),
@@ -1096,6 +1123,8 @@ impl Operator {
     /// Get a human-readable name for the operator
     pub fn name(&self) -> &'static str {
         match self {
+            Operator::Const { .. } => "const",
+            Operator::Neg => "neg",
             Operator::Add => "add",
             Operator::Sub => "sub",
             Operator::Mul => "mul",

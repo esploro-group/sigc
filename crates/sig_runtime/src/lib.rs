@@ -285,7 +285,7 @@ impl Runtime {
             // Execute IR graph for this asset
             let outputs = self.engine.execute(&plan.ir, &inputs)?;
 
-            let signal = if !outputs.is_empty() {
+            let mut signal: Vec<f64> = if !outputs.is_empty() {
                 outputs[0]
                     .f64()
                     .map(|ca| ca.into_iter().map(|v| v.unwrap_or(0.0)).collect())
@@ -293,6 +293,11 @@ impl Runtime {
             } else {
                 vec![0.0; n_rows]
             };
+            // A constant signal (`emit 1.0`) is a one-element series.
+            if signal.len() == 1 && n_rows > 1 {
+                signal = vec![signal[0]; n_rows];
+            }
+            signal.resize(n_rows, 0.0);
 
             asset_signals.push(signal);
         }

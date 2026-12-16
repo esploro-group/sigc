@@ -115,10 +115,7 @@ impl Compiler {
             .iter()
             .filter_map(|p| {
                 // Extract numeric value from expression
-                let value = match &p.node.value {
-                    ast::Expr::Number(n) => *n,
-                    _ => return None, // Skip non-numeric params for now
-                };
+                let value = const_number(&p.node.value)?;
                 Some(IrParamDecl {
                     name: p.node.name.clone(),
                     default_value: value,
@@ -327,9 +324,10 @@ impl IrLowering {
 
     fn lower_expr(&mut self, expr: &ast::Expr) -> Result<u64> {
         match expr {
-            ast::Expr::Number(_) => {
-                // Constants don't create IR nodes in this simple model
-                Ok(self.alloc_id())
+            ast::Expr::Number(value) => {
+                let id = self.alloc_id();
+                self.push_node(id, Operator::Const { value: *value }, vec![]);
+                Ok(id)
             }
 
             ast::Expr::Ident(name) => self.symbols.get(name).copied().ok_or_else(|| {
@@ -380,12 +378,13 @@ impl IrLowering {
                 Ok(id)
             }
 
-            ast::Expr::UnaryOp { op: _, expr } => {
+            ast::Expr::UnaryOp {
+                op: ast::UnaryOp::Neg,
+                expr,
+            } => {
                 let expr_id = self.lower_expr(&expr.node)?;
                 let id = self.alloc_id();
-
-                self.push_node(id, Operator::Mul, vec![expr_id]); // -x = -1 * x
-
+                self.push_node(id, Operator::Neg, vec![expr_id]);
                 Ok(id)
             }
 
