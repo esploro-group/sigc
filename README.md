@@ -121,7 +121,7 @@ The [strategy library](strategies/) has 23 example strategies across momentum, m
 | Point-in-time safety | Every node tracks its forward peek, and emitted signals with peek > 0 fail to compile. The runtime's cross-sectional operators still leak ([#4](https://github.com/esploro-group/sigc/issues/4)) |
 | Operators | Time series (`ret`, `lag`, `delta`, rolling stats), cross-sectional (`rank`, `zscore`, `winsor`, `demean`), technical indicators and more; see the [operator table](https://docs.esploro.group/sigc/operators/) |
 | Backtester | Long/short portfolios over a wide price panel, reporting total and annualised return, Sharpe, Sortino, Calmar, max drawdown and turnover |
-| Statistical rigor | PSR, DSR (pass the number of trials and the variance of their Sharpe ratios), Bonferroni haircut, permutation p-value, minimum track record length |
+| Statistical rigor | PSR, DSR (`--trials N` and `--trial-sharpe-variance V`, the variance of the trials' per-period Sharpe ratios; without `V` the CLI reports n/a), Bonferroni haircut, permutation p-value, minimum track record length |
 | Data | CSV and Parquet locally; S3 and HTTP sources; `sigc fetch` pulls a daily panel into Parquet |
 | Caching | Content-addressed cache of compiled IR (`sigc cache stats`, `verify`, `clear`) |
 | Service mode | `sigc daemon` plus `sigc request ping/compile/run/status/shutdown` over TCP |

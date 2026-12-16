@@ -112,6 +112,12 @@ enum Commands {
         /// search). See the "Statistical Rigor" section in the output.
         #[arg(long, default_value = "1")]
         trials: usize,
+
+        /// Variance of the per-period (not annualised) Sharpe ratios across
+        /// the trials searched. The deflated Sharpe ratio needs it: without
+        /// it, `--trials N` with N > 1 reports the deflated Sharpe as n/a.
+        #[arg(long, value_name = "V", allow_negative_numbers = true, value_parser = parse_trial_sharpe_variance)]
+        trial_sharpe_variance: Option<f64>,
     },
 
     /// Fetch a daily price panel into a parquet file
@@ -231,6 +237,18 @@ enum RequestAction {
     Status,
     /// Shutdown the daemon
     Shutdown,
+}
+
+/// Parses `--trial-sharpe-variance`: a finite number that is not negative.
+fn parse_trial_sharpe_variance(s: &str) -> Result<f64, String> {
+    let v: f64 = s.parse().map_err(|_| format!("`{s}` is not a number"))?;
+    if v.is_finite() && v >= 0.0 {
+        Ok(v)
+    } else {
+        Err(format!(
+            "`{s}` must be a finite number that is not negative"
+        ))
+    }
 }
 
 /// Report a response that is not the one asked for. Errors from the daemon
@@ -445,6 +463,7 @@ fn main() -> Result<()> {
             input,
             output,
             trials,
+            trial_sharpe_variance,
         }) => {
             print_info(&format!("Running: {}", input.display()));
 
@@ -535,9 +554,16 @@ fn main() -> Result<()> {
             let rigor = sig_runtime::RigorReport::compute(
                 &report.returns_series,
                 trials,
-                0.0, // no trial-Sharpe variance available from a single run
+                trial_sharpe_variance.unwrap_or(0.0),
                 252.0,
             );
+            // With more than one trial, the deflation is only meaningful when
+            // the caller supplied the variance of the trials' Sharpe ratios.
+            let deflated_sharpe = if trials > 1 && trial_sharpe_variance.is_none() {
+                None
+            } else {
+                Some(rigor.deflated_sharpe)
+            };
             println!("{}{}=== Statistical Rigor ==={}", BOLD, GREEN, RESET);
             println!();
             let psr_color = if rigor.psr >= 0.95 {
@@ -552,17 +578,25 @@ fn main() -> Result<()> {
                 psr_color, rigor.psr, RESET
             );
             if trials > 1 {
-                let dsr_color = if rigor.deflated_sharpe >= 0.95 {
-                    GREEN
-                } else if rigor.deflated_sharpe >= 0.9 {
-                    YELLOW
-                } else {
-                    RED
-                };
-                println!(
-                    "  Deflated Sharpe:   {}{:>8.2}{}  (deflated for {} trials)",
-                    dsr_color, rigor.deflated_sharpe, RESET, trials
-                );
+                match deflated_sharpe {
+                    Some(dsr) => {
+                        let dsr_color = if dsr >= 0.95 {
+                            GREEN
+                        } else if dsr >= 0.9 {
+                            YELLOW
+                        } else {
+                            RED
+                        };
+                        println!(
+                            "  Deflated Sharpe:   {}{:>8.2}{}  (deflated for {} trials)",
+                            dsr_color, dsr, RESET, trials
+                        );
+                    }
+                    None => println!(
+                        "  Deflated Sharpe:   {:>8}   (pass --trial-sharpe-variance)",
+                        "n/a"
+                    ),
+                }
                 println!(
                     "  Haircut Sharpe:    {:>8.2}   ({:.0}% haircut, Bonferroni)",
                     rigor.haircut.haircut_sharpe,
@@ -609,8 +643,9 @@ fn main() -> Result<()> {
                             },
                             "rigor": {
                                 "trials": trials,
+                                "trial_sharpe_variance": trial_sharpe_variance,
                                 "probabilistic_sharpe_ratio": rigor.psr,
-                                "deflated_sharpe_ratio": rigor.deflated_sharpe,
+                                "deflated_sharpe_ratio": deflated_sharpe,
                                 "haircut_sharpe": rigor.haircut.haircut_sharpe,
                                 "haircut_pct": rigor.haircut.haircut_pct,
                                 "permutation_pvalue": rigor.permutation_pvalue,
@@ -901,4 +936,22 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_trial_sharpe_variance;
+
+    #[test]
+    fn trial_sharpe_variance_accepts_zero_and_positive() {
+        assert_eq!(parse_trial_sharpe_variance("0").unwrap(), 0.0);
+        assert_eq!(parse_trial_sharpe_variance("0.0001").unwrap(), 0.0001);
+    }
+
+    #[test]
+    fn trial_sharpe_variance_rejects_negative_nan_inf_and_text() {
+        for bad in ["-0.1", "NaN", "inf", "-inf", "abc", ""] {
+            assert!(parse_trial_sharpe_variance(bad).is_err(), "{bad}");
+        }
+    }
 }
