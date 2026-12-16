@@ -279,6 +279,14 @@ Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers 
 
 sigc is research software. Backtest results describe the past on the data you supply. They are not investment advice.
 
+## Further reading
+
+[*Governed by Design*](https://github.com/esploro-group/governed-by-design) is an open book series from Esploro Group Press on building compliant AI agents in financial services. These chapters discuss the problems this project addresses:
+
+- *Governance & Risk*, Chapter 4: [Model Risk Management (SS1/23)](https://esploro-group.github.io/governed-by-design/governance/gov-4/)
+
+The book's [tools page](https://esploro-group.github.io/governed-by-design/tools/) lists this project next to open-source alternatives.
+
 <!-- contributors:start -->
 ## Contributors
 
