@@ -1,0 +1,227 @@
+# sigc for AI agents: honest quantitative research
+
+sigc is becoming the place where an AI agent does quantitative research honestly. This document
+says what that means, what works today, and what is planned. Every planned item is an issue on the
+[roadmap board](https://github.com/orgs/esploro-group/projects/1) with the
+[`ai-native`](https://github.com/esploro-group/sigc/issues?q=is%3Aopen+label%3Aai-native) label.
+
+## The problem
+
+An agent with a backtester is a very fast strategy search. It can write, run and discard a hundred
+variants in an hour, and then report the best one. The best of a hundred backtests looks good even
+when none of the variants has any skill: that is selection bias, and it is the usual way backtests
+mislead. A person doing the same search forgets most of the variants they tried. An agent forgets
+all of them when its context ends.
+
+The statistics to correct for this exist. The deflated Sharpe ratio (DSR; Bailey and López de
+Prado, 2014) asks whether the best Sharpe ratio beats the best one you would expect from that many
+unskilled trials. It needs two numbers: how many trials were run, and how much their Sharpe ratios
+varied. Those numbers are only honest if the tool records them, not if the researcher reports them.
+
+## Principles
+
+1. **Count everything.** Every backtest in a research session is recorded and counted. The deflated
+   Sharpe ratio uses the count the tool kept, not a number someone types in.
+2. **Seal what you test on.** A holdout declared at the start of a session is invisible to research
+   runs and can be evaluated once.
+3. **Record what produced every number.** Every result carries its provenance: a hash of the
+   strategy source, the resolved parameters, a hash of the data and the versions involved.
+4. **Refuse rather than degrade.** When sigc cannot do what a program says, it fails with an
+   error that says why. It does not substitute data, defaults or a different signal.
+5. **Machine-readable first.** Agents read JSON, not coloured tables. Every interface an agent uses
+   has a documented structured form.
+
+## What works today
+
+| Piece | Where |
+|---|---|
+| Look-ahead bias is a compile error: every node tracks how far it reads into the future, and a signal that reads any future bar does not compile | `crates/sig_compiler` (`peek`), `examples/leaky/` |
+| A program means what it says: operator settings bind by position, keyword and `params` name ([#1](https://github.com/esploro-group/sigc/issues/1)), literals and unary minus run ([#2](https://github.com/esploro-group/sigc/issues/2)), the `portfolio` block chooses the traded signal, the long/short fractions and the date range, and unsupported portfolio features are errors ([#3](https://github.com/esploro-group/sigc/issues/3)) | `crates/sig_compiler`, `crates/sig_runtime` |
+| A missing data file is an error, never a silent synthetic backtest; synthetic data is labelled and only used on request ([#9](https://github.com/esploro-group/sigc/issues/9)) | `sigc run --synthetic` |
+| Rigor statistics: PSR, DSR, Bonferroni haircut, Holm and BHY adjustments, sign-flip permutation test, minimum track record length, PBO | `crates/sig_runtime/src/rigor.rs` |
+| An MCP server, so an agent can check, explain and backtest strategies without a shell | `sigc mcp`, `crates/sig_mcp` |
+| **Research sessions**: a trial ledger, session-level deflation and a sealed holdout | `start_session`, `run_backtest(session_id)`, `session_report`, `unseal_holdout` in `crates/sig_mcp/src/session.rs` |
+| Provenance on every MCP backtest result | `provenance` in the `run_backtest` output |
+| Agent-facing docs | [`llms.txt`](../llms.txt), the README's [For AI agents](../README.md#for-ai-agents) section, the MCP server's instructions |
+
+Two open bugs still make backtest numbers unreliable whatever the workflow: cross-sectional
+operators run down each asset's history instead of across assets
+([#4](https://github.com/esploro-group/sigc/issues/4)), and results depend on the column order of
+the price file ([#5](https://github.com/esploro-group/sigc/issues/5)). Research sessions record
+and deflate what the backtester computes; they cannot make it right.
+
+## Research sessions
+
+### The workflow
+
+```text
+start_session(name, hypothesis, holdout_start="2024-04-01")  -> session_id
+  check_strategy(...)                                         (not counted)
+  run_backtest(source, session_id)                            trial 1
+  run_backtest(source', session_id)                           trial 2
+  ...
+session_report(session_id)          -> trials, Sharpe variance, best trial's PSR and DSR
+unseal_holdout(session_id, final)   -> the final strategy on the holdout, once
+```
+
+The MCP server's instructions describe this workflow to the agent, so a client that reads them
+does not need a custom prompt.
+
+### What is a trial
+
+A trial is a `run_backtest` call with a `session_id` that produced a result. Compiling
+(`check_strategy`) is not a trial: it does not look at returns. A run refused because it would
+touch the holdout is not a trial: it saw nothing. Runs outside any session are not counted
+anywhere; the point of a session is that the agent opts in at the start, before it has seen a
+result, and the ledger then counts everything that follows.
+
+### The ledger
+
+Each session is one append-only [JSON Lines](https://jsonlines.org) file,
+`<ledger-dir>/<session_id>.jsonl`. The directory is `sigc mcp --ledger-dir`, else
+`$SIGC_LEDGER_DIR`, else `<root>/.sigc/ledger`. The file is the session's only state: there is no
+database and no in-memory cache, so a session survives a server restart and can be committed next
+to the strategy it produced. Each line is one event:
+
+| Event | Fields |
+|---|---|
+| `session_started` | `session_id`, `started_at_unix`, `sigc_version`, `name`, `hypothesis`, `holdout` (`start`, optional `end`) |
+| `trial` | `trial` (1-based), `at_unix`, `file`, `provenance`, `periods`, `holdout_rows_excluded`, `metrics`, `stats` (per-period `n`, `mean`, `std`, `skew`, `kurt`, `sharpe`) |
+| `holdout_unsealed` | `at_unix`, `file`, `provenance`, `trials_before_unseal`, `matches_trial`, `holdout`, `result` (holdout-only metrics) |
+
+`provenance` is the same block every `run_backtest` result carries:
+
+| Field | Meaning |
+|---|---|
+| `sigc_version`, `ir_format_version` | The compiler and its lowering rules |
+| `strategy_hash` | blake3 of the strategy source text |
+| `params` | The resolved `params:` values |
+| `dataset` | `sample`, `synthetic` or `declared` |
+| `data.blake3`, `data.method` | blake3 of the data file's bytes (`file`), or of the panel's column names and values when there is no local file (`content`) |
+| `start_date`, `end_date` | The date range applied to the data |
+
+### Deflation
+
+`session_report` takes the per-period Sharpe ratio of every trial, their sample variance `V` and
+their count `N`, and computes the Sharpe ratio that the best of `N` unskilled trials would reach by
+chance:
+
+```text
+SR* = sqrt(V) * ( (1 - γ) Φ⁻¹(1 - 1/N) + γ Φ⁻¹(1 - 1/(N e)) ),   γ ≈ 0.5772
+```
+
+The deflated Sharpe ratio of the best trial is its probabilistic Sharpe ratio against `SR*`,
+allowing for the skewness and kurtosis of its returns. Inside a session, `run_backtest`'s own rigor
+block uses the session's count so far and the same variance, so every intermediate result is
+already deflated. The `trials` argument can raise the count (for trials run elsewhere) but never
+lower it.
+
+The DSR assumes the trials are independent. A 20-day and a 21-day lookback are not, so the raw
+count overstates the multiple-testing burden; an effective trial count is planned
+([#78](https://github.com/esploro-group/sigc/issues/78)), and the general question is
+[#14](https://github.com/esploro-group/sigc/issues/14). Overstating is the safe direction.
+
+### The sealed holdout
+
+`start_session(holdout_start="YYYY-MM-DD")` seals every row dated on or after `holdout_start`.
+Inside the session:
+
+- A strategy without a `backtest from .. to ..` range runs on the rows before the holdout. The
+  holdout rows are cut from the panel before the signal is computed, so they cannot leak in through
+  a rolling window or a normalisation. The result reports how many rows were excluded.
+- A strategy whose range reaches into the holdout is refused, with an error that says how to fix
+  it, and the refusal is not counted.
+- A dataset without ISO dates (the synthetic panel) cannot enforce a holdout, so it is refused.
+
+`unseal_holdout(session_id, final strategy)` evaluates one strategy on the holdout rows. The rows
+before the holdout warm the signal up; only holdout rows are scored. It can be called once: the
+result is appended to the ledger, together with the number of trials run before it and the trial
+that used the same source, and the session is closed to further backtests. If the data has no
+holdout rows, nothing is evaluated and the holdout stays sealed.
+
+### What a session does not stop
+
+A session is a record, not a sandbox. An agent can run backtests outside a session, start a new
+session to get a fresh count, or edit the ledger file. sigc makes these visible rather than
+impossible: sessions are listed ([#87](https://github.com/esploro-group/sigc/issues/87)), every
+result outside a session says it was not counted, and a hash-chained ledger
+([#85](https://github.com/esploro-group/sigc/issues/85)) will make edits detectable. When you
+read a result an agent reports, ask for the session id and read the report yourself.
+
+## Agent-facing documentation
+
+- [`llms.txt`](../llms.txt) at the repository root follows the [llms.txt](https://llmstxt.org)
+  convention: what sigc is, the rules an agent must follow, and links to the reference material.
+- The README's [For AI agents](../README.md#for-ai-agents) section is the short agent guide: the
+  research workflow, what to quote, and what not to claim.
+- The MCP server's `instructions` carry the same workflow to any MCP client.
+- [`AGENTS.md`](../AGENTS.md) is for agents that work *on* sigc (build, test, conventions), not for
+  agents that use it for research.
+
+## Roadmap
+
+### Structured output everywhere
+
+Agents with a shell should not scrape coloured text.
+
+| Issue | |
+|---|---|
+| [#80](https://github.com/esploro-group/sigc/issues/80) | `--json` on every CLI command, with documented schemas shared with the MCP server |
+| [#86](https://github.com/esploro-group/sigc/issues/86) | `sigc compile --json` (good first issue) |
+| [#27](https://github.com/esploro-group/sigc/issues/27) | Provenance in every CLI and Python report |
+| [#23](https://github.com/esploro-group/sigc/issues/23), [#24](https://github.com/esploro-group/sigc/issues/24), [#19](https://github.com/esploro-group/sigc/issues/19) | Output flags that silently do nothing; a CLI reference that matches `--help` |
+
+### Sessions beyond MCP, and stronger statistics
+
+| Issue | |
+|---|---|
+| [#77](https://github.com/esploro-group/sigc/issues/77) | `sigc session`: the same sessions from the CLI, sharing the ledger |
+| [#78](https://github.com/esploro-group/sigc/issues/78) | Deflate by the effective number of correlated trials |
+| [#79](https://github.com/esploro-group/sigc/issues/79) | Probability of backtest overfitting across a session's trials |
+| [#30](https://github.com/esploro-group/sigc/issues/30) | Parameter sweeps and walk-forward runs that count their own trials |
+| [#14](https://github.com/esploro-group/sigc/issues/14) | Research: how should an interactive search count trials? |
+| [#12](https://github.com/esploro-group/sigc/issues/12) | Domain review of the rigor statistics |
+
+### Provenance you can check
+
+| Issue | |
+|---|---|
+| [#84](https://github.com/esploro-group/sigc/issues/84) | `sigc reproduce`: rerun a result from its provenance and say which input changed |
+| [#85](https://github.com/esploro-group/sigc/issues/85) | Hash-chain the session ledger so edits and deletions are detectable |
+| [#52](https://github.com/esploro-group/sigc/issues/52) | Tamper-evident audit log for the CLI, daemon and MCP server |
+
+### MCP resources and prompts
+
+| Issue | |
+|---|---|
+| [#81](https://github.com/esploro-group/sigc/issues/81) | Resources: the language reference, operators, examples, the agent guide and session ledgers |
+| [#82](https://github.com/esploro-group/sigc/issues/82) | Prompts: `research_strategy`, `review_strategy`, `explain_result` |
+| [#87](https://github.com/esploro-group/sigc/issues/87) | A read-only `list_sessions` tool (good first issue) |
+| [#88](https://github.com/esploro-group/sigc/issues/88) | Example: a full research session over MCP from Python (good first issue) |
+
+### Evaluating agents
+
+The claim that sigc makes agent research honest is testable, and should be tested in public.
+
+| Issue | |
+|---|---|
+| [#83](https://github.com/esploro-group/sigc/issues/83) | Benchmark: can an agent find a planted signal without overfitting, and report nothing on a null panel? |
+| [#15](https://github.com/esploro-group/sigc/issues/15) | Research: invariances a signal's output should satisfy |
+| [#13](https://github.com/esploro-group/sigc/issues/13) | Research: type discipline that rules out look-ahead bias |
+
+## Contributing
+
+Pick an issue with the `ai-native` label and comment to claim it. The three good first issues
+(#86, #87, #88) each touch one or two files. For anything that changes what a session counts or
+how deflation is computed, start a thread in
+[Discussions](https://github.com/esploro-group/sigc/discussions/categories/ideas) first: those
+choices decide what the numbers mean. See [CONTRIBUTING.md](../CONTRIBUTING.md) for the PR flow.
+
+## References
+
+- D. H. Bailey and M. López de Prado, "The Deflated Sharpe Ratio: Correcting for Selection Bias,
+  Backtest Overfitting and Non-Normality", *Journal of Portfolio Management* 40(5), 2014.
+- D. H. Bailey, J. M. Borwein, M. López de Prado and Q. J. Zhu, "The Probability of Backtest
+  Overfitting", *Journal of Computational Finance* 20(4), 2017.
+- C. R. Harvey, Y. Liu and H. Zhu, "... and the Cross-Section of Expected Returns", *Review of
+  Financial Studies* 29(1), 2016.

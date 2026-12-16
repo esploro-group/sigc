@@ -47,6 +47,16 @@ the panel model from [#4](https://github.com/esploro-group/sigc/issues/4).
 | [#32](https://github.com/esploro-group/sigc/issues/32) pysigc: backtest pandas and Polars DataFrames directly; wheels built in CI | M |
 | [#33](https://github.com/esploro-group/sigc/issues/33) `sigc fmt` and formatting, rename and references in `sigc-lsp` | M |
 
+## AI-native research
+
+[docs/ai-native.md](ai-native.md) describes the direction: an agent that researches strategies
+with sigc has every backtest counted, overfitting measured from that count, a holdout it cannot
+peek at, and provenance on every result. Research sessions in the MCP server are the first piece;
+the rest is tracked under the
+[`ai-native`](https://github.com/esploro-group/sigc/issues?q=is%3Aopen+label%3Aai-native) label
+([#77](https://github.com/esploro-group/sigc/issues/77) to
+[#88](https://github.com/esploro-group/sigc/issues/88)).
+
 ## Later: point-in-time universes and scale
 
 [Milestone](https://github.com/esploro-group/sigc/milestone/3)
