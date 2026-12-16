@@ -47,7 +47,7 @@ sigc is pre-release. The compiler, the look-ahead check, the CLI, the MCP server
 
 - Cross-sectional operators (`zscore`, `rank`, `winsor`, `demean`) run down each asset's full history instead of across assets on each date, so they read future data ([#4](https://github.com/esploro-group/sigc/issues/4)). The compile-time check does not catch this because it happens in the runtime.
 - Results depend on the column order of the price file. Reversing the five columns of the quickstart's sample file changes its Sharpe ratio from 1.46 to -2.31 ([#5](https://github.com/esploro-group/sigc/issues/5)).
-- Positional and `params` arguments are ignored ([#1](https://github.com/esploro-group/sigc/issues/1)), and the `portfolio` block is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)).
+- The `portfolio` block is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)).
 - If a strategy's data file is missing, `sigc run` backtests synthetic prices instead of failing, and only logs a warning ([#9](https://github.com/esploro-group/sigc/issues/9)).
 - There are no releases yet. Build from source as below. `install.sh` does not work until there is a release ([#6](https://github.com/esploro-group/sigc/issues/6)), and `sigc` 0.1.0 on crates.io is older than this repository ([#7](https://github.com/esploro-group/sigc/issues/7)).
 
@@ -109,7 +109,7 @@ Node Graph:
   #3: Winsor { lower: 0.05, upper: 0.95 } [#2] -> Float64
 ```
 
-> **Known limitation.** Window and period arguments are currently applied only when written as literal keyword arguments, such as `ret(prices, periods=10)`. Positional values (`ret(prices, 10)`) and names from a `params` block in those positions are silently ignored ([#1](https://github.com/esploro-group/sigc/issues/1)). The `portfolio` block is not read: `long_short` uses a fixed 20% for each side whatever you write, and the backtest date range is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)). See [Status](#status) for the rest.
+> **Known limitation.** The `portfolio` block is not read: `long_short` uses a fixed 20% for each side whatever you write, and the backtest date range is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)). See [Status](#status) for the rest.
 
 The [strategy library](strategies/) has 23 example strategies across momentum, mean reversion, volatility, statistical arbitrage, technical and multi-factor styles. The [operator reference](https://docs.esploro.group/sigc/operators/) documents 67 operators.
 
