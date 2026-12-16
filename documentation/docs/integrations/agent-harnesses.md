@@ -5,13 +5,15 @@ agent writes a `.sig` strategy, checks it, backtests it inside a research sessio
 holdout, and reports the deflated Sharpe ratio with the number of trials. You do not have to
 explain any of that to it: the plugin's skills and the MCP server's instructions do.
 
+## What you get
+
 | Harness | What you get | Setup |
 |---|---|---|
 | Claude Code | MCP server, three skills, `/sigc:research` and `/sigc:doctor` | [Plugin](#claude-code) |
-| OpenAI Codex CLI | MCP server and the same skills | [Plugin or `config.toml`](#openai-codex-cli) |
+| OpenAI Codex CLI | MCP server and the same skills | [Plugin or `config.toml`](#codex) |
 | Cursor | MCP server | [`.cursor/mcp.json`](#cursor) |
-| Gemini CLI, Antigravity CLI | MCP server | [`gemini mcp add`](#gemini-cli-and-antigravity-cli) |
-| VS Code agent mode | MCP server | [`.vscode/mcp.json`](#vs-code-agent-mode) |
+| Gemini CLI, Antigravity CLI | MCP server | [`gemini mcp add`](#gemini-cli) |
+| VS Code agent mode | MCP server | [`.vscode/mcp.json`](#other-mcp-clients-vs-code-agent-mode) |
 
 Harnesses without skills get the same workflow from the MCP server's instructions; you can also
 paste the [project snippet](#a-snippet-for-your-projects-agentsmd) into your project.
@@ -41,14 +43,14 @@ From your shell:
 
 ```bash
 claude plugin marketplace add esploro-group/sigc
-claude plugin install sigc@esploro-sigc
+claude plugin install sigc@sigc
 ```
 
 or inside a session:
 
 ```text
 /plugin marketplace add esploro-group/sigc
-/plugin install sigc@esploro-sigc
+/plugin install sigc@sigc
 ```
 
 The marketplace is the sigc repository itself (`.claude-plugin/marketplace.json`); nothing is
@@ -72,7 +74,7 @@ is enough. Relative paths in tool calls resolve against your project directory.
 To try a local checkout of the plugin without installing it: `claude --plugin-dir /path/to/sigc`.
 To add only the MCP server, without skills: `claude mcp add sigc -- sigc mcp`.
 
-## OpenAI Codex CLI
+## Codex
 
 ### Plugin (MCP server and skills)
 
@@ -80,7 +82,7 @@ Codex reads the same marketplace file:
 
 ```bash
 codex plugin marketplace add esploro-group/sigc
-codex plugin add sigc@esploro-sigc
+codex plugin add sigc@sigc
 ```
 
 This installs the `sigc` MCP server and the `sigc-research`, `sigc-write` and `sigc-review`
@@ -121,6 +123,30 @@ The `AGENTS.md` at the root of the sigc repository tells agents how to build and
 itself. It is not a guide to using sigc for research. For that, use the skills above, or paste
 the snippet below into your own project's `AGENTS.md`.
 
+### A snippet for your project's AGENTS.md
+
+For harnesses that do not load the sigc skills, this gives an agent the rules. It is the short
+form of the `sigc-research` skill.
+
+```markdown
+## Researching trading signals with sigc
+
+Use the sigc MCP tools. Never write your own backtester.
+
+1. Before any backtest, call `start_session` with a one-line `hypothesis` and a `holdout_start`
+   date (about the last quarter of the data; `2024-04-01` for the bundled sample). Pass its
+   `session_id` to every `run_backtest`. Do not start a new session to reset the count.
+2. Write strategies to `.sig` files. Learn the syntax from `language_reference`,
+   `explain_operator` and `get_example`. Call `check_strategy` until it compiles; that is free.
+   Omit the `backtest from .. to ..` line so the holdout is excluded automatically.
+3. Decide a budget of about 5 to 10 variants before you start; each backtest is a counted trial.
+4. Quote `session_report`'s deflated Sharpe ratio with the trial count, not the best raw Sharpe.
+   Below 0.95 it is not evidence.
+5. Call `unseal_holdout` once, for the final strategy, and report the result whatever it is.
+6. Say what the data was. The `sample` dataset only exercises the toolchain. Treat refusals
+   (look-ahead bias, holdout overlap, unsupported features) as findings: fix the cause.
+```
+
 ## Cursor
 
 `.cursor/mcp.json` in your project (or `~/.cursor/mcp.json` for every project):
@@ -140,7 +166,7 @@ the snippet below into your own project's `AGENTS.md`.
 Cursor has no sigc rules file yet; add the [project snippet](#a-snippet-for-your-projects-agentsmd)
 to your project's rules or `AGENTS.md`.
 
-## Gemini CLI and Antigravity CLI
+## Gemini CLI
 
 Gemini CLI (user scope; omit `-s user` to add it to the project's `.gemini/settings.json`):
 
@@ -166,46 +192,6 @@ Google has replaced Gemini CLI with Antigravity CLI for most accounts. Antigravi
 servers in `~/.gemini/config/mcp_config.json` (or `.agents/mcp_config.json` in a workspace), with
 the same `mcpServers` shape, and `agy mcp add sigc sigc mcp` adds it from the shell. See the
 [Antigravity MCP docs](https://antigravity.google/docs/mcp/).
-
-## VS Code agent mode
-
-`.vscode/mcp.json` in your workspace:
-
-```json
-{
-  "servers": {
-    "sigc": {
-      "type": "stdio",
-      "command": "sigc",
-      "args": ["mcp", "--root", "${workspaceFolder}"]
-    }
-  }
-}
-```
-
-## A snippet for your project's AGENTS.md
-
-For harnesses that do not load the sigc skills, this gives an agent the rules. It is the short
-form of the `sigc-research` skill.
-
-```markdown
-## Researching trading signals with sigc
-
-Use the sigc MCP tools. Never write your own backtester.
-
-1. Before any backtest, call `start_session` with a one-line `hypothesis` and a `holdout_start`
-   date (about the last quarter of the data; `2024-04-01` for the bundled sample). Pass its
-   `session_id` to every `run_backtest`. Do not start a new session to reset the count.
-2. Write strategies to `.sig` files. Learn the syntax from `language_reference`,
-   `explain_operator` and `get_example`. Call `check_strategy` until it compiles; that is free.
-   Omit the `backtest from .. to ..` line so the holdout is excluded automatically.
-3. Decide a budget of about 5 to 10 variants before you start; each backtest is a counted trial.
-4. Quote `session_report`'s deflated Sharpe ratio with the trial count, not the best raw Sharpe.
-   Below 0.95 it is not evidence.
-5. Call `unseal_holdout` once, for the final strategy, and report the result whatever it is.
-6. Say what the data was. The `sample` dataset only exercises the toolchain. Treat refusals
-   (look-ahead bias, holdout overlap, unsupported features) as findings: fix the cause.
-```
 
 ## Worked example
 
@@ -302,6 +288,22 @@ would no longer be honest research`), so the count cannot be quietly extended.
 | `refused: the strategy's backtest range ... reaches into the sealed holdout` | Remove the `backtest from .. to ..` line, or end it before `holdout_start`. Refused runs are not counted. |
 | A backtest times out | Raise the harness's tool timeout (`tool_timeout_sec` in Codex, `timeout` in Gemini CLI). |
 | Where are the ledgers? | `<root>/.sigc/ledger/<session_id>.jsonl`, or `$SIGC_LEDGER_DIR`. Commit them with the strategy they produced. |
+
+## Other MCP clients: VS Code agent mode
+
+`.vscode/mcp.json` in your workspace:
+
+```json
+{
+  "servers": {
+    "sigc": {
+      "type": "stdio",
+      "command": "sigc",
+      "args": ["mcp", "--root", "${workspaceFolder}"]
+    }
+  }
+}
+```
 
 ## What is next
 

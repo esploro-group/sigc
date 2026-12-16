@@ -3,11 +3,17 @@
   "displayName": "sigc",
   "description": "Research trading signals honestly with sigc: write .sig strategies, catch look-ahead bias at compile time, and backtest inside research sessions that count every trial, deflate the Sharpe ratio and keep a holdout sealed.",
   "author": {
-    "name": "Esploro Group",
-    "url": "https://github.com/esploro-group"
+    "name": "Esploro Group"
   },
-  "homepage": "https://github.com/esploro-group/sigc/blob/main/documentation/docs/integrations/agent-harnesses.md",
+  "homepage": "https://github.com/esploro-group/sigc",
   "repository": "https://github.com/esploro-group/sigc",
   "license": "MIT OR Apache-2.0",
-  "keywords": ["quant", "backtesting", "trading-signals", "mcp", "deflated-sharpe", "research"]
+  "keywords": [
+    "quant",
+    "backtesting",
+    "trading-signals",
+    "mcp",
+    "deflated-sharpe",
+    "research"
+  ]
 }
