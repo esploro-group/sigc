@@ -614,6 +614,72 @@ mod tests {
         }
     }
 
+    /// Element-by-element comparison to 1e-12, with the input vector in the message.
+    fn assert_adjusted_close(name: &str, input: &[f64], actual: &[f64], expected: &[f64]) {
+        assert_eq!(actual.len(), expected.len(), "{name}: length, p={input:?}");
+        for (i, (&a, &e)) in actual.iter().zip(expected).enumerate() {
+            assert!(
+                approx(a, e, 1e-12),
+                "{name}: index {i} for p={input:?}: got {a}, expected {e}"
+            );
+        }
+    }
+
+    // Reference values below come from statsmodels 0.14.6 (numpy 2.4.6):
+    //   from statsmodels.stats.multitest import multipletests
+    //   multipletests(p, alpha=0.05, method="holm")[1]
+    //   multipletests(p, alpha=0.05, method="fdr_by")[1]
+
+    #[test]
+    fn holm_matches_reference_unsorted_input() {
+        // p = [0.01, 0.04, 0.03, 0.005]
+        // multipletests(p, method="holm")[1] -> [0.03, 0.06, 0.06, 0.02]
+        let p = [0.01, 0.04, 0.03, 0.005];
+        let expected = [0.03, 0.06, 0.06, 0.02];
+        assert_adjusted_close("holm", &p, &holm_adjust(&p), &expected);
+    }
+
+    #[test]
+    fn bhy_matches_reference_unsorted_input() {
+        // p = [0.01, 0.04, 0.03, 0.005]
+        // multipletests(p, method="fdr_by")[1]
+        //   -> [1/24, 1/12, 1/12, 1/24]
+        let p = [0.01, 0.04, 0.03, 0.005];
+        let expected = [
+            0.04166666666666666,
+            0.08333333333333331,
+            0.08333333333333331,
+            0.04166666666666666,
+        ];
+        assert_adjusted_close("bhy", &p, &bhy_adjust(&p), &expected);
+    }
+
+    #[test]
+    fn holm_and_bhy_match_reference_ties_and_cap() {
+        // p = [1, 0.01, 0.01, 0.8]: ties, a p-value of 1 and capping at 1.
+        // multipletests(p, method="holm")[1]   -> [1.0, 0.04, 0.04, 1.0]
+        // multipletests(p, method="fdr_by")[1] -> [1.0, 1/24, 1/24, 1.0]
+        let p = [1.0, 0.01, 0.01, 0.8];
+        let holm = [1.0, 0.04, 0.04, 1.0];
+        let bhy = [1.0, 0.04166666666666666, 0.04166666666666666, 1.0];
+        assert_adjusted_close("holm", &p, &holm_adjust(&p), &holm);
+        assert_adjusted_close("bhy", &p, &bhy_adjust(&p), &bhy);
+    }
+
+    #[test]
+    fn holm_and_bhy_match_reference_all_equal() {
+        // p = [0.2, 0.2, 0.2]
+        // multipletests(p, method="holm")[1]   -> [0.6, 0.6, 0.6]
+        //   (3 * 0.2 = 0.6; statsmodels prints 0.6000000000000001)
+        // multipletests(p, method="fdr_by")[1] -> [11/30, 11/30, 11/30]
+        //   (c(3) = 1 + 1/2 + 1/3 = 11/6; 11/6 * 0.2 = 0.36666666666666664)
+        let p = [0.2, 0.2, 0.2];
+        let holm = [0.6000000000000001; 3];
+        let bhy = [0.36666666666666664; 3];
+        assert_adjusted_close("holm", &p, &holm_adjust(&p), &holm);
+        assert_adjusted_close("bhy", &p, &bhy_adjust(&p), &bhy);
+    }
+
     #[test]
     fn permutation_pvalue_small_for_strong_signal() {
         let r: Vec<f64> = (0..100).map(|i| 0.01 + 0.001 * (i % 3) as f64).collect();
