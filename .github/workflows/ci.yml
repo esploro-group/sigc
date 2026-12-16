@@ -85,6 +85,9 @@ jobs:
   build-release:
     name: Build Release
     runs-on: ${{ matrix.os }}
+    # The x86_64 macOS build cross-compiles on an Apple-silicon runner and takes
+    # 11-13 minutes; leave headroom so it isn't cancelled mid-build.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
