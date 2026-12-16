@@ -34,6 +34,15 @@ jobs:
       - name: CLI + MCP smoke test
         run: scripts/smoke.sh
 
+  plugin:
+    name: Agent plugin manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check plugin manifests and skills
+        run: python3 scripts/check-plugin.py
+
   python:
     name: Python bindings
     runs-on: ubuntu-latest
