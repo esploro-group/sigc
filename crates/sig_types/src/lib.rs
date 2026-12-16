@@ -332,7 +332,8 @@ pub struct BacktestMetrics {
     pub calmar_ratio: f64,
     /// Win rate (% of positive days)
     pub win_rate: f64,
-    /// Average win / average loss
+    /// Gross profit / gross loss (sum of winning period returns divided by the
+    /// absolute sum of losing ones). 0.0 when there are no losing periods.
     pub profit_factor: f64,
 }
 
