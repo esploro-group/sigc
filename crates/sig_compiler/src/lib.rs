@@ -140,6 +140,7 @@ impl Compiler {
                 compiler_version: env!("CARGO_PKG_VERSION").to_string(),
                 parameters,
                 data_sources,
+                portfolio: lowering.portfolio,
             },
         })
     }
@@ -163,6 +164,17 @@ struct UserFunction {
 struct UserMacro {
     params: Vec<ast::MacroParam>,
     body: Vec<ast::Spanned<ast::MacroStatement>>,
+}
+
+/// Whether `s` looks like an ISO date, `YYYY-MM-DD`.
+fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
 }
 
 /// How a built-in function takes its arguments: `data` inputs first (`None`
@@ -235,6 +247,8 @@ struct IrLowering {
     consts: HashMap<String, f64>,
     /// `params:` values in declaration order.
     params: Vec<(String, f64)>,
+    /// The lowered `portfolio` block.
+    portfolio: Option<sig_types::PortfolioSpec>,
     nodes: Vec<IrNode>,
     outputs: Vec<u64>,
     next_id: u64,
@@ -253,6 +267,7 @@ impl IrLowering {
             source: source.to_string(),
             consts: HashMap::new(),
             params: Vec::new(),
+            portfolio: None,
             nodes: Vec::new(),
             outputs: Vec::new(),
             next_id: 0,
@@ -348,6 +363,168 @@ impl IrLowering {
             self.lower_signal_block(&signal.node)?;
         }
 
+        match program.portfolios.as_slice() {
+            [] => {}
+            [portfolio] => self.lower_portfolio(portfolio)?,
+            [_, second, ..] => {
+                return Err(self.error_at(
+                    second.span.clone(),
+                    "only one portfolio block per program is supported",
+                ))
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Lower a `portfolio` block. The runtime can trade exactly one shape:
+    /// `<signal>.long_short(top, bottom)`, rebalanced every bar, with no
+    /// costs. Anything else is an error rather than being silently ignored.
+    fn lower_portfolio(&mut self, block: &ast::Spanned<ast::PortfolioBlock>) -> Result<()> {
+        let p = &block.node;
+        let unsupported =
+            |what: &str| format!("portfolio '{}': {} is not supported yet", p.name, what);
+
+        if let Some(costs) = &p.costs {
+            return Err(self.error_at(
+                costs.span.clone(),
+                &unsupported("`costs` (backtests are frictionless)"),
+            ));
+        }
+
+        let ast::Expr::MethodCall {
+            object,
+            method,
+            args,
+            kwargs,
+        } = &p.weights.node
+        else {
+            return Err(self.error_at(
+                p.weights.span.clone(),
+                &format!(
+                    "portfolio '{}': weights must be `<signal>.long_short(top, bottom)`",
+                    p.name
+                ),
+            ));
+        };
+        if method != "long_short" {
+            return Err(self.error_at(
+                p.weights.span.clone(),
+                &unsupported(&format!("the weighting method '{}'", method)),
+            ));
+        }
+        let settings = self.bind_settings("long_short", &["top", "bottom"], args, kwargs)?;
+        let long_pct = settings.get("top").copied().unwrap_or(0.2);
+        let short_pct = settings.get("bottom").copied().unwrap_or(0.2);
+        for (name, v) in [("top", long_pct), ("bottom", short_pct)] {
+            if !(v > 0.0 && v <= 1.0) {
+                return Err(self.error_at(
+                    p.weights.span.clone(),
+                    &format!(
+                        "portfolio '{}': long_short {} must be in (0, 1], got {}",
+                        p.name, name, v
+                    ),
+                ));
+            }
+        }
+        if long_pct + short_pct > 1.0 {
+            return Err(self.error_at(
+                p.weights.span.clone(),
+                &format!(
+                    "portfolio '{}': long_short top + bottom must be at most 1, got {}",
+                    p.name,
+                    long_pct + short_pct
+                ),
+            ));
+        }
+
+        // `long_short` ranks across assets itself, so a monotone ranking
+        // wrapper (`rank(x)`, `rank_pct(x)`) does not change the result.
+        let mut signal = &object.node;
+        while let ast::Expr::Call { func, args, kwargs } = signal {
+            if (func == "rank" || func == "rank_pct") && args.len() == 1 && kwargs.is_empty() {
+                signal = &args[0].node;
+            } else {
+                break;
+            }
+        }
+        let id = self.lower_expr(signal)?;
+        self.check_point_in_time(&p.name, id)?;
+        let output = match self.outputs.iter().position(|o| *o == id) {
+            Some(i) => i,
+            None => {
+                self.outputs.push(id);
+                self.outputs.len() - 1
+            }
+        };
+
+        let (mut start_date, mut end_date) = (None, None);
+        if let Some(bt) = &p.backtest {
+            let cfg = &bt.node;
+            if !cfg.rebal.is_empty() && cfg.rebal != "1d" && cfg.rebal != "daily" {
+                return Err(self.error_at(
+                    bt.span.clone(),
+                    &unsupported(&format!(
+                        "rebal={} (the backtest rebalances every bar)",
+                        cfg.rebal
+                    )),
+                ));
+            }
+            if let Some(b) = &cfg.benchmark {
+                return Err(
+                    self.error_at(bt.span.clone(), &unsupported(&format!("benchmark={}", b)))
+                );
+            }
+            for d in [&cfg.from_date, &cfg.to_date] {
+                if !d.is_empty() && !is_iso_date(d) {
+                    return Err(self.error_at(
+                        bt.span.clone(),
+                        &format!(
+                            "portfolio '{}': '{}' is not a date (use YYYY-MM-DD)",
+                            p.name, d
+                        ),
+                    ));
+                }
+            }
+            if !cfg.from_date.is_empty() && !cfg.to_date.is_empty() && cfg.from_date > cfg.to_date {
+                return Err(self.error_at(
+                    bt.span.clone(),
+                    &format!(
+                        "portfolio '{}': backtest starts ({}) after it ends ({})",
+                        p.name, cfg.from_date, cfg.to_date
+                    ),
+                ));
+            }
+            start_date = Some(cfg.from_date.clone()).filter(|d| !d.is_empty());
+            end_date = Some(cfg.to_date.clone()).filter(|d| !d.is_empty());
+        }
+
+        self.portfolio = Some(sig_types::PortfolioSpec {
+            name: p.name.clone(),
+            output,
+            long_pct,
+            short_pct,
+            start_date,
+            end_date,
+        });
+        Ok(())
+    }
+
+    /// Look-ahead-bias check: a traded or emitted signal must be
+    /// point-in-time safe. If it transitively reads any future bar, reject
+    /// it at compile time rather than letting the backtest silently report
+    /// an unattainable result.
+    fn check_point_in_time(&self, name: &str, id: u64) -> Result<()> {
+        let peek = self.peek.get(&id).copied().unwrap_or(0);
+        if peek > 0 {
+            return Err(SigcError::Type(format!(
+                "look-ahead bias: signal '{}' reads {} bar(s) of future data. \
+                 A forward-looking operator (e.g. lag/ret/delta with a negative \
+                 period) references bars not yet observable at decision time. \
+                 Emitted signals must be point-in-time safe (peek <= 0).",
+                name, peek
+            )));
+        }
         Ok(())
     }
 
@@ -372,20 +549,7 @@ impl IrLowering {
         }
 
         if let Some(id) = last_emit {
-            // Look-ahead-bias check: an emitted signal must be point-in-time
-            // safe. If it transitively reads any future bar, reject at compile
-            // time rather than letting the backtest silently report an
-            // unattainable result.
-            let peek = self.peek.get(&id).copied().unwrap_or(0);
-            if peek > 0 {
-                return Err(SigcError::Type(format!(
-                    "look-ahead bias: signal '{}' reads {} bar(s) of future data. \
-                     A forward-looking operator (e.g. lag/ret/delta with a negative \
-                     period) references bars not yet observable at decision time. \
-                     Emitted signals must be point-in-time safe (peek <= 0).",
-                    signal.name, peek
-                )));
-            }
+            self.check_point_in_time(&signal.name, id)?;
             self.symbols.insert(signal.name.clone(), id);
             self.outputs.push(id);
         }

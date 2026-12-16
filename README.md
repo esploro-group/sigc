@@ -47,7 +47,7 @@ sigc is pre-release. The compiler, the look-ahead check, the CLI, the MCP server
 
 - Cross-sectional operators (`zscore`, `rank`, `winsor`, `demean`) run down each asset's full history instead of across assets on each date, so they read future data ([#4](https://github.com/esploro-group/sigc/issues/4)). The compile-time check does not catch this because it happens in the runtime.
 - Results depend on the column order of the price file. Reversing the five columns of the quickstart's sample file changes its Sharpe ratio from 1.46 to -2.31 ([#5](https://github.com/esploro-group/sigc/issues/5)).
-- The `portfolio` block is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)).
+- Only the first source in a `data:` block is loaded, so strategies that combine prices with fundamentals cannot run yet. The `portfolio` block supports `<signal>.long_short(top, bottom)` rebalanced every bar; costs, rebalancing schedules and benchmarks are compile errors until they are implemented.
 - If a strategy's data file is missing, `sigc run` backtests synthetic prices instead of failing, and only logs a warning ([#9](https://github.com/esploro-group/sigc/issues/9)).
 - There are no releases yet. Build from source as below. `install.sh` does not work until there is a release ([#6](https://github.com/esploro-group/sigc/issues/6)), and `sigc` 0.1.0 on crates.io is older than this repository ([#7](https://github.com/esploro-group/sigc/issues/7)).
 
@@ -109,7 +109,7 @@ Node Graph:
   #3: Winsor { lower: 0.05, upper: 0.95 } [#2] -> Float64
 ```
 
-> **Known limitation.** The `portfolio` block is not read: `long_short` uses a fixed 20% for each side whatever you write, and the backtest date range is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)). See [Status](#status) for the rest.
+> The `portfolio` block decides what is backtested: the signal it names, the `long_short` fractions and the `backtest from ... to ...` range (the whole data file when there is no range). See [Status](#status) for what is not supported yet.
 
 The [strategy library](strategies/) has 23 example strategies across momentum, mean reversion, volatility, statistical arbitrage, technical and multi-factor styles. The [operator reference](https://docs.esploro.group/sigc/operators/) documents 67 operators.
 

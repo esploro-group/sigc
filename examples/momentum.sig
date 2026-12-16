@@ -13,7 +13,9 @@ signal momentum:
   xs  = neutralize(xs, by=sec)
   emit winsor(xs, p=0.01)
 
+// Position caps, transaction costs, rebalancing schedules and benchmarks
+// are not supported by the backtester yet; the portfolio rebalances every
+// bar without costs.
 portfolio longshort:
-  weights = rank(momentum).long_short(top=0.2, bottom=0.2, cap=0.02)
-  costs   = tc.bps(5) + slippage.model("square-root", coef=0.1)
-  backtest rebal=hold benchmark=SPY from 2015-01-01 to 2024-12-31
+  weights = rank(momentum).long_short(top=0.2, bottom=0.2)
+  backtest from 2015-01-01 to 2024-12-31

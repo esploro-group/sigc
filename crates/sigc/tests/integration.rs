@@ -639,6 +639,7 @@ fn test_turnover_calculation() {
                 compiler_version: "0.1.0".to_string(),
                 parameters: vec![],
                 data_sources: vec![],
+                portfolio: None,
             },
         },
         start_date: "2020-01-01".to_string(),

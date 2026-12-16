@@ -11,6 +11,8 @@ signal meanrev:
   z      = -zscore(as_xs(r_fast - r_slow))
   emit clip(z, -3, 3)
 
-portfolio vol_target:
-  weights = scale_vol(meanrev, target_ann_vol=0.1, lookback=252)
-  backtest rebal=5d benchmark=SPY from 2018-01-01 to 2024-12-31
+// Volatility targeting, rebalancing schedules and benchmarks are not
+// supported by the backtester yet; this trades the signal long/short.
+portfolio main:
+  weights = rank(meanrev).long_short(top=0.2, bottom=0.2)
+  backtest from 2018-01-01 to 2024-12-31

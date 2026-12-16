@@ -8,7 +8,7 @@ use std::collections::HashMap;
 /// Version of the IR layout and of the rules that lower source to IR.
 /// Bump it whenever either changes: compiled IR is cached by source hash,
 /// and a cached IR from an older compiler must not be reused.
-pub const IR_FORMAT_VERSION: u32 = 2;
+pub const IR_FORMAT_VERSION: u32 = 3;
 
 /// Data types supported by sigc
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Archive, Serialize, Deserialize)]
@@ -304,6 +304,43 @@ pub struct IrMetadata {
     pub compiler_version: String,
     pub parameters: Vec<ParamDecl>,
     pub data_sources: Vec<DataDecl>,
+    /// The program's `portfolio` block, if it has one.
+    pub portfolio: Option<PortfolioSpec>,
+}
+
+/// What a `portfolio` block asks the backtester to do.
+#[derive(Debug, Clone, PartialEq, Archive, Serialize, Deserialize)]
+pub struct PortfolioSpec {
+    pub name: String,
+    /// Index into `Ir::outputs` of the signal the portfolio trades.
+    pub output: usize,
+    /// Fraction of assets held long (`long_short(top=...)`).
+    pub long_pct: f64,
+    /// Fraction of assets held short (`long_short(bottom=...)`).
+    pub short_pct: f64,
+    /// First date of the backtest (`backtest from ...`), inclusive.
+    pub start_date: Option<String>,
+    /// Last date of the backtest (`... to ...`), inclusive.
+    pub end_date: Option<String>,
+}
+
+impl BacktestPlan {
+    /// The plan a program asks for: the date range of its `portfolio`
+    /// block, or the whole data file when it has none.
+    pub fn for_ir(ir: &Ir) -> Self {
+        let portfolio = ir.metadata.portfolio.as_ref();
+        BacktestPlan {
+            ir: ir.clone(),
+            start_date: portfolio
+                .and_then(|p| p.start_date.clone())
+                .unwrap_or_default(),
+            end_date: portfolio
+                .and_then(|p| p.end_date.clone())
+                .unwrap_or_default(),
+            universe: "default".to_string(),
+            parameters: HashMap::new(),
+        }
+    }
 }
 
 /// Configuration for a backtest run

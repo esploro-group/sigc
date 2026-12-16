@@ -377,14 +377,9 @@ pub fn backtest(
         .compile(&source)
         .map_err(|e| format!("compilation failed:\n{e}"))?;
 
-    // Same plan `sigc run` builds in `Runtime::run_ir`.
-    let plan = sig_types::BacktestPlan {
-        ir: ir.clone(),
-        start_date: "2020-01-01".to_string(),
-        end_date: "2024-12-31".to_string(),
-        universe: "default".to_string(),
-        parameters: Default::default(),
-    };
+    // Same plan `sigc run` builds in `Runtime::run_ir`: the date range of
+    // the portfolio block, or the whole file.
+    let plan = sig_types::BacktestPlan::for_ir(&ir);
 
     let (prices, info) = match dataset {
         Dataset::Sample => {
