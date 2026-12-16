@@ -316,5 +316,10 @@ MCP resources and prompts ([#81](https://github.com/esploro-group/sigc/issues/81
 [#82](https://github.com/esploro-group/sigc/issues/82)),
 `list_sessions` ([#87](https://github.com/esploro-group/sigc/issues/87)) and
 a full session example in Python ([#88](https://github.com/esploro-group/sigc/issues/88)).
+Harness support itself: a Gemini CLI / Antigravity extension ([#93](https://github.com/esploro-group/sigc/issues/93)),
+Cursor rules ([#94](https://github.com/esploro-group/sigc/issues/94)), an eval of skill triggering
+([#95](https://github.com/esploro-group/sigc/issues/95)), Codex-native skill metadata
+([#96](https://github.com/esploro-group/sigc/issues/96)) and a lighter plugin install
+([#97](https://github.com/esploro-group/sigc/issues/97)).
 Issues with the [`ai-native`](https://github.com/esploro-group/sigc/issues?q=is%3Aopen+label%3Aai-native)
 label are open to contributors.
