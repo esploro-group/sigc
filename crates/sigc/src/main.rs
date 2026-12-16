@@ -239,8 +239,6 @@ enum RequestAction {
     Shutdown,
 }
 
-/// Report a response that is not the one asked for. Errors from the daemon
-/// (such as a refused token) become a non-zero exit.
 /// Parses `--trial-sharpe-variance`: a finite number that is not negative.
 fn parse_trial_sharpe_variance(s: &str) -> Result<f64, String> {
     let v: f64 = s.parse().map_err(|_| format!("`{s}` is not a number"))?;
@@ -253,6 +251,8 @@ fn parse_trial_sharpe_variance(s: &str) -> Result<f64, String> {
     }
 }
 
+/// Report a response that is not the one asked for. Errors from the daemon
+/// (such as a refused token) become a non-zero exit.
 fn unexpected_response(response: daemon::Response) -> Result<()> {
     match response {
         daemon::Response::Error { message } => anyhow::bail!("daemon error: {message}"),
