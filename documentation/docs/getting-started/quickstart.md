@@ -68,7 +68,7 @@ sigc run examples/quickstart.sig
 sigc run examples/quickstart.sig -o report.json   # or report.csv
 ```
 
-`sigc run` prints a results section (total and annualised return, Sharpe ratio, maximum drawdown, turnover) and a statistical rigor section (probabilistic Sharpe ratio, permutation p-value, minimum track record length; with `--trials N`, also a deflated Sharpe ratio and a Bonferroni haircut). The rigor statistics are computed correctly from the return series, but the return series itself is affected by the issues above, so treat the output as a demonstration of the report format.
+`sigc run` prints a results section (total and annualised return, Sharpe ratio, maximum drawdown, turnover) and a statistical rigor section (probabilistic Sharpe ratio, permutation p-value, minimum track record length; with `--trials N`, also a Bonferroni haircut, and a deflated Sharpe ratio when you also pass `--trial-sharpe-variance V`, the variance of the trials' per-period Sharpe ratios). The rigor statistics are computed correctly from the return series, but the return series itself is affected by the issues above, so treat the output as a demonstration of the report format.
 
 If the data file is missing, `sigc run` currently falls back to synthetic data instead of failing ([#9](https://github.com/esploro-group/sigc/issues/9)), so watch for a `Falling back to synthetic sample data` warning.
 
