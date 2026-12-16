@@ -1,0 +1,17 @@
+{
+  "name": "esploro-sigc",
+  "description": "The sigc plugin for Claude Code, served from the sigc repository itself.",
+  "owner": {
+    "name": "Esploro Group",
+    "url": "https://github.com/esploro-group"
+  },
+  "plugins": [
+    {
+      "name": "sigc",
+      "source": "./",
+      "description": "Write, check and backtest .sig trading signals through the sigc MCP server, inside research sessions with a trial ledger, a deflated Sharpe ratio and a sealed holdout.",
+      "category": "data-science",
+      "tags": ["quant", "backtesting", "mcp"]
+    }
+  ]
+}
