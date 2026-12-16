@@ -43,6 +43,7 @@ varied. Those numbers are only honest if the tool records them, not if the resea
 | **Research sessions**: a trial ledger, session-level deflation and a sealed holdout | `start_session`, `run_backtest(session_id)`, `session_report`, `unseal_holdout` in `crates/sig_mcp/src/session.rs` |
 | Provenance on every MCP backtest result | `provenance` in the `run_backtest` output |
 | Agent-facing docs | [`llms.txt`](../llms.txt), the README's [For AI agents](../README.md#for-ai-agents) section, the MCP server's instructions |
+| A Claude Code and Codex plugin: the MCP server plus skills for research, writing `.sig` and reviewing results | `.claude-plugin/`, `.mcp.json`, `skills/`; [setup](../documentation/docs/integrations/agent-harnesses.md) |
 
 The backtester evaluates signals on a dates x assets panel: cross-sectional operators work across
 the assets of each date ([#4](https://github.com/esploro-group/sigc/issues/4)), results do not
@@ -155,6 +156,9 @@ read a result an agent reports, ask for the session id and read the report yours
 - The README's [For AI agents](../README.md#for-ai-agents) section is the short agent guide: the
   research workflow, what to quote, and what not to claim.
 - The MCP server's `instructions` carry the same workflow to any MCP client.
+- The skills in [`skills/`](../skills/) (`sigc-research`, `sigc-write`, `sigc-review`) carry it to
+  Claude Code and Codex, through the plugin in [`.claude-plugin/`](../.claude-plugin/). Setup for
+  each harness is in [Coding agents](../documentation/docs/integrations/agent-harnesses.md).
 - [`AGENTS.md`](../AGENTS.md) is for agents that work *on* sigc (build, test, conventions), not for
   agents that use it for research.
 

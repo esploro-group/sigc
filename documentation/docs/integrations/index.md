@@ -8,7 +8,7 @@ sigc integrates with:
 
 | Category | Integrations |
 |----------|--------------|
-| **AI assistants** | [MCP server](mcp.md) (Claude Code, Claude Desktop, Cursor, VS Code, agents) |
+| **AI assistants** | [MCP server](mcp.md) (Claude Code, Claude Desktop, Cursor, VS Code, agents); [coding agents](agent-harnesses.md) (Claude Code and Codex plugin, Cursor, Gemini CLI) |
 | **Languages** | [Python](python.md) |
 | **Data tools** | [DuckDB and Parquet](duckdb.md) |
 | **IDEs** | [VSCode](vscode.md) |
@@ -26,6 +26,15 @@ claude mcp add sigc -- sigc mcp
 ```
 
 [Learn more →](mcp.md)
+
+For Claude Code and Codex there is a plugin that adds research skills on top of the server:
+
+```bash
+claude plugin marketplace add esploro-group/sigc
+claude plugin install sigc@esploro-sigc
+```
+
+[Coding agents →](agent-harnesses.md)
 
 ## Python Integration
 
