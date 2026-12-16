@@ -160,6 +160,24 @@ sigc run strategy.sig --output results.parquet
 └───────────────────────────────────────────────────────────┘
 ```
 
+## How a backtest is computed
+
+What `sigc run` does today, step by step:
+
+1. **Data.** The first source in the `data:` block is the traded price panel: a `date` column and one column per asset. Every other source is loaded too, in the same wide shape, and lined up with the price dates *as of* each date: on each price date, an asset's value is the latest row of that source dated on or before it. An asset the source does not have is missing. A source without a `date` column is an error, and so is one that cannot be loaded.
+2. **Asset order.** Assets are sorted by name before anything is computed. No result depends on the order of the columns in your files.
+3. **Signals.** Time-series operators (`ret`, `lag`, `rolling_mean`, `ema`, ...) run down each asset's history and use only past and current values. Cross-sectional operators (`rank`, `rank_pct`, `zscore`, `demean`, `scale`, `winsor`, `quantile`, `bucket`, `median`, `mad`, `neutralize`) run across the assets of each date and use only that date's values. Missing values (for example during a look-back warm-up) are left out of the cross-section and stay missing.
+4. **Weights.** On each date, the signal the `portfolio` block names is turned into long/short weights:
+    - assets with a missing signal get no position and are not ranked;
+    - with fewer than two signals, or when every signal is equal, the book is flat;
+    - the long book has `ceil(n * top)` slots of `1 / slots` each, filled from the highest signal down, where `n` is the number of assets with a signal; the short book has `ceil(n * bottom)` slots of `-1 / slots`, filled from the lowest up, and never more than the assets the long book leaves;
+    - assets tied at the edge of a book share its remaining slots equally, so a tie is never broken by column position.
+5. **Returns.** Weights set on one date earn the next bar's returns.
+
+The operator conventions: `rank` and `rank_pct` give average ranks scaled to 0..1 (0.5 when only one asset has a value); `zscore` uses the sample standard deviation and gives 0 when every value is equal; `scale` divides by the sum of absolute values; `winsor(x, p)` and `quantile(x, q)` use linearly interpolated quantiles of the date's cross-section; `bucket(x, n)` numbers buckets 1 to `n` from the lowest; `neutralize(x, by=g)` subtracts the mean of each group of assets with the same `g` on that date.
+
+The test suite checks the two properties that matter most for trusting a number: changing any data after a date does not change any signal or weight on or before it, for every cross-sectional operator and the common time-series ones (`crates/sigc/tests/panel.rs`); and shuffling the price file's columns gives identical returns.
+
 ## Key Concepts
 
 ### Point-in-Time

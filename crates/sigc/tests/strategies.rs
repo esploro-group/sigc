@@ -274,10 +274,9 @@ portfolio main:
 
 /// Strategies that use a fundamentals or market file which is not in the
 /// repository (`data/roe.csv`, `data/market.csv`, ...) as a second `data:`
-/// source. They compile, but cannot run on the bundled data, and the runtime
-/// loads only the first data source for now (#3).
+/// source. They compile, but cannot run on the bundled data: the runtime
+/// loads every `data:` source, and fails with the missing file's name.
 const NEEDS_FIXTURES: &[&str] = &[
-    "momentum/cross_sectional_momentum.sig",
     "momentum/momentum_quality.sig",
     "multi_factor/defensive_equity.sig",
     "multi_factor/fama_french.sig",
@@ -333,7 +332,7 @@ fn test_every_strategy_with_available_data_runs() {
                 ran += 1;
             }
             Err(e) => {
-                let missing_data = e.to_string().contains("was not loaded");
+                let missing_data = e.to_string().contains("failed to load data source");
                 assert!(missing_data, "{rel} failed to run: {e}");
                 failed.push(rel);
             }
@@ -343,5 +342,5 @@ fn test_every_strategy_with_available_data_runs() {
         failed, NEEDS_FIXTURES,
         "strategies that cannot run changed; update NEEDS_FIXTURES"
     );
-    assert!(ran >= 15, "only {ran} strategies ran");
+    assert!(ran >= 16, "only {ran} strategies ran");
 }

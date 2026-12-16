@@ -1145,6 +1145,12 @@ impl Operator {
     ///     (positive `k` looks back and is safe; negative `k` is a *lead*).
     ///   - `ret(x, n)` / `delta(x, n)` read `x[t]` and `x[t-n]`; the future
     ///     horizon they add is `max(0, -n)` (safe for `n > 0`).
+    ///
+    /// Cross-sectional operators (`rank`, `zscore`, `demean`, ...) are shift
+    /// `0` because the runtime evaluates them across the assets of each date
+    /// (`sig_runtime::panel_exec`), never along time; the runtime test
+    /// `crates/sigc/tests/panel.rs` checks that no operator's value at a date
+    /// moves when later data changes.
     pub fn temporal_shift(&self) -> i64 {
         match self {
             Operator::Lag { periods } => -(*periods as i64),
