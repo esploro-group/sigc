@@ -15,8 +15,8 @@ Comment on an issue to claim it; [CONTRIBUTING.md](../CONTRIBUTING.md) has the d
 
 [Milestone](https://github.com/esploro-group/sigc/milestone/1)
 
-Today the backtester does not compute what the language describes, so `sigc run` numbers are not
-meaningful (see the README's Status section). 0.2 fixes that and ships the first release.
+The panel execution model ([#4](https://github.com/esploro-group/sigc/issues/4), [#5](https://github.com/esploro-group/sigc/issues/5)), the `portfolio` block ([#3](https://github.com/esploro-group/sigc/issues/3)), argument binding
+([#1](https://github.com/esploro-group/sigc/issues/1), [#2](https://github.com/esploro-group/sigc/issues/2)) and the data-loading fix ([#9](https://github.com/esploro-group/sigc/issues/9)) have landed; 0.2 still needs macros, provenance and the first release.
 
 | Area | Issues |
 |---|---|

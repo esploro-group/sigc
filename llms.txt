@@ -1,6 +1,6 @@
 # sigc
 
-> sigc is a compiler and backtester for a small, typed language for quantitative trading signals (`.sig` files), written in Rust, with an MCP server (`sigc mcp`), a CLI and Python bindings. Look-ahead bias is a compile error. Research sessions count every backtest an agent runs, deflate the best Sharpe ratio by that count, and keep a holdout sealed until the end. sigc is pre-release: backtest numbers are not yet reliable (see "Known limits"), and nothing it produces is investment advice.
+> sigc is a compiler and backtester for a small, typed language for quantitative trading signals (`.sig` files), written in Rust, with an MCP server (`sigc mcp`), a CLI and Python bindings. Look-ahead bias is a compile error. Research sessions count every backtest an agent runs, deflate the best Sharpe ratio by that count, and keep a holdout sealed until the end. sigc is pre-release (see "Known limits"), and nothing it produces is investment advice.
 
 ## Rules for agents doing research with sigc
 
@@ -37,9 +37,10 @@
 
 ## Known limits
 
-- Cross-sectional operators (`zscore`, `rank`, `winsor`, `demean`) currently run down each asset's history, not across assets: https://github.com/esploro-group/sigc/issues/4
-- Results depend on the column order of the price file: https://github.com/esploro-group/sigc/issues/5
-- Only the first `data:` source is loaded; costs, rebalancing schedules and benchmarks are not supported and are compile errors.
+- Costs, rebalancing schedules and benchmarks are not supported and are compile errors; portfolios rebalance every bar with no costs: https://github.com/esploro-group/sigc/issues/29
+- Secondary `data:` sources (fundamentals, sectors) are used as of their `date` column, with no separate availability date yet: https://github.com/esploro-group/sigc/issues/28
+- User-defined macros are parsed but not expanded: https://github.com/esploro-group/sigc/issues/26
+- How a backtest is computed (panel evaluation, asset order, ties, missing values): https://github.com/esploro-group/sigc/blob/main/documentation/docs/backtesting/index.md#how-a-backtest-is-computed
 
 ## Optional
 

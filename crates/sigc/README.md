@@ -2,7 +2,7 @@
 
 The command-line interface for sigc, a typed signal language and Rust runtime for cross-sectional strategies.
 
-**Pre-release.** The backtester does not yet compute what the language describes, so the backtest numbers it prints are not meaningful. See the [status section](https://github.com/esploro-group/sigc#status) of the repository README.
+**Pre-release.** There are no releases yet, and some of the language is not implemented. See the [status section](https://github.com/esploro-group/sigc#status) of the repository README.
 
 ## Overview
 

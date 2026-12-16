@@ -5,8 +5,8 @@ Run the bundled example, see the look-ahead check reject a leaky signal, and loo
 !!! tip "Prerequisites"
     [Build and install sigc](installation.md) first. Run the commands below from the root of your clone, because the example's data path is relative to it.
 
-!!! warning "The backtest numbers are not meaningful yet"
-    The backtester does not yet compute what the language describes. Cross-sectional operators such as `zscore` and `rank` read future data ([#4](https://github.com/esploro-group/sigc/issues/4)), results depend on the column order of the price file ([#5](https://github.com/esploro-group/sigc/issues/5)), and the `portfolio` block is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)). Use the steps below to see the tool working, not to judge a strategy.
+!!! note "Sample data"
+    The bundled sample is 5 tickers over 105 trading days. It is enough to see the tool work, not to judge a strategy: bring a longer, wider panel for that.
 
 ## Step 1: Look at the example
 
@@ -68,7 +68,7 @@ sigc run examples/quickstart.sig
 sigc run examples/quickstart.sig -o report.json   # or report.csv
 ```
 
-`sigc run` prints a results section (total and annualised return, Sharpe ratio, maximum drawdown, turnover) and a statistical rigor section (probabilistic Sharpe ratio, permutation p-value, minimum track record length; with `--trials N`, also a Bonferroni haircut, and a deflated Sharpe ratio when you also pass `--trial-sharpe-variance V`, the variance of the trials' per-period Sharpe ratios). The rigor statistics are computed correctly from the return series, but the return series itself is affected by the issues above, so treat the output as a demonstration of the report format.
+`sigc run` prints a results section (total and annualised return, Sharpe ratio, maximum drawdown, turnover) and a statistical rigor section (probabilistic Sharpe ratio, permutation p-value, minimum track record length; with `--trials N`, also a Bonferroni haircut, and a deflated Sharpe ratio when you also pass `--trial-sharpe-variance V`, the variance of the trials' per-period Sharpe ratios). On the bundled sample these numbers show the report format; they say nothing about the strategy.
 
 If the data file is missing, `sigc run` fails with an error that names the path. To try a strategy without data, pass `--synthetic`: it backtests a deterministic random walk and the report says so.
 

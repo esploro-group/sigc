@@ -3,7 +3,7 @@
 There are no prebuilt binaries or packages for sigc yet, so you build it from source. This takes 10 to 30 minutes the first time, depending on the machine.
 
 !!! warning "Pre-release"
-    sigc builds and runs, but the backtester does not yet compute what the language describes, so the backtest numbers it prints are not meaningful. See the [status section of the README](https://github.com/esploro-group/sigc#status) and issues [#4](https://github.com/esploro-group/sigc/issues/4) and [#5](https://github.com/esploro-group/sigc/issues/5).
+    There are no releases yet, and some of the language is not implemented. See the [status section of the README](https://github.com/esploro-group/sigc#status).
 
 ## Prerequisites
 
