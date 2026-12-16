@@ -218,6 +218,11 @@ enum Commands {
         /// (defaults to the current directory)
         #[arg(long)]
         root: Option<PathBuf>,
+
+        /// Directory for research-session ledgers (JSON Lines, one file per
+        /// session). Defaults to $SIGC_LEDGER_DIR, then <root>/.sigc/ledger.
+        #[arg(long)]
+        ledger_dir: Option<PathBuf>,
     },
 }
 
@@ -295,7 +300,7 @@ fn main() -> Result<()> {
     // The MCP server speaks JSON-RPC on stdout, so it must run before the
     // stdout logger below is installed. Logs go to stderr instead.
     #[cfg(feature = "mcp")]
-    if let Some(Commands::Mcp { root }) = &cli.command {
+    if let Some(Commands::Mcp { root, ledger_dir }) = &cli.command {
         tracing_subscriber::registry()
             .with(fmt::layer().with_writer(std::io::stderr).with_ansi(false))
             .with(EnvFilter::try_from_env("SIGC_LOG").unwrap_or_else(|_| EnvFilter::new("warn")))
@@ -305,7 +310,7 @@ fn main() -> Result<()> {
             None => std::env::current_dir()?,
         };
         let runtime = tokio::runtime::Runtime::new()?;
-        return runtime.block_on(sig_mcp::serve_stdio(root));
+        return runtime.block_on(sig_mcp::serve_stdio(root, ledger_dir.clone()));
     }
 
     // Initialize tracing

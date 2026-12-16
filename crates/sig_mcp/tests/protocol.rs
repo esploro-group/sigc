@@ -98,11 +98,25 @@ async fn lists_expected_tools() {
             "get_example",
             "language_reference",
             "list_examples",
-            "run_backtest"
+            "run_backtest",
+            "session_report",
+            "start_session",
+            "unseal_holdout"
         ]
     );
     for t in tools {
-        assert_eq!(t["annotations"]["readOnlyHint"], true, "{}", t["name"]);
+        let name = t["name"].as_str().unwrap();
+        // Session tools and run_backtest (which records trials in a
+        // session) write the ledger; unsealing cannot be undone.
+        let writes = matches!(name, "run_backtest" | "start_session" | "unseal_holdout");
+        assert_eq!(t["annotations"]["readOnlyHint"], !writes, "{name}");
+        assert_eq!(
+            t["annotations"]["destructiveHint"]
+                .as_bool()
+                .unwrap_or(false),
+            name == "unseal_holdout",
+            "{name}"
+        );
         assert!(t["inputSchema"].is_object());
     }
 }

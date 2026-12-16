@@ -6,7 +6,7 @@ VS Code, or your own agent) can then look up sigc syntax, compile strategies
 and run backtests without leaving the conversation.
 
 The server is built into the `sigc` binary (Rust 1.88+). It has no network
-listener, and every tool is read-only.
+listener. The only files it writes are research-session ledgers (see below).
 
 ## Tools
 
@@ -18,6 +18,24 @@ listener, and every tool is read-only.
 | `language_reference` | none | The language reference as Markdown |
 | `list_examples` | `category` (optional) | The bundled strategy library |
 | `get_example` | `name` | Source of one example strategy |
+| `start_session` | `name`, `hypothesis`, `holdout_start`, `holdout_end` (all optional) | A `session_id`. Every `run_backtest` that passes it is recorded and counted; rows from `holdout_start` on are hidden from them |
+| `session_report` | `session_id` | Trial count, distinct strategies, variance of the trials' Sharpe ratios, and the best trial's probabilistic and deflated Sharpe ratios, deflated by the session's own trial count |
+| `unseal_holdout` | `session_id`, `source` or `path`, `dataset` | The final strategy's metrics on the holdout rows. Allowed once; the session is closed afterwards |
+
+`run_backtest` also takes `session_id`. Every result carries a `provenance`
+block: the sigc version, the IR format version, a blake3 hash of the strategy
+source, the resolved `params`, the dataset and a blake3 fingerprint of the
+data.
+
+**Research sessions.** A session's ledger is one JSON Lines file,
+`<ledger-dir>/<session_id>.jsonl`, with one event per line
+(`session_started`, `trial`, `holdout_unsealed`). It is append-only and is
+the session's only state, so sessions survive restarts and can be committed
+next to the strategy. The directory is `--ledger-dir`, else
+`$SIGC_LEDGER_DIR`, else `<root>/.sigc/ledger`. Inside a session with a
+holdout, a strategy whose `backtest from .. to ..` range reaches the holdout
+is refused, and a strategy without a range runs on the rows before it. Refused
+runs are not trials. See [the AI-native design](https://github.com/esploro-group/sigc/blob/main/docs/ai-native.md).
 
 **Datasets.** `sample` is the bundled illustrative file
 `docs/examples/data/sample_prices.csv` (5 tickers, 105 trading days in 2024).
@@ -27,8 +45,9 @@ against `--root`; if it is missing the tool returns an error rather than
 silently substituting synthetic data. None of these are a basis for judging a
 strategy; they exist to exercise the toolchain.
 
-**Safety.** `path` arguments only read files ending in `.sig`. The server never
-writes files, places orders or opens network connections, except that
+**Safety.** `path` arguments only read files ending in `.sig`. The server
+writes only session ledgers, never places orders, and opens no network
+connections, except that
 `dataset: "declared"` will fetch an `s3://` or `https://` data source if the
 strategy names one.
 

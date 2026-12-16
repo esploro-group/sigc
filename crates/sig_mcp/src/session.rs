@@ -1,0 +1,779 @@
+//! Research sessions: a trial ledger, a sealed holdout and session-level
+//! deflation.
+//!
+//! An agent (or a person) opens a session with `start_session`, optionally
+//! declaring a holdout: the tail of the data from a given date. Every
+//! `run_backtest` that names the session is recorded in the ledger with its
+//! parameters, a hash of the strategy source and a fingerprint of the data,
+//! and never sees holdout rows. `session_report` deflates the best Sharpe
+//! ratio by the number of trials actually run and the variance of their
+//! Sharpe ratios. `unseal_holdout` evaluates one strategy on the holdout,
+//! once; after that the session is closed.
+//!
+//! The ledger is one JSON Lines file per session, `<dir>/<session_id>.jsonl`,
+//! with one event per line (`session_started`, `trial`, `holdout_unsealed`).
+//! It is append-only: the state of a session is whatever its file says, so
+//! sessions survive server restarts and can be audited or committed.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use polars::prelude::{BooleanChunked, DataFrame, DataType, NewChunkedArray};
+use serde::{Deserialize, Serialize};
+
+use crate::core::{
+    self, BacktestOutput, Dataset, MetricsOut, Provenance, StrategyInput, Workspace,
+};
+
+/// Environment variable that sets the ledger directory.
+pub const LEDGER_DIR_ENV: &str = "SIGC_LEDGER_DIR";
+
+/// Where session ledgers are written.
+#[derive(Debug)]
+pub struct Ledger {
+    dir: PathBuf,
+    /// Serialises read-check-append sequences, so two concurrent calls in
+    /// one session cannot take the same trial number or both unseal.
+    lock: Mutex<()>,
+}
+
+/// The default ledger directory: `$SIGC_LEDGER_DIR`, or `<root>/.sigc/ledger`.
+pub fn default_ledger_dir(root: &Path) -> PathBuf {
+    match std::env::var_os(LEDGER_DIR_ENV) {
+        Some(d) if !d.is_empty() => PathBuf::from(d),
+        _ => root.join(".sigc").join("ledger"),
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HoldoutSpec {
+    /// First date of the holdout (`YYYY-MM-DD`). Research runs see only rows
+    /// before it.
+    pub start: String,
+    /// Last date evaluated by `unseal_holdout` (inclusive); open-ended when
+    /// absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
+}
+
+/// Per-period return moments, as the deflated Sharpe ratio needs them.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct StatsRecord {
+    pub n: usize,
+    pub mean: f64,
+    pub std: f64,
+    pub skew: f64,
+    /// Kurtosis (3 for a normal distribution), not excess kurtosis.
+    pub kurt: f64,
+    /// Per-period (not annualised) Sharpe ratio.
+    pub sharpe: f64,
+}
+
+impl From<sig_runtime::ReturnStats> for StatsRecord {
+    fn from(s: sig_runtime::ReturnStats) -> Self {
+        StatsRecord {
+            n: s.n,
+            mean: s.mean,
+            std: s.std,
+            skew: s.skew,
+            kurt: s.kurt,
+            sharpe: s.sharpe,
+        }
+    }
+}
+
+impl From<StatsRecord> for sig_runtime::ReturnStats {
+    fn from(s: StatsRecord) -> Self {
+        sig_runtime::ReturnStats {
+            n: s.n,
+            mean: s.mean,
+            std: s.std,
+            skew: s.skew,
+            kurt: s.kurt,
+            sharpe: s.sharpe,
+        }
+    }
+}
+
+/// One recorded backtest.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TrialRecord {
+    /// 1-based trial number within the session.
+    pub trial: usize,
+    pub at_unix: u64,
+    pub file: Option<String>,
+    pub provenance: Provenance,
+    /// Return periods in the backtest.
+    pub periods: usize,
+    /// Rows removed from the data because they fall in the holdout.
+    pub holdout_rows_excluded: usize,
+    pub metrics: MetricsOut,
+    pub stats: StatsRecord,
+}
+
+/// Metrics of the strategy on the holdout rows only.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HoldoutMetrics {
+    pub periods: usize,
+    pub first_date: String,
+    pub last_date: String,
+    pub total_return: f64,
+    /// Per-period Sharpe ratio x sqrt(252).
+    pub sharpe_ratio: f64,
+    pub max_drawdown: f64,
+    /// P[true Sharpe > 0] on the holdout returns.
+    pub probabilistic_sharpe_ratio: f64,
+    pub stats: StatsRecord,
+}
+
+/// The one-time holdout evaluation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct UnsealRecord {
+    pub at_unix: u64,
+    pub file: Option<String>,
+    pub provenance: Provenance,
+    /// Trials recorded before the holdout was unsealed.
+    pub trials_before_unseal: usize,
+    /// The recorded trial with the same strategy source and dataset, if any.
+    pub matches_trial: Option<usize>,
+    pub holdout: HoldoutSpec,
+    pub result: HoldoutMetrics,
+}
+
+/// One line of a session ledger.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Event {
+    SessionStarted {
+        session_id: String,
+        started_at_unix: u64,
+        sigc_version: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        hypothesis: Option<String>,
+        #[serde(default)]
+        holdout: Option<HoldoutSpec>,
+    },
+    Trial(TrialRecord),
+    HoldoutUnsealed(UnsealRecord),
+}
+
+/// A session, as rebuilt from its ledger.
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub id: String,
+    pub started_at_unix: u64,
+    pub name: Option<String>,
+    pub hypothesis: Option<String>,
+    pub holdout: Option<HoldoutSpec>,
+    pub trials: Vec<TrialRecord>,
+    pub unsealed: Option<UnsealRecord>,
+}
+
+/// Returned by `start_session`.
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionStarted {
+    pub session_id: String,
+    pub ledger: String,
+    pub holdout: Option<HoldoutSpec>,
+    pub note: String,
+}
+
+/// The `session` block of a `run_backtest` result.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TrialSummary {
+    pub session_id: String,
+    /// This run's trial number.
+    pub trial: usize,
+    /// Trials recorded in the session, including this one.
+    pub trials_in_session: usize,
+    /// Variance of the per-period Sharpe ratios of those trials.
+    pub trial_sharpe_variance: f64,
+    pub holdout: Option<HoldoutSpec>,
+    pub holdout_rows_excluded: usize,
+    pub ledger: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TrialLine {
+    pub trial: usize,
+    pub strategy_hash: String,
+    pub dataset: String,
+    pub sharpe_ratio: f64,
+    pub sharpe_per_period: f64,
+    pub periods: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BestTrial {
+    pub trial: usize,
+    pub strategy_hash: String,
+    pub file: Option<String>,
+    pub params: std::collections::BTreeMap<String, f64>,
+    pub sharpe_ratio: f64,
+    pub sharpe_per_period: f64,
+    /// P[true Sharpe > 0], ignoring the search.
+    pub probabilistic_sharpe_ratio: f64,
+    /// P[true Sharpe > the best Sharpe expected by chance from this many
+    /// trials]. The number to quote.
+    pub deflated_sharpe_ratio: f64,
+}
+
+/// Returned by `session_report`.
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionReport {
+    pub session_id: String,
+    pub name: Option<String>,
+    pub hypothesis: Option<String>,
+    pub started_at_unix: u64,
+    pub ledger: String,
+    pub trials: usize,
+    pub distinct_strategies: usize,
+    /// Sample variance of the trials' per-period Sharpe ratios (0 with
+    /// fewer than two trials).
+    pub trial_sharpe_variance: f64,
+    /// Per-period Sharpe ratio the best of `trials` unskilled strategies
+    /// would reach by chance; the deflated Sharpe ratio tests against it.
+    pub expected_max_sharpe_per_period: f64,
+    pub best_trial: Option<BestTrial>,
+    pub trial_list: Vec<TrialLine>,
+    pub holdout: Option<HoldoutSpec>,
+    pub holdout_state: String,
+    pub holdout_result: Option<UnsealRecord>,
+    pub note: String,
+}
+
+/// Returned by `unseal_holdout`.
+#[derive(Debug, Clone, Serialize)]
+pub struct UnsealOutput {
+    pub session_id: String,
+    pub record: UnsealRecord,
+    /// The session's deflated Sharpe ratio for its best research trial, for
+    /// comparison with the holdout result.
+    pub research_best_deflated_sharpe_ratio: Option<f64>,
+    pub note: String,
+}
+
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Whether `s` is an ISO date, `YYYY-MM-DD`.
+pub fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
+fn valid_session_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The `date` column as `YYYY-MM-DD` strings. A holdout is defined by date,
+/// so a panel without real dates cannot have one.
+fn iso_dates(df: &DataFrame) -> Result<Vec<String>, String> {
+    let no_dates = "the dataset has no ISO `date` column (YYYY-MM-DD), so the holdout \
+                    cannot be enforced. Use dataset 'sample' or 'declared' with dated data; \
+                    the synthetic panel has bar numbers, not dates.";
+    let col = df.column("date").map_err(|_| no_dates.to_string())?;
+    let as_str = col
+        .as_materialized_series()
+        .cast(&DataType::String)
+        .map_err(|_| no_dates.to_string())?;
+    let ca = as_str.str().map_err(|_| no_dates.to_string())?;
+    let dates: Vec<String> = ca
+        .into_iter()
+        .map(|d| d.unwrap_or("").chars().take(10).collect())
+        .collect();
+    if dates.iter().all(|d| is_iso_date(d)) {
+        Ok(dates)
+    } else {
+        Err(no_dates.to_string())
+    }
+}
+
+fn filter_rows(df: &DataFrame, keep: &[bool]) -> Result<DataFrame, String> {
+    let mask = BooleanChunked::from_slice("keep".into(), keep);
+    df.filter(&mask).map_err(|e| e.to_string())
+}
+
+/// Sample variance (n - 1); 0 with fewer than two values.
+fn sample_variance(xs: &[f64]) -> f64 {
+    let n = xs.len();
+    if n < 2 {
+        return 0.0;
+    }
+    let mean = xs.iter().sum::<f64>() / n as f64;
+    xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64
+}
+
+impl Ledger {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Ledger {
+            dir: dir.into(),
+            lock: Mutex::new(()),
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn path(&self, id: &str) -> Result<PathBuf, String> {
+        if !valid_session_id(id) {
+            return Err(format!("'{id}' is not a session id"));
+        }
+        Ok(self.dir.join(format!("{id}.jsonl")))
+    }
+
+    fn append(&self, id: &str, event: &Event) -> Result<(), String> {
+        let path = self.path(id)?;
+        let mut line = serde_json::to_string(event).map_err(|e| e.to_string())?;
+        line.push('\n');
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| format!("cannot write ledger '{}': {e}", path.display()))?;
+        f.write_all(line.as_bytes())
+            .and_then(|_| f.sync_data())
+            .map_err(|e| format!("cannot write ledger '{}': {e}", path.display()))
+    }
+
+    /// Rebuild a session from its ledger file.
+    pub fn load(&self, id: &str) -> Result<Session, String> {
+        let path = self.path(id)?;
+        let text = std::fs::read_to_string(&path).map_err(|_| {
+            format!(
+                "no session '{id}' in {} (start one with start_session)",
+                self.dir.display()
+            )
+        })?;
+        let mut session: Option<Session> = None;
+        for (i, line) in text.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let event: Event = serde_json::from_str(line)
+                .map_err(|e| format!("{}:{}: corrupt ledger line: {e}", path.display(), i + 1))?;
+            match (event, session.as_mut()) {
+                (
+                    Event::SessionStarted {
+                        session_id,
+                        started_at_unix,
+                        name,
+                        hypothesis,
+                        holdout,
+                        ..
+                    },
+                    None,
+                ) => {
+                    session = Some(Session {
+                        id: session_id,
+                        started_at_unix,
+                        name,
+                        hypothesis,
+                        holdout,
+                        trials: Vec::new(),
+                        unsealed: None,
+                    })
+                }
+                (Event::Trial(t), Some(s)) => s.trials.push(t),
+                (Event::HoldoutUnsealed(u), Some(s)) => s.unsealed = Some(u),
+                _ => {
+                    return Err(format!(
+                        "{}:{}: unexpected event order",
+                        path.display(),
+                        i + 1
+                    ))
+                }
+            }
+        }
+        session.ok_or_else(|| format!("{}: empty ledger", path.display()))
+    }
+
+    /// Open a new session.
+    pub fn start(
+        &self,
+        name: Option<String>,
+        hypothesis: Option<String>,
+        holdout_start: Option<String>,
+        holdout_end: Option<String>,
+    ) -> Result<SessionStarted, String> {
+        let holdout = match (holdout_start, holdout_end) {
+            (None, None) => None,
+            (None, Some(_)) => return Err("holdout_end needs holdout_start".into()),
+            (Some(start), end) => {
+                for d in std::iter::once(&start).chain(end.iter()) {
+                    if !is_iso_date(d) {
+                        return Err(format!("'{d}' is not a date (use YYYY-MM-DD)"));
+                    }
+                }
+                if let Some(e) = &end {
+                    if e < &start {
+                        return Err(format!("holdout_end {e} is before holdout_start {start}"));
+                    }
+                }
+                Some(HoldoutSpec { start, end })
+            }
+        };
+        std::fs::create_dir_all(&self.dir)
+            .map_err(|e| format!("cannot create ledger dir '{}': {e}", self.dir.display()))?;
+
+        let _guard = self.lock.lock().map_err(|_| "ledger lock poisoned")?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let mut h = blake3::Hasher::new();
+        h.update(&now.as_nanos().to_le_bytes());
+        h.update(&std::process::id().to_le_bytes());
+        h.update(self.dir.to_string_lossy().as_bytes());
+        let id = format!("s{}-{}", now.as_secs(), &h.finalize().to_hex()[..8]);
+        if self.path(&id)?.exists() {
+            return Err("session id collision; try again".into());
+        }
+        self.append(
+            &id,
+            &Event::SessionStarted {
+                session_id: id.clone(),
+                started_at_unix: now.as_secs(),
+                sigc_version: env!("CARGO_PKG_VERSION").to_string(),
+                name,
+                hypothesis,
+                holdout: holdout.clone(),
+            },
+        )?;
+        let note = match &holdout {
+            Some(h) => format!(
+                "Pass session_id to run_backtest. Every backtest in this session is recorded \
+                 and counted. Rows dated {} or later are sealed: backtests never see them, and \
+                 a strategy whose backtest range reaches into them is refused. Call \
+                 session_report for the deflated Sharpe ratio across all trials, and \
+                 unseal_holdout once, at the end, to test one final strategy on the holdout.",
+                h.start
+            ),
+            None => "Pass session_id to run_backtest. Every backtest in this session is \
+                     recorded and counted; call session_report for the deflated Sharpe ratio \
+                     across all trials. This session has no holdout."
+                .to_string(),
+        };
+        Ok(SessionStarted {
+            ledger: self.path(&id)?.display().to_string(),
+            session_id: id,
+            holdout,
+            note,
+        })
+    }
+
+    /// Run a backtest inside a session and record it as a trial.
+    pub fn backtest(
+        &self,
+        id: &str,
+        ws: &Workspace,
+        input: &StrategyInput,
+        dataset: Dataset,
+        trials_floor: usize,
+    ) -> Result<BacktestOutput, String> {
+        let _guard = self.lock.lock().map_err(|_| "ledger lock poisoned")?;
+        let session = self.load(id)?;
+        if session.unsealed.is_some() {
+            return Err(format!(
+                "session '{id}' is closed: its holdout was unsealed, so further trials \
+                 would no longer be honest research. Start a new session."
+            ));
+        }
+
+        let mut prep = core::prepare(ws, input, dataset, true)?;
+        let mut excluded = 0;
+        let mut last_research_date = None;
+        if let Some(h) = &session.holdout {
+            if let Some(p) = &prep.ir.metadata.portfolio {
+                let has_range = p.start_date.is_some() || p.end_date.is_some();
+                let reaches = p.end_date.as_deref().is_none_or(|e| e >= h.start.as_str());
+                if has_range && reaches {
+                    return Err(format!(
+                        "refused: the strategy's backtest range ({} to {}) reaches into the \
+                             sealed holdout, which starts {}. End the range before {} or omit \
+                             the `backtest from .. to ..` line to use all research data.",
+                        p.start_date.as_deref().unwrap_or("start of data"),
+                        p.end_date.as_deref().unwrap_or("end of data"),
+                        h.start,
+                        h.start
+                    ));
+                }
+            }
+            let dates = iso_dates(&prep.prices)?;
+            let keep: Vec<bool> = dates
+                .iter()
+                .map(|d| d.as_str() < h.start.as_str())
+                .collect();
+            excluded = keep.iter().filter(|k| !**k).count();
+            last_research_date = dates
+                .iter()
+                .zip(&keep)
+                .rfind(|(_, k)| **k)
+                .map(|(d, _)| d.clone());
+            if excluded > 0 {
+                prep.prices = filter_rows(&prep.prices, &keep)?;
+            }
+            if prep.prices.height() < 2 {
+                return Err(format!(
+                    "refused: fewer than two rows of the dataset fall before the holdout \
+                     ({}), so there is nothing to research on",
+                    h.start
+                ));
+            }
+        }
+
+        let report = core::execute(&prep.plan, prep.prices.clone())?;
+        let stats: StatsRecord =
+            sig_runtime::ReturnStats::from_returns(&report.returns_series).into();
+        let trial = session.trials.len() + 1;
+        let record = TrialRecord {
+            trial,
+            at_unix: now_unix(),
+            file: prep.file.as_ref().map(|p| p.display().to_string()),
+            provenance: prep.provenance.clone(),
+            periods: report.returns_series.len(),
+            holdout_rows_excluded: excluded,
+            metrics: core::metrics_out(&report.metrics),
+            stats,
+        };
+        self.append(id, &Event::Trial(record))?;
+
+        let mut sharpes: Vec<f64> = session.trials.iter().map(|t| t.stats.sharpe).collect();
+        sharpes.push(stats.sharpe);
+        let variance = sample_variance(&sharpes);
+        let mut info = prep.info;
+        info.rows = info.rows.saturating_sub(excluded);
+        if excluded > 0 {
+            info.last_date = last_research_date;
+        }
+        Ok(BacktestOutput {
+            file: prep.file.map(|p| p.display().to_string()),
+            dataset: info,
+            periods: report.returns_series.len(),
+            metrics: core::metrics_out(&report.metrics),
+            rigor: core::rigor_out(&report.returns_series, trial.max(trials_floor), variance),
+            provenance: prep.provenance,
+            session: Some(TrialSummary {
+                session_id: id.to_string(),
+                trial,
+                trials_in_session: trial,
+                trial_sharpe_variance: variance,
+                holdout: session.holdout.clone(),
+                holdout_rows_excluded: excluded,
+                ledger: self.path(id)?.display().to_string(),
+            }),
+            note: core::BACKTEST_NOTE.into(),
+        })
+    }
+
+    /// Summarise a session: trial count, Sharpe variance, and the deflated
+    /// Sharpe ratio of the best trial.
+    pub fn report(&self, id: &str) -> Result<SessionReport, String> {
+        let session = self.load(id)?;
+        let sharpes: Vec<f64> = session.trials.iter().map(|t| t.stats.sharpe).collect();
+        let n = sharpes.len();
+        let variance = sample_variance(&sharpes);
+        let best = session
+            .trials
+            .iter()
+            .filter(|t| t.stats.sharpe.is_finite())
+            .max_by(|a, b| a.stats.sharpe.total_cmp(&b.stats.sharpe))
+            .map(|t| {
+                let stats: sig_runtime::ReturnStats = t.stats.into();
+                BestTrial {
+                    trial: t.trial,
+                    strategy_hash: t.provenance.strategy_hash.clone(),
+                    file: t.file.clone(),
+                    params: t.provenance.params.clone(),
+                    sharpe_ratio: t.metrics.sharpe_ratio,
+                    sharpe_per_period: t.stats.sharpe,
+                    probabilistic_sharpe_ratio: sig_runtime::probabilistic_sharpe_ratio(
+                        &stats, 0.0,
+                    ),
+                    deflated_sharpe_ratio: sig_runtime::deflated_sharpe_ratio(&stats, n, variance),
+                }
+            });
+        let mut hashes: Vec<&str> = session
+            .trials
+            .iter()
+            .map(|t| t.provenance.strategy_hash.as_str())
+            .collect();
+        hashes.sort_unstable();
+        hashes.dedup();
+        let holdout_state = match (&session.holdout, &session.unsealed) {
+            (None, _) => "none",
+            (Some(_), None) => "sealed",
+            (Some(_), Some(_)) => "unsealed",
+        }
+        .to_string();
+        Ok(SessionReport {
+            session_id: session.id.clone(),
+            name: session.name.clone(),
+            hypothesis: session.hypothesis.clone(),
+            started_at_unix: session.started_at_unix,
+            ledger: self.path(id)?.display().to_string(),
+            trials: n,
+            distinct_strategies: hashes.len(),
+            trial_sharpe_variance: variance,
+            expected_max_sharpe_per_period: sig_runtime::expected_max_sharpe(variance, n),
+            best_trial: best,
+            trial_list: session
+                .trials
+                .iter()
+                .map(|t| TrialLine {
+                    trial: t.trial,
+                    strategy_hash: t.provenance.strategy_hash.clone(),
+                    dataset: t.provenance.dataset.clone(),
+                    sharpe_ratio: t.metrics.sharpe_ratio,
+                    sharpe_per_period: t.stats.sharpe,
+                    periods: t.periods,
+                })
+                .collect(),
+            holdout: session.holdout.clone(),
+            holdout_state,
+            holdout_result: session.unsealed.clone(),
+            note: "The deflated Sharpe ratio uses every trial recorded in this session and the \
+                   variance of their per-period Sharpe ratios. Quote it, with the trial count, \
+                   instead of the best raw Sharpe. Trials run outside the session are not \
+                   counted."
+                .into(),
+        })
+    }
+
+    /// Evaluate one strategy on the sealed holdout. Allowed once per
+    /// session; the result is recorded and the session is closed.
+    pub fn unseal(
+        &self,
+        id: &str,
+        ws: &Workspace,
+        input: &StrategyInput,
+        dataset: Dataset,
+    ) -> Result<UnsealOutput, String> {
+        let _guard = self.lock.lock().map_err(|_| "ledger lock poisoned")?;
+        let session = self.load(id)?;
+        let Some(holdout) = session.holdout.clone() else {
+            return Err(format!("session '{id}' has no holdout to unseal"));
+        };
+        if let Some(u) = &session.unsealed {
+            return Err(format!(
+                "the holdout of session '{id}' was already unsealed (at unix time {}); \
+                 it can be unsealed only once. Its result is in session_report.",
+                u.at_unix
+            ));
+        }
+
+        // Warm-up uses research rows; only holdout rows are scored. The
+        // strategy's own date range is not applied here.
+        let mut prep = core::prepare(ws, input, dataset, false)?;
+        let dates = iso_dates(&prep.prices)?;
+        let end = holdout.end.as_deref();
+        let keep: Vec<bool> = dates
+            .iter()
+            .map(|d| end.is_none_or(|e| d.as_str() <= e))
+            .collect();
+        let dates: Vec<String> = dates
+            .into_iter()
+            .zip(&keep)
+            .filter(|(_, k)| **k)
+            .map(|(d, _)| d)
+            .collect();
+        prep.prices = filter_rows(&prep.prices, &keep)?;
+        let in_holdout: Vec<bool> = dates
+            .iter()
+            .map(|d| d.as_str() >= holdout.start.as_str())
+            .collect();
+        let holdout_rows = in_holdout.iter().filter(|b| **b).count();
+        if holdout_rows < 2 {
+            // Nothing was evaluated, so the holdout stays sealed.
+            return Err(format!(
+                "the dataset has {holdout_rows} row(s) in the holdout ({} to {}); at least 2 \
+                 are needed. The holdout is still sealed.",
+                holdout.start,
+                holdout.end.as_deref().unwrap_or("end of data")
+            ));
+        }
+
+        let report = core::execute(&prep.plan, prep.prices)?;
+        let returns: Vec<f64> = report
+            .returns_series
+            .iter()
+            .zip(&in_holdout)
+            .filter(|(_, h)| **h)
+            .map(|(r, _)| *r)
+            .collect();
+        let held_dates: Vec<&String> = dates
+            .iter()
+            .zip(&in_holdout)
+            .filter(|(_, h)| **h)
+            .map(|(d, _)| d)
+            .collect();
+        let stats = sig_runtime::ReturnStats::from_returns(&returns);
+        let (mut equity, mut peak, mut max_dd) = (1.0f64, 1.0f64, 0.0f64);
+        for r in &returns {
+            equity *= 1.0 + r;
+            peak = peak.max(equity);
+            max_dd = max_dd.max(1.0 - equity / peak);
+        }
+        let result = HoldoutMetrics {
+            periods: returns.len(),
+            first_date: held_dates
+                .first()
+                .map(|d| d.to_string())
+                .unwrap_or_default(),
+            last_date: held_dates.last().map(|d| d.to_string()).unwrap_or_default(),
+            total_return: equity - 1.0,
+            sharpe_ratio: stats.sharpe * 252f64.sqrt(),
+            max_drawdown: max_dd,
+            probabilistic_sharpe_ratio: sig_runtime::probabilistic_sharpe_ratio(&stats, 0.0),
+            stats: stats.into(),
+        };
+        let matches_trial = session
+            .trials
+            .iter()
+            .rev()
+            .find(|t| {
+                t.provenance.strategy_hash == prep.provenance.strategy_hash
+                    && t.provenance.dataset == prep.provenance.dataset
+            })
+            .map(|t| t.trial);
+        let record = UnsealRecord {
+            at_unix: now_unix(),
+            file: prep.file.as_ref().map(|p| p.display().to_string()),
+            provenance: prep.provenance,
+            trials_before_unseal: session.trials.len(),
+            matches_trial,
+            holdout,
+            result,
+        };
+        self.append(id, &Event::HoldoutUnsealed(record.clone()))?;
+        drop(_guard);
+        let research = self.report(id)?;
+        Ok(UnsealOutput {
+            session_id: id.to_string(),
+            record,
+            research_best_deflated_sharpe_ratio: research
+                .best_trial
+                .map(|b| b.deflated_sharpe_ratio),
+            note: "The holdout is now unsealed and the session is closed: further backtests in \
+                   it are refused. Report this result alongside the session's trial count and \
+                   deflated Sharpe ratio, whatever it shows."
+                .into(),
+        })
+    }
+}
