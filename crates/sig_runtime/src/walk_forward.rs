@@ -98,6 +98,9 @@ pub struct WalkForwardResult {
     pub efficiency_ratio: f64,
     /// Combined out-of-sample metrics
     pub combined_oos_metrics: BacktestMetrics,
+    /// Folds left out of the averaged `profit_factor` because they had no
+    /// losing periods. An average over 2 of 5 folds is not a full average.
+    pub profit_factor_skipped_folds: usize,
 }
 
 impl WalkForwardResult {
@@ -256,6 +259,8 @@ impl WalkForward {
 
         // Combined OOS metrics
         let combined_return: f64 = folds.iter().map(|f| f.test_metrics.total_return).sum();
+        let (profit_factor_average, profit_factor_skipped_folds) =
+            average_profit_factor(folds.iter().map(|f| f.test_metrics.profit_factor));
         let combined_oos_metrics = BacktestMetrics {
             total_return: combined_return,
             annualized_return: combined_return / folds.len() as f64 * 4.0, // Rough annualization
@@ -278,11 +283,7 @@ impl WalkForward {
                 / folds.len() as f64,
             win_rate: folds.iter().map(|f| f.test_metrics.win_rate).sum::<f64>()
                 / folds.len() as f64,
-            profit_factor: folds
-                .iter()
-                .map(|f| f.test_metrics.profit_factor)
-                .sum::<f64>()
-                / folds.len() as f64,
+            profit_factor: profit_factor_average,
         };
 
         Ok(WalkForwardResult {
@@ -291,7 +292,30 @@ impl WalkForward {
             avg_test_sharpe,
             efficiency_ratio,
             combined_oos_metrics,
+            profit_factor_skipped_folds,
         })
+    }
+}
+
+/// Mean profit factor over folds, and how many folds were left out of it. A
+/// fold with no losing periods has none (`None`), so it is skipped rather than
+/// counted as zero.
+fn average_profit_factor(values: impl Iterator<Item = Option<f64>>) -> (Option<f64>, usize) {
+    let mut defined = Vec::new();
+    let mut skipped = 0;
+    for value in values {
+        match value {
+            Some(v) => defined.push(v),
+            None => skipped += 1,
+        }
+    }
+    if defined.is_empty() {
+        (None, skipped)
+    } else {
+        (
+            Some(defined.iter().sum::<f64>() / defined.len() as f64),
+            skipped,
+        )
     }
 }
 
@@ -357,6 +381,7 @@ mod tests {
             avg_train_sharpe: 2.0,
             avg_test_sharpe: 0.8,
             efficiency_ratio: 0.4,
+            profit_factor_skipped_folds: 0,
             combined_oos_metrics: BacktestMetrics {
                 total_return: 0.1,
                 annualized_return: 0.1,
@@ -366,9 +391,18 @@ mod tests {
                 sortino_ratio: 1.0,
                 calmar_ratio: 1.0,
                 win_rate: 0.5,
-                profit_factor: 1.0,
+                profit_factor: Some(1.0),
             },
         };
         assert!(result.is_overfit());
+    }
+
+    #[test]
+    fn test_average_profit_factor_skips_folds_without_losses() {
+        let (avg, skipped) = average_profit_factor([Some(2.0), None, Some(4.0), None].into_iter());
+        assert_eq!(avg, Some(3.0));
+        assert_eq!(skipped, 2);
+        assert_eq!(average_profit_factor([None, None].into_iter()), (None, 2));
+        assert_eq!(average_profit_factor(std::iter::empty()), (None, 0));
     }
 }

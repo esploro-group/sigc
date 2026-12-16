@@ -333,8 +333,9 @@ pub struct BacktestMetrics {
     /// Win rate (% of positive days)
     pub win_rate: f64,
     /// Gross profit / gross loss (sum of winning period returns divided by the
-    /// absolute sum of losing ones). 0.0 when there are no losing periods.
-    pub profit_factor: f64,
+    /// absolute sum of losing ones). `None` when there are no losing periods,
+    /// because the ratio is undefined there.
+    pub profit_factor: Option<f64>,
 }
 
 /// Daily position history for export and analysis
