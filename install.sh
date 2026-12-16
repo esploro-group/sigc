@@ -328,7 +328,7 @@ main() {
     echo -e "${BOLD}Next steps:${NC}"
     echo ""
     echo -e "  ${ARROW} Run the demo:        ${CYAN}./demo.sh${NC}"
-    echo -e "  ${ARROW} Quick start:         ${CYAN}sigc run examples/momentum.sig${NC}"
+    echo -e "  ${ARROW} Quick start:         ${CYAN}sigc run examples/quickstart.sig${NC}"
     echo -e "  ${ARROW} Read the docs:       ${CYAN}https://docs.esploro.group/sigc${NC}"
     echo ""
 }

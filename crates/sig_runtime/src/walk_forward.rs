@@ -192,6 +192,29 @@ impl WalkForward {
             parameters: HashMap::new(),
         };
         let prices = runtime.load_prices_for(&plan)?;
+        self.run_on_prices(ir, runtime, prices)
+    }
+
+    /// Walk-forward evaluation over a price panel that is already loaded.
+    pub fn run_on_prices(
+        &self,
+        ir: &Ir,
+        runtime: &mut Runtime,
+        prices: polars::prelude::DataFrame,
+    ) -> Result<WalkForwardResult> {
+        let num_folds = self.config.num_folds();
+        if num_folds == 0 {
+            return Err(SigcError::Runtime(
+                "Invalid walk-forward configuration: no valid folds".into(),
+            ));
+        }
+        let plan = BacktestPlan {
+            ir: ir.clone(),
+            start_date: String::new(),
+            end_date: String::new(),
+            universe: "default".into(),
+            parameters: HashMap::new(),
+        };
         let n_rows = prices.height();
         let need = self.config.train_periods + self.config.test_periods;
         if n_rows < need {
@@ -357,7 +380,10 @@ mod tests {
         let ir = Compiler::new().compile(src).expect("compile");
         let wf = WalkForward::new(WalkForwardConfig::new(252, 126, 21));
         let mut rt = Runtime::new();
-        let result = wf.run(&ir, &mut rt).expect("walk-forward run");
+        let prices = crate::DataLoader::sample_prices(600, 10).expect("sample prices");
+        let result = wf
+            .run_on_prices(&ir, &mut rt, prices)
+            .expect("walk-forward run");
         assert!(!result.folds.is_empty(), "expected at least one fold");
         let identical = result
             .folds

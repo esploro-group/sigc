@@ -48,8 +48,8 @@ returns = result.returns_series    # per-period portfolio returns (list[float])
 ```
 
 Relative data paths resolve against the Python process's working directory.
-If the data file cannot be found the runtime falls back to a deterministic
-synthetic panel and logs a warning, so check the path when numbers look odd.
+If the data file cannot be found, the backtest raises an error that names
+the path.
 
 ## Statistical rigor
 

@@ -48,7 +48,6 @@ sigc is pre-release. The compiler, the look-ahead check, the CLI, the MCP server
 - Cross-sectional operators (`zscore`, `rank`, `winsor`, `demean`) run down each asset's full history instead of across assets on each date, so they read future data ([#4](https://github.com/esploro-group/sigc/issues/4)). The compile-time check does not catch this because it happens in the runtime.
 - Results depend on the column order of the price file. Reversing the five columns of the quickstart's sample file changes its Sharpe ratio from 1.46 to -2.31 ([#5](https://github.com/esploro-group/sigc/issues/5)).
 - Only the first source in a `data:` block is loaded, so strategies that combine prices with fundamentals cannot run yet. The `portfolio` block supports `<signal>.long_short(top, bottom)` rebalanced every bar; costs, rebalancing schedules and benchmarks are compile errors until they are implemented.
-- If a strategy's data file is missing, `sigc run` backtests synthetic prices instead of failing, and only logs a warning ([#9](https://github.com/esploro-group/sigc/issues/9)).
 - There are no releases yet. Build from source as below. `install.sh` does not work until there is a release ([#6](https://github.com/esploro-group/sigc/issues/6)), and `sigc` 0.1.0 on crates.io is older than this repository ([#7](https://github.com/esploro-group/sigc/issues/7)).
 
 How the fixes change existing results is being discussed in the [design RFC](https://github.com/esploro-group/sigc/discussions/16). Help is welcome: see [Contributing](#contributing).
@@ -78,6 +77,7 @@ Other things to try:
 sigc compile examples/leaky/future_return.sig     # rejected: look-ahead bias
 sigc explain examples/quickstart.sig              # print the compiled node graph
 sigc run examples/quickstart.sig -o report.json   # write the report as JSON (or .csv)
+sigc run examples/quickstart.sig --synthetic      # try a strategy on a labelled synthetic panel
 sigc --help
 ```
 

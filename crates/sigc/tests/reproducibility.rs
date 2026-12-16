@@ -43,8 +43,15 @@ fn backtest_is_bit_exact_across_runs() {
 
     let mut rt1 = Runtime::new();
     let mut rt2 = Runtime::new();
-    let r1 = rt1.run_ir(&ir).expect("run 1");
-    let r2 = rt2.run_ir(&ir).expect("run 2");
+    // Each run generates its own synthetic panel, so this also checks that
+    // the synthetic data path is seeded.
+    let plan = sig_types::BacktestPlan::for_ir(&ir);
+    let r1 = rt1
+        .execute_on_prices(&plan, DataLoader::sample_prices(252, 10).expect("sample 1"))
+        .expect("run 1");
+    let r2 = rt2
+        .execute_on_prices(&plan, DataLoader::sample_prices(252, 10).expect("sample 2"))
+        .expect("run 2");
 
     assert_eq!(
         r1.returns_series, r2.returns_series,

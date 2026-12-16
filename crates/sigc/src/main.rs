@@ -118,6 +118,12 @@ enum Commands {
         /// it, `--trials N` with N > 1 reports the deflated Sharpe as n/a.
         #[arg(long, value_name = "V", allow_negative_numbers = true, value_parser = parse_trial_sharpe_variance)]
         trial_sharpe_variance: Option<f64>,
+
+        /// Backtest a deterministic synthetic random walk (252 bars x 10
+        /// assets, fixed seed) instead of the strategy's data. For trying
+        /// the toolchain only; the report says the data is synthetic.
+        #[arg(long)]
+        synthetic: bool,
     },
 
     /// Fetch a daily price panel into a parquet file
@@ -464,6 +470,7 @@ fn main() -> Result<()> {
             output,
             trials,
             trial_sharpe_variance,
+            synthetic,
         }) => {
             print_info(&format!("Running: {}", input.display()));
 
@@ -485,17 +492,45 @@ fn main() -> Result<()> {
             };
 
             let mut runtime = sig_runtime::Runtime::with_cache(cache);
-            let report = match runtime.run_ir(&ir) {
+            let result = if synthetic {
+                sig_runtime::DataLoader::sample_prices(252, 10).and_then(|prices| {
+                    let mut plan = sig_types::BacktestPlan::for_ir(&ir);
+                    // The synthetic panel has its own dates; the strategy's
+                    // range does not apply to it.
+                    plan.start_date.clear();
+                    plan.end_date.clear();
+                    runtime.execute_on_prices(&plan, prices)
+                })
+            } else {
+                runtime.run_ir(&ir)
+            };
+            let report = match result {
                 Ok(r) => r,
                 Err(e) => {
                     print_error(&format!("Execution failed: {}", e));
                     std::process::exit(1);
                 }
             };
+            let data_description = if synthetic {
+                "synthetic random walk (252 bars x 10 assets, fixed seed), not market data"
+                    .to_string()
+            } else {
+                ir.metadata
+                    .data_sources
+                    .first()
+                    .map(|d| format!("{} ({})", d.path, d.name))
+                    .unwrap_or_default()
+            };
 
             // Display results with color
             println!();
             println!("{}{}=== Backtest Results ==={}", BOLD, GREEN, RESET);
+            println!();
+            if synthetic {
+                println!("  {}{}Data: {}{}", BOLD, YELLOW, data_description, RESET);
+            } else {
+                println!("  Data:              {}", data_description);
+            }
             println!();
 
             let ret_color = if report.metrics.total_return >= 0.0 {
@@ -634,6 +669,10 @@ fn main() -> Result<()> {
                     "json" => {
                         let json = serde_json::json!({
                             "source": input.to_string_lossy(),
+                            "data": {
+                                "synthetic": synthetic,
+                                "description": data_description,
+                            },
                             "metrics": {
                                 "total_return": report.metrics.total_return,
                                 "annualized_return": report.metrics.annualized_return,
