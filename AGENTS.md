@@ -46,7 +46,7 @@ cargo run -p sigc -- explain examples/quickstart.sig            # print the IR g
 - `crates/sig_cache`: content-addressed cache of compiled IR (sled + blake3).
 - `crates/sigc`: the CLI (`src/main.rs`) and daemon (`src/daemon.rs`). Integration tests in `crates/sigc/tests/`.
 - `crates/sig_lsp`: `sigc-lsp`, the language server.
-- `crates/sig_mcp`: the MCP server behind `sigc mcp`. `assets/` holds copies of docs, sample data and strategies, embedded at build time.
+- `crates/sig_mcp`: the MCP server behind `sigc mcp`. `src/session.rs` holds research sessions (trial ledger, sealed holdout; design in `docs/ai-native.md`). `assets/` holds copies of docs, sample data and strategies, embedded at build time.
 - `crates/pysigc`: Python bindings (`src/lib.rs`), tests in `crates/pysigc/tests`.
 - `editors/vscode`: the VS Code extension (TypeScript).
 - `strategies/`: 23 example strategies by style. `examples/`: smaller examples, `examples/leaky/` (look-ahead test corpus), `examples/agents/` (MCP and Claude Agent SDK clients), `examples/notebooks/`, `examples/duckdb/`.

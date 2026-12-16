@@ -1,0 +1,48 @@
+# sigc
+
+> sigc is a compiler and backtester for a small, typed language for quantitative trading signals (`.sig` files), written in Rust, with an MCP server (`sigc mcp`), a CLI and Python bindings. Look-ahead bias is a compile error. Research sessions count every backtest an agent runs, deflate the best Sharpe ratio by that count, and keep a holdout sealed until the end. sigc is pre-release: backtest numbers are not yet reliable (see "Known limits"), and nothing it produces is investment advice.
+
+## Rules for agents doing research with sigc
+
+- Before searching for a strategy, call `start_session` (MCP) with a `hypothesis` and, if the data allows, a `holdout_start` date. Pass its `session_id` to every `run_backtest`.
+- Quote the deflated Sharpe ratio from `session_report`, with the number of trials, not the best raw Sharpe ratio. A deflated Sharpe ratio below 0.95 is not evidence of a signal.
+- Call `unseal_holdout` once, for the final strategy only, and report its result whatever it is. It cannot be repeated.
+- Report the dataset, the session id and the trial count with any number you quote. The bundled `sample` dataset (5 tickers, 105 days in 2024) only exercises the toolchain; `synthetic` is a random walk.
+- If sigc refuses something (look-ahead bias, a range that reaches the holdout, an unsupported portfolio feature, a missing data file), fix the cause. Do not work around the refusal.
+
+## Start here
+
+- [README: For AI agents](https://github.com/esploro-group/sigc/blob/main/README.md#for-ai-agents): the agent guide, with MCP setup
+- [AI-native design](https://github.com/esploro-group/sigc/blob/main/docs/ai-native.md): research sessions, the ledger format, deflation, the sealed holdout, provenance, roadmap
+- [MCP server](https://github.com/esploro-group/sigc/blob/main/documentation/docs/integrations/mcp.md): tools, datasets, sessions
+
+## Language
+
+- [Language reference](https://github.com/esploro-group/sigc/blob/main/docs/language-reference.md): `data`, `params`, `signal` and `portfolio` blocks, operator arguments, operators
+- [Operator table](https://github.com/esploro-group/sigc/blob/main/docs/reference/operators-table.md): every operator with its signature
+- [Quickstart strategy](https://github.com/esploro-group/sigc/blob/main/examples/quickstart.sig)
+- [Strategy library](https://github.com/esploro-group/sigc/tree/main/strategies): 23 example strategies by style
+- [Look-ahead examples](https://github.com/esploro-group/sigc/tree/main/examples/leaky): programs the compiler must reject
+
+## MCP tools
+
+- `check_strategy`: compile; returns diagnostics with line and column
+- `run_backtest`: compile and backtest; metrics, rigor statistics, `provenance`; with `session_id`, a recorded trial
+- `start_session`, `session_report`, `unseal_holdout`: research sessions
+- `explain_operator`, `language_reference`, `list_examples`, `get_example`: reference material
+
+## CLI
+
+- `sigc compile file.sig`, `sigc explain file.sig`, `sigc run file.sig -o report.json`, `sigc run file.sig --synthetic`, `sigc mcp [--root DIR] [--ledger-dir DIR]`
+
+## Known limits
+
+- Cross-sectional operators (`zscore`, `rank`, `winsor`, `demean`) currently run down each asset's history, not across assets: https://github.com/esploro-group/sigc/issues/4
+- Results depend on the column order of the price file: https://github.com/esploro-group/sigc/issues/5
+- Only the first `data:` source is loaded; costs, rebalancing schedules and benchmarks are not supported and are compile errors.
+
+## Optional
+
+- [Contributing](https://github.com/esploro-group/sigc/blob/main/CONTRIBUTING.md)
+- [AGENTS.md](https://github.com/esploro-group/sigc/blob/main/AGENTS.md): for agents working on the sigc codebase itself
+- [Roadmap](https://github.com/esploro-group/sigc/blob/main/docs/ROADMAP.md)
