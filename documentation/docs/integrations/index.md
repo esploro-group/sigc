@@ -31,7 +31,7 @@ For Claude Code and Codex there is a plugin that adds research skills on top of 
 
 ```bash
 claude plugin marketplace add esploro-group/sigc
-claude plugin install sigc@esploro-sigc
+claude plugin install sigc@sigc
 ```
 
 [Coding agents →](agent-harnesses.md)

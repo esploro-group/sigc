@@ -129,7 +129,7 @@ The [strategy library](strategies/) has 23 example strategies across momentum, m
 | MCP server | `sigc mcp` lets Claude, Cursor, VS Code and other MCP clients check, explain and backtest strategies |
 | Python | `pysigc` (PyO3) exposes compile, backtest and the rigor functions to Python and Jupyter |
 
-## Use sigc from a coding agent
+## Use it from Claude Code or Codex
 
 Install sigc, add the plugin, and ask your agent to research a signal. The plugin's skills make the agent open a research session with a sealed holdout, count every backtest, and report the deflated Sharpe ratio with the trial count.
 
@@ -138,11 +138,11 @@ cargo install --git https://github.com/esploro-group/sigc sigc   # Rust 1.88+; n
 
 # Claude Code
 claude plugin marketplace add esploro-group/sigc
-claude plugin install sigc@esploro-sigc
+claude plugin install sigc@sigc
 
 # OpenAI Codex CLI
 codex plugin marketplace add esploro-group/sigc
-codex plugin add sigc@esploro-sigc
+codex plugin add sigc@sigc
 ```
 
 Then: *"Research whether 5-day losers outperform on the sample data."* Setup for Cursor, Gemini CLI and VS Code, the `~/.codex/config.toml` block, and a worked session are in [Coding agents](documentation/docs/integrations/agent-harnesses.md).
