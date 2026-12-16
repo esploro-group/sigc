@@ -401,7 +401,7 @@ pub fn backtest(
             let info = describe(
                 dataset,
                 "Deterministic synthetic random walk (252 bars x 10 assets, fixed seed); \
-                 the same panel `sigc run` falls back to when a data file is missing."
+                 the same panel `sigc run --synthetic` uses."
                     .into(),
                 None,
                 &df,

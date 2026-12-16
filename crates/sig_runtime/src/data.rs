@@ -201,7 +201,13 @@ impl DataLoader {
     }
 
     /// Filter DataFrame by date range
-    fn filter_dates(&self, df: DataFrame, date_col: &str, range: &DateRange) -> Result<DataFrame> {
+    /// Keep the rows whose `date_col` falls in `range` (inclusive).
+    pub fn filter_dates(
+        &self,
+        df: DataFrame,
+        date_col: &str,
+        range: &DateRange,
+    ) -> Result<DataFrame> {
         let mut lazy = df.lazy();
 
         if let Some(start) = &range.start {

@@ -175,54 +175,62 @@ impl Runtime {
         self.execute_on_prices(plan, prices)
     }
 
-    /// Load the price panel referenced by the plan, honoring its date range
-    /// and falling back to deterministic synthetic data if the source is
-    /// unavailable.
+    /// Load the price panel referenced by the plan (its first data source),
+    /// restricted to the plan's date range.
+    ///
+    /// A source that cannot be loaded is an error that names its path. There
+    /// is no fallback to synthetic data: a backtest of random prices must be
+    /// asked for explicitly (`sigc run --synthetic`, or
+    /// `DataLoader::sample_prices` with `execute_on_prices`).
     pub fn load_prices_for(&self, plan: &BacktestPlan) -> Result<DataFrame> {
-        if !plan.ir.metadata.data_sources.is_empty() {
-            let loader = DataLoader::new();
-            let source = &plan.ir.metadata.data_sources[0];
-            tracing::info!("Loading data from: {}", source.path);
+        let source = plan.ir.metadata.data_sources.first().ok_or_else(|| {
+            sig_types::SigcError::Runtime(
+                "the program declares no data source; add a `data:` block \
+                 (or use synthetic data explicitly with `sigc run --synthetic`)"
+                    .to_string(),
+            )
+        })?;
+        tracing::info!("Loading data from: {}", source.path);
 
-            let date_range = DateRange {
-                start: if plan.start_date.is_empty() {
-                    None
-                } else {
-                    Some(plan.start_date.clone())
-                },
-                end: if plan.end_date.is_empty() {
-                    None
-                } else {
-                    Some(plan.end_date.clone())
-                },
-            };
+        let loader = DataLoader::new();
+        let df = loader.load(&source.path).map_err(|e| {
+            sig_types::SigcError::Runtime(format!(
+                "failed to load data source '{}' from '{}': {}",
+                source.name, source.path, e
+            ))
+        })?;
 
-            match loader.load_with_dates(&source.path, "date", &date_range) {
-                Ok(df) => {
-                    tracing::info!(
-                        "Loaded {} rows x {} columns from {} (filtered by date)",
-                        df.height(),
-                        df.width(),
-                        source.path
-                    );
-                    return Ok(df);
-                }
-                Err(e) => {
-                    tracing::warn!("Failed to load with dates: {}, trying without filter", e);
-                    if let Ok(df) = loader.load(&source.path) {
-                        tracing::info!(
-                            "Loaded {} rows x {} columns from {}",
-                            df.height(),
-                            df.width(),
-                            source.path
-                        );
-                        return Ok(df);
-                    }
-                    tracing::warn!("Falling back to synthetic sample data");
-                }
-            }
+        let date_range = DateRange {
+            start: Some(plan.start_date.clone()).filter(|d| !d.is_empty()),
+            end: Some(plan.end_date.clone()).filter(|d| !d.is_empty()),
+        };
+        if date_range.start.is_none() && date_range.end.is_none() {
+            return Ok(df);
         }
-        DataLoader::sample_prices(252, 10)
+        if df.column("date").is_err() {
+            tracing::warn!(
+                "'{}' has no `date` column, so the backtest range {}..{} cannot be applied; \
+                 using every row",
+                source.path,
+                plan.start_date,
+                plan.end_date
+            );
+            return Ok(df);
+        }
+        let filtered = loader.filter_dates(df, "date", &date_range)?;
+        tracing::info!(
+            "Loaded {} rows x {} columns from {} (filtered by date)",
+            filtered.height(),
+            filtered.width(),
+            source.path
+        );
+        if filtered.height() == 0 {
+            return Err(sig_types::SigcError::Runtime(format!(
+                "no rows of '{}' fall in the backtest range {}..{}",
+                source.path, plan.start_date, plan.end_date
+            )));
+        }
+        Ok(filtered)
     }
 
     /// Execute the IR over a pre-loaded price frame. Used by `execute` and by

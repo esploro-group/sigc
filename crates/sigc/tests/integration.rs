@@ -7,7 +7,7 @@ use std::collections::HashMap;
 fn test_compile_simple_signal() {
     let source = r#"
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   period = 10
@@ -36,7 +36,7 @@ fn test_compile_with_comments() {
 // This is a comment
 
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 // Another comment
 params:
@@ -90,7 +90,7 @@ portfolio combined:
 fn test_ir_execution() {
     let source = r#"
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   period = 5
@@ -127,7 +127,7 @@ portfolio main:
 fn test_full_pipeline() {
     let source = r#"
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   lookback = 10
@@ -161,7 +161,7 @@ portfolio strat:
 fn test_error_undefined_identifier() {
     let source = r#"
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 signal bad:
   x = ret(undefined, 5)
@@ -201,7 +201,7 @@ fn test_data_format_detection() {
 fn test_backtest_metrics_valid() {
     let source = r#"
 data:
-  px: load csv from "test.csv"
+  px: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   n = 5
@@ -240,7 +240,7 @@ portfolio p:
 fn test_cache_hit_miss() {
     let source = r#"
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   period = 5
@@ -272,7 +272,7 @@ fn test_deterministic_compilation() {
     // Test that compilation is deterministic (same IR for same source)
     let source = r#"
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   window = 10
@@ -301,7 +301,7 @@ portfolio main:
 fn test_all_basic_operators() {
     let source = r#"
 data:
-  px: load csv from "test.csv"
+  px: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   n = 5
@@ -335,7 +335,7 @@ portfolio main:
 fn test_rolling_operators() {
     let source = r#"
 data:
-  px: load csv from "test.csv"
+  px: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   window = 10
@@ -369,7 +369,7 @@ portfolio main:
 fn test_arithmetic_operators() {
     let source = r#"
 data:
-  px: load csv from "test.csv"
+  px: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   n = 5
@@ -401,7 +401,7 @@ portfolio main:
 fn test_grid_search_optimization() {
     let source = r#"
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   period = 10
@@ -464,7 +464,7 @@ fn test_panel_operations() {
 fn test_error_invalid_parameter() {
     let source = r#"
 data:
-  px: load csv from "test.csv"
+  px: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   period = 5
@@ -487,7 +487,7 @@ portfolio main:
 fn test_error_syntax() {
     let source = r#"
 data:
-  px: load csv from "test.csv"
+  px: load csv from "../../docs/examples/data/sample_prices.csv"
 
 signal bad
   r = ret(px, 5)
@@ -514,7 +514,7 @@ fn test_empty_source() {
 fn test_multiple_params() {
     let source = r#"
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   short = 5
@@ -543,7 +543,7 @@ portfolio main:
 fn test_backtest_report_fields() {
     let source = r#"
 data:
-  px: load csv from "test.csv"
+  px: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   n = 5
@@ -578,7 +578,7 @@ fn test_multi_asset_backtest() {
     // Test that multi-asset backtests execute per-asset signals correctly
     let source = r#"
 data:
-  prices: load csv from "test.csv"
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
 
 params:
   period = 10
