@@ -55,12 +55,15 @@ cargo run -p sigc -- explain examples/quickstart.sig            # print the IR g
 
 ## Known problems that affect what you see
 
-The compiler and runtime currently disagree with the language in several ways. Read these issues before changing anything in `sig_compiler` or `sig_runtime`, and don't write tests that pin the current, wrong behaviour:
+The compiler and runtime still disagree with the language in a few ways. Read these issues before changing anything in `sig_compiler` or `sig_runtime`, and don't write tests that pin the current, wrong behaviour:
 
-- #4 cross-sectional operators run per asset over the full history
-- #5 results depend on the column order of the price file
+- #26 user-defined macros are parsed but never expanded
+- #28 secondary data sources have no availability date; they are used as of their `date` column
+- #29 no transaction costs; costs, rebalancing schedules and benchmarks are compile errors
 
-Fixing these changes backtest results. How to handle that is being discussed in the RFC: https://github.com/esploro-group/sigc/discussions/16
+The backtester's evaluation rules (panel execution, asset order, ties, missing values) are in `documentation/docs/backtesting/index.md`; `crates/sigc/tests/panel.rs` pins the no-look-ahead and column-order properties.
+
+Fixing #28 and #29 changes backtest results. How to handle that is being discussed in the RFC: https://github.com/esploro-group/sigc/discussions/16
 
 ## Conventions
 

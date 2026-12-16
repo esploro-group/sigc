@@ -44,11 +44,11 @@ varied. Those numbers are only honest if the tool records them, not if the resea
 | Provenance on every MCP backtest result | `provenance` in the `run_backtest` output |
 | Agent-facing docs | [`llms.txt`](../llms.txt), the README's [For AI agents](../README.md#for-ai-agents) section, the MCP server's instructions |
 
-Two open bugs still make backtest numbers unreliable whatever the workflow: cross-sectional
-operators run down each asset's history instead of across assets
-([#4](https://github.com/esploro-group/sigc/issues/4)), and results depend on the column order of
-the price file ([#5](https://github.com/esploro-group/sigc/issues/5)). Research sessions record
-and deflate what the backtester computes; they cannot make it right.
+The backtester evaluates signals on a dates x assets panel: cross-sectional operators work across
+the assets of each date ([#4](https://github.com/esploro-group/sigc/issues/4)), results do not
+depend on column order ([#5](https://github.com/esploro-group/sigc/issues/5)), and a test checks
+that changing later data never changes an earlier signal. Research sessions record and deflate
+what the backtester computes; the panel model is what makes that worth recording.
 
 ## Research sessions
 

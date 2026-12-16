@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <b>Pre-release.</b> The backtester does not yet compute what the language describes, so the numbers it prints are not meaningful. See <a href="#status">Status</a>.
+  <b>Pre-release.</b> No binaries or packages yet, and some of the language is not implemented. See <a href="#status">Status</a>.
 </p>
 
 <p align="center">
@@ -33,8 +33,8 @@
 
 Most signal research lives in notebooks, where a misaligned index or a `shift(-1)` can leak the future into a backtest without anyone noticing. sigc moves that work into a small language with a compiler:
 
-- **Look-ahead bias is a compile error.** Every operator carries how far it peeks forward in time. If an emitted signal reads a bar that would not be observable at decision time, compilation fails with the signal's name and the number of bars it leaks. This check covers what the program says. It does not yet cover the runtime, whose cross-sectional operators currently read future data ([#4](https://github.com/esploro-group/sigc/issues/4)).
-- **Backtests come with a statistical health check.** Each `sigc run` reports the probabilistic Sharpe ratio, a deflated Sharpe ratio for multiple testing, a Bonferroni haircut, a sign-flip permutation p-value and a minimum track record length. The statistics are computed correctly from the return series they are given; until the backtester issues below are fixed, that return series is not trustworthy.
+- **Look-ahead bias is a compile error.** Every operator carries how far it peeks forward in time. If an emitted signal reads a bar that would not be observable at decision time, compilation fails with the signal's name and the number of bars it leaks. The runtime keeps the same promise: time-series operators read only past bars, cross-sectional operators read only the current date's cross-section, and a test checks that changing later data never changes an earlier signal.
+- **Backtests come with a statistical health check.** Each `sigc run` reports the probabilistic Sharpe ratio, a deflated Sharpe ratio for multiple testing, a Bonferroni haircut, a sign-flip permutation p-value and a minimum track record length.
 - **One binary from research to service.** `sigc compile`, `sigc run`, `sigc daemon`, an LSP server for editors and an MCP server for AI assistants all share the same compiler and runtime.
 
 <p align="center">
@@ -43,11 +43,11 @@ Most signal research lives in notebooks, where a misaligned index or a `shift(-1
 
 ## Status
 
-sigc is pre-release. The compiler, the look-ahead check, the CLI, the MCP server, the language server and the rigor statistics work and are tested. The backtester does not yet compute what the language describes, so **do not read anything into the backtest numbers `sigc run` prints, including the quickstart's**:
+sigc is pre-release. The compiler, the look-ahead check, the backtester, the CLI, the MCP server, the language server and the rigor statistics work and are tested. The backtester evaluates signals on a dates x assets panel: cross-sectional operators work across the assets of each date, results do not depend on the column order of the data files, and every `data:` source is loaded and used as of each date. The rules are in the [backtesting docs](documentation/docs/backtesting/index.md#how-a-backtest-is-computed). What is not there yet:
 
-- Cross-sectional operators (`zscore`, `rank`, `winsor`, `demean`) run down each asset's full history instead of across assets on each date, so they read future data ([#4](https://github.com/esploro-group/sigc/issues/4)). The compile-time check does not catch this because it happens in the runtime.
-- Results depend on the column order of the price file. Reversing the five columns of the quickstart's sample file changes its Sharpe ratio from 1.46 to -2.31 ([#5](https://github.com/esploro-group/sigc/issues/5)).
-- Only the first source in a `data:` block is loaded, so strategies that combine prices with fundamentals cannot run yet. The `portfolio` block supports `<signal>.long_short(top, bottom)` rebalanced every bar; costs, rebalancing schedules and benchmarks are compile errors until they are implemented.
+- The `portfolio` block supports `<signal>.long_short(top, bottom)` rebalanced every bar, with no transaction costs. Costs, rebalancing schedules and benchmarks are compile errors until they are implemented ([#29](https://github.com/esploro-group/sigc/issues/29)).
+- Secondary data sources are aligned by their `date` column; there is no separate availability date for fundamentals yet ([#28](https://github.com/esploro-group/sigc/issues/28)). User-defined macros are parsed but not expanded ([#26](https://github.com/esploro-group/sigc/issues/26)).
+- The bundled sample data (5 tickers, 105 days) exercises the toolchain; a backtest on it says nothing about a strategy.
 - There are no releases yet. Build from source as below. `install.sh` does not work until there is a release ([#6](https://github.com/esploro-group/sigc/issues/6)), and `sigc` 0.1.0 on crates.io is older than this repository ([#7](https://github.com/esploro-group/sigc/issues/7)).
 
 How the fixes change existing results is being discussed in the [design RFC](https://github.com/esploro-group/sigc/discussions/16). Help is welcome: see [Contributing](#contributing).
@@ -69,7 +69,7 @@ cargo install --locked --path crates/sigc   # builds and installs the `sigc` bin
 sigc run examples/quickstart.sig
 ```
 
-The first build compiles about 570 crates and takes 10 to 30 minutes depending on the machine; `--locked` uses the dependency versions CI tests. `sigc run` prints a results section and a statistical rigor section. The sample file is `docs/examples/data/sample_prices.csv`: 5 tickers, 105 daily rows from 2024-01-02 to 2024-05-31. It is there to show the tool working end to end. The numbers are not meaningful, for the reasons under [Status](#status), and a Sharpe ratio measured on 105 rows would not be evidence of anything even once they are.
+The first build compiles about 570 crates and takes 10 to 30 minutes depending on the machine; `--locked` uses the dependency versions CI tests. `sigc run` prints a results section and a statistical rigor section. The sample file is `docs/examples/data/sample_prices.csv`: 5 tickers, 105 daily rows from 2024-01-02 to 2024-05-31. It is there to show the tool working end to end. A Sharpe ratio measured on 105 rows of 5 tickers is not evidence of anything; bring a longer, wider panel to judge a strategy.
 
 Other things to try:
 
@@ -118,7 +118,7 @@ The [strategy library](strategies/) has 23 example strategies across momentum, m
 | | What it does |
 |---|---|
 | Typed DSL | `data`, `params`, `signal` and `portfolio` blocks; shapes and dtypes are checked at compile time |
-| Point-in-time safety | Every node tracks its forward peek, and emitted signals with peek > 0 fail to compile. The runtime's cross-sectional operators still leak ([#4](https://github.com/esploro-group/sigc/issues/4)) |
+| Point-in-time safety | Every node tracks its forward peek, and emitted signals with peek > 0 fail to compile; at run time, no signal depends on data after its date |
 | Operators | Time series (`ret`, `lag`, `delta`, rolling stats), cross-sectional (`rank`, `zscore`, `winsor`, `demean`), technical indicators and more; see the [operator table](https://docs.esploro.group/sigc/operators/) |
 | Backtester | Long/short portfolios over a wide price panel, reporting total and annualised return, Sharpe, Sortino, Calmar, max drawdown and turnover |
 | Statistical rigor | PSR, DSR (`--trials N` and `--trial-sharpe-variance V`, the variance of the trials' per-period Sharpe ratios; without `V` the CLI reports n/a), Bonferroni haircut, permutation p-value, minimum track record length |
@@ -194,7 +194,7 @@ session_report {"session_id": "s1797...-1a2b3c4d"}
 unseal_holdout {"session_id": "s1797...-1a2b3c4d", "path": "my_reversal.sig"}   # once
 ```
 
-Ledgers are JSON Lines files under `sigc mcp --ledger-dir <dir>` (default `$SIGC_LEDGER_DIR`, then `<root>/.sigc/ledger`). Keep them with the strategy: they are the record of how it was found. Two open bugs still affect backtest numbers whatever the workflow ([#4](https://github.com/esploro-group/sigc/issues/4), [#5](https://github.com/esploro-group/sigc/issues/5)).
+Ledgers are JSON Lines files under `sigc mcp --ledger-dir <dir>` (default `$SIGC_LEDGER_DIR`, then `<root>/.sigc/ledger`). Keep them with the strategy: they are the record of how it was found.
 
 ## Integrations
 
