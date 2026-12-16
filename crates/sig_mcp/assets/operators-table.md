@@ -106,7 +106,7 @@ Complete reference of all sigc operators organized by category.
 |----------|--------|-------------|---------|
 | `rsi` | `rsi(x, n)` | Relative Strength Index | `rsi(price, 14)` |
 | `macd` | `macd(x, fast, slow, sig)` | MACD indicator | `macd(price, 12, 26, 9)` |
-| `atr` | `atr(h, l, c, n)` | Average True Range | `atr(high, low, close, 14)` |
+| `atr` | `atr(x, n)` | Average True Range, approximated from closes (absolute changes); high/low inputs are not supported yet | `atr(close, 14)` |
 | `vwap` | `vwap(p, v)` | Volume-weighted price | `vwap(price, volume)` |
 
 ## Usage Examples

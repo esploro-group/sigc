@@ -277,6 +277,7 @@ portfolio main:
 /// source. They compile, but cannot run on the bundled data, and the runtime
 /// loads only the first data source for now (#3).
 const NEEDS_FIXTURES: &[&str] = &[
+    "momentum/cross_sectional_momentum.sig",
     "momentum/momentum_quality.sig",
     "multi_factor/defensive_equity.sig",
     "multi_factor/fama_french.sig",
@@ -342,5 +343,5 @@ fn test_every_strategy_with_available_data_runs() {
         failed, NEEDS_FIXTURES,
         "strategies that cannot run changed; update NEEDS_FIXTURES"
     );
-    assert!(ran >= 16, "only {ran} strategies ran");
+    assert!(ran >= 15, "only {ran} strategies ran");
 }

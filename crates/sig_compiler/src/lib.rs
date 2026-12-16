@@ -91,7 +91,7 @@ impl Compiler {
         );
 
         // Type check and lower to IR
-        let ir = self.lower_to_ir(&program, &source_hash)?;
+        let ir = self.lower_to_ir(&program, source, &source_hash)?;
         tracing::info!("Lowered to {} IR nodes", ir.nodes.len());
 
         // Cache the compiled IR
@@ -105,21 +105,16 @@ impl Compiler {
     }
 
     /// Lower AST to IR
-    fn lower_to_ir(&self, program: &Program, source_hash: &str) -> Result<Ir> {
-        let mut lowering = IrLowering::new();
+    fn lower_to_ir(&self, program: &Program, source: &str, source_hash: &str) -> Result<Ir> {
+        let mut lowering = IrLowering::new(source);
         lowering.lower_program(program)?;
 
-        // Extract parameters from AST
-        let parameters: Vec<IrParamDecl> = program
+        let parameters: Vec<IrParamDecl> = lowering
             .params
             .iter()
-            .filter_map(|p| {
-                // Extract numeric value from expression
-                let value = const_number(&p.node.value)?;
-                Some(IrParamDecl {
-                    name: p.node.name.clone(),
-                    default_value: value,
-                })
+            .map(|(name, value)| IrParamDecl {
+                name: name.clone(),
+                default_value: *value,
             })
             .collect();
 
@@ -170,24 +165,76 @@ struct UserMacro {
     body: Vec<ast::Spanned<ast::MacroStatement>>,
 }
 
-/// Evaluate a compile-time constant numeric expression (literal or negated
-/// literal). Used to read keyword arguments such as `periods=-1`, which the
-/// parser represents as a unary negation of a number rather than a bare
-/// `Number`. Without this, a negative period would silently fall back to the
-/// default and a look-ahead bug would never surface.
-fn const_number(expr: &ast::Expr) -> Option<f64> {
-    match expr {
-        ast::Expr::Number(n) => Some(*n),
-        ast::Expr::UnaryOp {
-            op: ast::UnaryOp::Neg,
-            expr,
-        } => const_number(&expr.node).map(|v| -v),
+/// How a built-in function takes its arguments: `data` inputs first (`None`
+/// means any number, all of them inputs), then the operator's settings, in
+/// this order. Settings can be given by position or by keyword, and must be
+/// compile-time constants: a number, a `params:` name or arithmetic on them.
+struct BuiltinSignature {
+    data: Option<usize>,
+    settings: &'static [&'static str],
+}
+
+fn builtin_signature(func: &str) -> Option<BuiltinSignature> {
+    let sig = |data: usize, settings: &'static [&'static str]| {
+        Some(BuiltinSignature {
+            data: Some(data),
+            settings,
+        })
+    };
+    match func {
+        "abs" | "sign" | "log" | "exp" | "sqrt" | "floor" | "ceil" | "not" | "is_nan" | "isnan"
+        | "cumsum" | "cumprod" | "cummax" | "cummin" | "zscore" | "rank" | "rank_pct" | "scale"
+        | "demean" | "median" | "mad" | "as_xs" => sig(1, &[]),
+        "min" | "max" | "gt" | "lt" | "ge" | "le" | "eq" | "ne" | "and" | "or" | "vwap" => {
+            sig(2, &[])
+        }
+        "where" | "if_else" => sig(3, &[]),
+        "coalesce" | "neutralize" => Some(BuiltinSignature {
+            data: None,
+            settings: &[],
+        }),
+        "pow" => sig(1, &["exp"]),
+        "clip" => sig(1, &["min", "max"]),
+        "round" => sig(1, &["decimals"]),
+        "fill_nan" | "fillna" => sig(1, &["value"]),
+        "lag" | "ret" | "delta" => sig(1, &["periods"]),
+        "rolling_mean" | "ts_mean" | "rolling_std" | "ts_std" | "rolling_sum" | "ts_sum"
+        | "rolling_min" | "ts_min" | "rolling_max" | "ts_max" | "decay_linear" | "ts_argmax"
+        | "ts_argmin" | "ts_rank" | "ts_skew" | "ts_kurt" | "ts_product" | "ts_zscore" | "rsi" => {
+            sig(1, &["window"])
+        }
+        "ema" => sig(1, &["span"]),
+        "winsor" => sig(1, &["p"]),
+        "quantile" => sig(1, &["q"]),
+        "bucket" | "ntile" => sig(1, &["n"]),
+        "macd" => sig(1, &["fast", "slow", "signal"]),
+        // The runtime approximates the true range from one close series.
+        "atr" => sig(1, &["window"]),
         _ => None,
     }
 }
 
+/// Settings of a method call such as `x.long_short(top, bottom)`. The object
+/// is the only data input.
+fn method_settings(method: &str) -> Option<&'static [&'static str]> {
+    match method {
+        "long_short" => Some(&["top", "bottom"]),
+        _ => None,
+    }
+}
+
+/// Operator settings resolved to constants, by name.
+type Settings = HashMap<&'static str, f64>;
+
 /// IR lowering state
 struct IrLowering {
+    /// Source text, for error messages with a location.
+    source: String,
+    /// Compile-time constant values of `params:` names and of signal-local
+    /// names assigned a constant, used to resolve operator settings.
+    consts: HashMap<String, f64>,
+    /// `params:` values in declaration order.
+    params: Vec<(String, f64)>,
     nodes: Vec<IrNode>,
     outputs: Vec<u64>,
     next_id: u64,
@@ -201,8 +248,11 @@ struct IrLowering {
 }
 
 impl IrLowering {
-    fn new() -> Self {
+    fn new(source: &str) -> Self {
         IrLowering {
+            source: source.to_string(),
+            consts: HashMap::new(),
+            params: Vec::new(),
             nodes: Vec::new(),
             outputs: Vec::new(),
             next_id: 0,
@@ -242,10 +292,27 @@ impl IrLowering {
     }
 
     fn lower_program(&mut self, program: &Program) -> Result<()> {
-        // Register parameters
+        // Register parameters. Each gets an id in declaration order, the
+        // same order the engine assigns ids to `IrMetadata::parameters`.
         for param in &program.params {
-            let id = self.alloc_id();
-            self.symbols.insert(param.node.name.clone(), id);
+            match self.eval_const(&param.node.value) {
+                Some(value) => {
+                    let id = self.alloc_id();
+                    self.symbols.insert(param.node.name.clone(), id);
+                    self.consts.insert(param.node.name.clone(), value);
+                    self.params.push((param.node.name.clone(), value));
+                }
+                None => {
+                    return Err(self.error_at(
+                        param.span.clone(),
+                        &format!(
+                            "param '{}' must be a number (or arithmetic on numbers and \
+                             earlier params)",
+                            param.node.name
+                        ),
+                    ))
+                }
+            }
         }
 
         // Register data sources
@@ -292,6 +359,10 @@ impl IrLowering {
                 ast::Statement::Assignment { name, value } => {
                     let id = self.lower_expr(value)?;
                     self.symbols.insert(name.clone(), id);
+                    match self.eval_const(value) {
+                        Some(v) => self.consts.insert(name.clone(), v),
+                        None => self.consts.remove(name),
+                    };
                 }
                 ast::Statement::Emit(expr) => {
                     let id = self.lower_expr(expr)?;
@@ -396,13 +467,44 @@ impl IrLowering {
                     return self.lower_expr(&substituted);
                 }
 
-                let arg_ids: Vec<u64> = args
+                let Some(sig) = builtin_signature(func) else {
+                    // Unknown function: report it with suggestions.
+                    return self.func_to_operator(func, &Settings::new()).map(|_| 0);
+                };
+                // `neutralize(x, by=groups)`: the group series is a data
+                // input, not a setting.
+                let (args, kwargs) = if func == "neutralize" {
+                    let mut args = args.clone();
+                    let mut rest = Vec::new();
+                    for (k, v) in kwargs {
+                        if k == "by" {
+                            args.push(v.clone());
+                        } else {
+                            rest.push((k.clone(), v.clone()));
+                        }
+                    }
+                    (args, rest)
+                } else {
+                    (args.clone(), kwargs.clone())
+                };
+                let n_data = sig.data.unwrap_or(args.len());
+                if args.len() < n_data {
+                    return Err(SigcError::Type(format!(
+                        "{}() takes {} input(s), got {}",
+                        func,
+                        n_data,
+                        args.len()
+                    )));
+                }
+                let settings = self.bind_settings(func, sig.settings, &args[n_data..], &kwargs)?;
+
+                let arg_ids: Vec<u64> = args[..n_data]
                     .iter()
                     .map(|a| self.lower_expr(&a.node))
                     .collect::<Result<_>>()?;
 
                 let id = self.alloc_id();
-                let operator = self.func_to_operator(func, &kwargs)?;
+                let operator = self.func_to_operator(func, &settings)?;
 
                 self.push_node(id, operator, arg_ids);
 
@@ -415,16 +517,16 @@ impl IrLowering {
                 args,
                 kwargs,
             } => {
+                let Some(names) = method_settings(method) else {
+                    return Err(SigcError::Type(format!("Unknown method: {}", method)));
+                };
+                let settings = self.bind_settings(method, names, args, kwargs)?;
                 let obj_id = self.lower_expr(&object.node)?;
-                let mut arg_ids = vec![obj_id];
-                for a in args {
-                    arg_ids.push(self.lower_expr(&a.node)?);
-                }
 
                 let id = self.alloc_id();
-                let operator = self.method_to_operator(method, &kwargs)?;
+                let operator = self.method_to_operator(method, &settings)?;
 
-                self.push_node(id, operator, arg_ids);
+                self.push_node(id, operator, vec![obj_id]);
 
                 Ok(id)
             }
@@ -433,11 +535,7 @@ impl IrLowering {
         }
     }
 
-    fn func_to_operator(
-        &self,
-        func: &str,
-        kwargs: &[(String, ast::Spanned<ast::Expr>)],
-    ) -> Result<Operator> {
+    fn func_to_operator(&self, func: &str, kwargs: &Settings) -> Result<Operator> {
         match func {
             // Arithmetic
             "abs" => Ok(Operator::Abs),
@@ -459,7 +557,7 @@ impl IrLowering {
             "floor" => Ok(Operator::Floor),
             "ceil" => Ok(Operator::Ceil),
             "round" => {
-                let decimals = self.get_int_kwarg(kwargs, "decimals").unwrap_or(0);
+                let decimals = self.get_int_kwarg(kwargs, "decimals")?.unwrap_or(0);
                 Ok(Operator::Round { decimals })
             }
             "min" => Ok(Operator::Min),
@@ -493,15 +591,15 @@ impl IrLowering {
 
             // Time series
             "lag" => {
-                let periods = self.get_int_kwarg(kwargs, "periods").unwrap_or(1);
+                let periods = self.get_int_kwarg(kwargs, "periods")?.unwrap_or(1);
                 Ok(Operator::Lag { periods })
             }
             "ret" => {
-                let periods = self.get_int_kwarg(kwargs, "periods").unwrap_or(1);
+                let periods = self.get_int_kwarg(kwargs, "periods")?.unwrap_or(1);
                 Ok(Operator::Ret { periods })
             }
             "delta" => {
-                let periods = self.get_int_kwarg(kwargs, "periods").unwrap_or(1);
+                let periods = self.get_int_kwarg(kwargs, "periods")?.unwrap_or(1);
                 Ok(Operator::Delta { periods })
             }
             "rolling_mean" | "ts_mean" => {
@@ -703,11 +801,7 @@ impl IrLowering {
         }
     }
 
-    fn method_to_operator(
-        &self,
-        method: &str,
-        kwargs: &[(String, ast::Spanned<ast::Expr>)],
-    ) -> Result<Operator> {
+    fn method_to_operator(&self, method: &str, kwargs: &Settings) -> Result<Operator> {
         match method {
             "long_short" => {
                 let top = self.get_float_kwarg(kwargs, "top").unwrap_or(0.2);
@@ -721,31 +815,142 @@ impl IrLowering {
         }
     }
 
-    fn get_int_kwarg(
-        &self,
-        kwargs: &[(String, ast::Spanned<ast::Expr>)],
-        name: &str,
-    ) -> Option<i32> {
-        kwargs.iter().find_map(|(k, v)| {
-            if k == name {
-                const_number(&v.node).map(|n| n as i32)
-            } else {
-                None
-            }
-        })
+    /// Format an error that points at `span` in the source.
+    fn error_at(&self, span: ast::Span, message: &str) -> SigcError {
+        let span = span.start.min(self.source.len())..span.end.min(self.source.len());
+        SigcError::Type(sig_types::format_error_with_context(
+            &self.source,
+            span,
+            message,
+        ))
     }
 
-    /// Read an integer keyword argument that must be at least 1 (a window,
-    /// span, bucket count or MACD period). Zero or negative values are
-    /// rejected at compile time; a missing argument keeps its default.
+    /// Evaluate a compile-time constant: a number, a `params:` name, a
+    /// signal-local name assigned a constant, or arithmetic on those.
+    fn eval_const(&self, expr: &ast::Expr) -> Option<f64> {
+        match expr {
+            ast::Expr::Number(n) => Some(*n),
+            ast::Expr::Ident(name) => self.consts.get(name).copied(),
+            ast::Expr::UnaryOp {
+                op: ast::UnaryOp::Neg,
+                expr,
+            } => self.eval_const(&expr.node).map(|v| -v),
+            ast::Expr::BinOp { op, left, right } => {
+                let l = self.eval_const(&left.node)?;
+                let r = self.eval_const(&right.node)?;
+                Some(match op {
+                    ast::BinOp::Add => l + r,
+                    ast::BinOp::Sub => l - r,
+                    ast::BinOp::Mul => l * r,
+                    ast::BinOp::Div => l / r,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Bind the settings of an operator call: positional arguments after the
+    /// data inputs first, in the order of `names`, then keywords. Unknown or
+    /// repeated keywords, too many arguments and values that are not
+    /// compile-time constants are errors.
+    fn bind_settings(
+        &self,
+        func: &str,
+        names: &'static [&'static str],
+        positional: &[ast::Spanned<ast::Expr>],
+        kwargs: &[(String, ast::Spanned<ast::Expr>)],
+    ) -> Result<Settings> {
+        let accepted = if names.is_empty() {
+            format!("{}() takes no settings", func)
+        } else {
+            format!(
+                "{}() accepts: {}",
+                func,
+                names
+                    .iter()
+                    .map(|n| format!("'{}'", n))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        if positional.len() > names.len() {
+            let extra = &positional[names.len()];
+            return Err(self.error_at(
+                extra.span.clone(),
+                &format!(
+                    "too many arguments to {}(): {} given after its input(s); {}",
+                    func,
+                    positional.len(),
+                    accepted
+                ),
+            ));
+        }
+        let mut settings = Settings::new();
+        let mut set = |name: &'static str, value: &ast::Spanned<ast::Expr>| -> Result<()> {
+            if settings.contains_key(name) {
+                return Err(self.error_at(
+                    value.span.clone(),
+                    &format!("{}(): '{}' is given more than once", func, name),
+                ));
+            }
+            let v = self.eval_const(&value.node).ok_or_else(|| {
+                self.error_at(
+                    value.span.clone(),
+                    &format!(
+                        "{}(): '{}' must be a constant: a number, a name from `params:`, \
+                         or arithmetic on them",
+                        func, name
+                    ),
+                )
+            })?;
+            settings.insert(name, v);
+            Ok(())
+        };
+        for (name, value) in names.iter().zip(positional) {
+            set(name, value)?;
+        }
+        for (key, value) in kwargs {
+            // `clip(x, lo=.., hi=..)` is the documented spelling.
+            let key = match (func, key.as_str()) {
+                ("clip", "lo") => "min",
+                ("clip", "hi") => "max",
+                (_, k) => k,
+            };
+            match names.iter().find(|n| **n == key) {
+                Some(name) => set(name, value)?,
+                None => {
+                    return Err(self.error_at(
+                        value.span.clone(),
+                        &format!("unknown keyword '{}' for {}(); {}", key, func, accepted),
+                    ))
+                }
+            }
+        }
+        Ok(settings)
+    }
+
+    fn get_int_kwarg(&self, kwargs: &Settings, name: &str) -> Result<Option<i32>> {
+        match kwargs.get(name) {
+            None => Ok(None),
+            Some(v) if v.fract() != 0.0 || !v.is_finite() => Err(SigcError::Type(format!(
+                "'{}' must be a whole number, got {}",
+                name, v
+            ))),
+            Some(v) => Ok(Some(*v as i32)),
+        }
+    }
+
+    /// Read an integer setting that must be at least 1 (a window, span,
+    /// bucket count or MACD period). Zero or negative values are rejected at
+    /// compile time; a missing setting keeps its default.
     fn get_window_kwarg(
         &self,
         func: &str,
-        kwargs: &[(String, ast::Spanned<ast::Expr>)],
+        kwargs: &Settings,
         name: &str,
         default: usize,
     ) -> Result<usize> {
-        match self.get_int_kwarg(kwargs, name) {
+        match self.get_int_kwarg(kwargs, name)? {
             None => Ok(default),
             Some(value) if value < 1 => Err(SigcError::Type(format!(
                 "{}: {} must be at least 1, got {}",
@@ -755,18 +960,8 @@ impl IrLowering {
         }
     }
 
-    fn get_float_kwarg(
-        &self,
-        kwargs: &[(String, ast::Spanned<ast::Expr>)],
-        name: &str,
-    ) -> Option<f64> {
-        kwargs.iter().find_map(|(k, v)| {
-            if k == name {
-                const_number(&v.node)
-            } else {
-                None
-            }
-        })
+    fn get_float_kwarg(&self, kwargs: &Settings, name: &str) -> Option<f64> {
+        kwargs.get(name).copied()
     }
 
     /// Substitute parameters in a user-defined function body

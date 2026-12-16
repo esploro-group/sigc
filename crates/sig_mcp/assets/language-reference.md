@@ -121,6 +121,19 @@ portfolio main:
 
 ## Operators
 
+### Operator arguments
+
+Data inputs come first, then the operator's settings. Settings bind by position, then by keyword, as in Python:
+
+```
+ret(prices, 10)          // periods = 10
+ret(prices, periods=10)  // the same
+ret(prices, lookback)    // the same, with `lookback = 10` in params:
+macd(prices, 12, 26, 9)  // fast, slow, signal
+```
+
+A setting must be a compile-time constant: a number, a name from `params:`, a signal-local name assigned a number, or arithmetic on those. An unknown keyword (`period=10`), a setting given twice, too many arguments, or a value computed from data is a compile error that points at the argument. `sigc explain` shows every resolved setting.
+
 ### Time-Series Operators
 
 | Operator | Signature | Description |
@@ -154,7 +167,7 @@ portfolio main:
 |----------|-----------|-------------|
 | `rsi(x, n)` | Series, int → Series | Relative Strength Index |
 | `macd(x, fast, slow, sig)` | Series, int, int, int → Series | MACD |
-| `atr(h, l, c, n)` | Series×3, int → Series | Average True Range |
+| `atr(x, n)` | Series, int → Series | Average True Range, approximated from closes |
 | `vwap(p, v)` | Series×2 → Series | Volume-Weighted Avg Price |
 
 ### Math Operators

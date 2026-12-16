@@ -27,8 +27,8 @@ portfolio main:
 
 The data file is a wide price panel: a `date` column and one column per ticker (5 tickers, 105 daily rows from 2024-01-02 to 2024-05-31).
 
-!!! note "Write arguments as literal keywords"
-    Window and period arguments are only applied when written as literal keyword arguments, such as `ret(prices, periods=10)`. `ret(prices, 10)` and `ret(prices, lookback)` with `lookback` from a `params` block are accepted by the compiler but silently use the default ([#1](https://github.com/esploro-group/sigc/issues/1)).
+!!! note "Operator settings"
+    Settings such as a window or a period can be written by position or by keyword, as a number or a name from `params:`. `ret(prices, 10)`, `ret(prices, periods=10)` and `ret(prices, lookback)` with `lookback = 10` all mean the same. An unknown keyword or a setting that is not a constant is a compile error.
 
 ## Step 2: Compile
 
