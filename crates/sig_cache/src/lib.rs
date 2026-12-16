@@ -91,7 +91,7 @@ impl Cache {
     pub fn put_ir(&self, source_hash: &str, ir: &Ir) -> Result<()> {
         let bytes = rkyv::to_bytes::<Ir, 1024>(ir)
             .map_err(|e| SigcError::Cache(format!("Serialization failed: {}", e)))?;
-        let key = format!("ir:{}", source_hash);
+        let key = ir_key(source_hash);
         self.put_keyed(&key, &bytes)?;
         debug!(key = %key, size = bytes.len(), "Cached IR");
         Ok(())
@@ -99,7 +99,7 @@ impl Cache {
 
     /// Retrieve and deserialize a cached IR
     pub fn get_ir(&self, source_hash: &str) -> Result<Option<Ir>> {
-        let key = format!("ir:{}", source_hash);
+        let key = ir_key(source_hash);
         match self.get(&key)? {
             Some(bytes) => {
                 let archived = unsafe { rkyv::archived_root::<Ir>(&bytes) };
@@ -112,6 +112,13 @@ impl Cache {
             None => Ok(None),
         }
     }
+}
+
+/// Cache key for the IR compiled from a source hash. The key includes
+/// `sig_types::IR_FORMAT_VERSION`, so IR cached by a build with a different
+/// IR layout or different lowering rules is never read back.
+fn ir_key(source_hash: &str) -> String {
+    format!("ir:v{}:{}", sig_types::IR_FORMAT_VERSION, source_hash)
 }
 
 #[cfg(test)]

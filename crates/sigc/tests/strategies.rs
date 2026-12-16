@@ -1,9 +1,9 @@
 //! Strategy library tests
 //!
-//! Tests that all strategy files in the strategies/ directory compile correctly.
+//! Tests that all strategy files in the strategies/ directory compile, and
+//! that every strategy whose data is in the repository also runs.
 
 use std::fs;
-use std::path::Path;
 
 /// Test that a strategy file compiles successfully
 fn test_strategy_compiles(path: &str) {
@@ -266,4 +266,81 @@ portfolio main:
     let compiler = sig_compiler::Compiler::new();
     let result = compiler.compile(source);
     assert!(result.is_ok());
+}
+
+// ============================================================================
+// Running the library
+// ============================================================================
+
+/// Strategies that use a fundamentals or market file which is not in the
+/// repository (`data/roe.csv`, `data/market.csv`, ...) as a second `data:`
+/// source. They compile, but cannot run on the bundled data, and the runtime
+/// loads only the first data source for now (#3).
+const NEEDS_FIXTURES: &[&str] = &[
+    "momentum/momentum_quality.sig",
+    "multi_factor/defensive_equity.sig",
+    "multi_factor/fama_french.sig",
+    "multi_factor/quality_value_momentum.sig",
+    "multi_factor/value_momentum.sig",
+    "statistical_arbitrage/factor_timing.sig",
+    "statistical_arbitrage/residual_momentum.sig",
+];
+
+fn strategy_files() -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for category in fs::read_dir("../../strategies").unwrap() {
+        let category = category.unwrap().path();
+        if !category.is_dir() {
+            continue;
+        }
+        for f in fs::read_dir(&category).unwrap() {
+            let f = f.unwrap().path();
+            if f.extension().and_then(|e| e.to_str()) == Some("sig") {
+                out.push(f);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn test_every_strategy_with_available_data_runs() {
+    let mut failed = Vec::new();
+    let mut ran = 0;
+    for path in strategy_files() {
+        let rel = path
+            .strip_prefix("../../strategies/")
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let source = fs::read_to_string(&path).unwrap();
+        let mut ir = sig_compiler::Compiler::new()
+            .compile(&source)
+            .unwrap_or_else(|e| panic!("{rel} failed to compile: {e}"));
+        // Data paths in the library are relative to the repository root.
+        for d in ir.metadata.data_sources.iter_mut() {
+            d.path = format!("../../{}", d.path);
+        }
+        let mut runtime = sig_runtime::Runtime::new();
+        match runtime.run_ir(&ir) {
+            Ok(report) => {
+                assert!(
+                    report.metrics.total_return.is_finite(),
+                    "{rel}: total return is not finite"
+                );
+                ran += 1;
+            }
+            Err(e) => {
+                let missing_data = e.to_string().contains("was not loaded");
+                assert!(missing_data, "{rel} failed to run: {e}");
+                failed.push(rel);
+            }
+        }
+    }
+    assert_eq!(
+        failed, NEEDS_FIXTURES,
+        "strategies that cannot run changed; update NEEDS_FIXTURES"
+    );
+    assert!(ran >= 16, "only {ran} strategies ran");
 }

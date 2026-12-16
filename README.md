@@ -47,7 +47,7 @@ sigc is pre-release. The compiler, the look-ahead check, the CLI, the MCP server
 
 - Cross-sectional operators (`zscore`, `rank`, `winsor`, `demean`) run down each asset's full history instead of across assets on each date, so they read future data ([#4](https://github.com/esploro-group/sigc/issues/4)). The compile-time check does not catch this because it happens in the runtime.
 - Results depend on the column order of the price file. Reversing the five columns of the quickstart's sample file changes its Sharpe ratio from 1.46 to -2.31 ([#5](https://github.com/esploro-group/sigc/issues/5)).
-- Positional and `params` arguments are ignored ([#1](https://github.com/esploro-group/sigc/issues/1)), numeric literals fail at runtime so 18 of the 23 bundled strategies cannot run ([#2](https://github.com/esploro-group/sigc/issues/2)), and the `portfolio` block is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)).
+- Positional and `params` arguments are ignored ([#1](https://github.com/esploro-group/sigc/issues/1)), and the `portfolio` block is ignored ([#3](https://github.com/esploro-group/sigc/issues/3)).
 - If a strategy's data file is missing, `sigc run` backtests synthetic prices instead of failing, and only logs a warning ([#9](https://github.com/esploro-group/sigc/issues/9)).
 - There are no releases yet. Build from source as below. `install.sh` does not work until there is a release ([#6](https://github.com/esploro-group/sigc/issues/6)), and `sigc` 0.1.0 on crates.io is older than this repository ([#7](https://github.com/esploro-group/sigc/issues/7)).
 

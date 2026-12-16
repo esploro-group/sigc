@@ -35,12 +35,15 @@ fn check_has_input(op: &str, node_id: u64, inputs: &[Series]) -> Result<()> {
 pub struct Engine {
     /// Cached intermediate results by node ID
     cache: HashMap<u64, Series>,
+    /// Data sources declared by the program but not supplied, by node id.
+    missing_sources: HashMap<u64, String>,
 }
 
 impl Engine {
     pub fn new() -> Self {
         Engine {
             cache: HashMap::new(),
+            missing_sources: HashMap::new(),
         }
     }
 
@@ -48,6 +51,7 @@ impl Engine {
     pub fn execute(&mut self, ir: &Ir, inputs: &HashMap<String, Series>) -> Result<Vec<Series>> {
         // Clear cache for fresh execution
         self.cache.clear();
+        self.missing_sources.clear();
 
         // Register parameters first (they get IDs 0, 1, 2, ...)
         // Then data sources follow
@@ -78,6 +82,8 @@ impl Engine {
                 );
             } else {
                 tracing::warn!("No input provided for data source '{}'", data_source.name);
+                self.missing_sources
+                    .insert(next_id, data_source.name.clone());
             }
             next_id += 1;
         }
@@ -106,11 +112,51 @@ impl Engine {
                 self.cache
                     .get(id)
                     .cloned()
-                    .ok_or_else(|| SigcError::Runtime(format!("Missing input node: {}", id)))
+                    .ok_or_else(|| match self.missing_sources.get(id) {
+                        Some(name) => SigcError::Runtime(format!(
+                            "data source '{}' was not loaded: the runtime currently \
+                             loads only the first source in the `data:` block",
+                            name
+                        )),
+                        None => SigcError::Runtime(format!("Missing input node: {}", id)),
+                    })
             })
             .collect::<Result<_>>()?;
 
+        // Literals and `params` values are one-element series. When such a
+        // value meets a full series in the same node (`0.5 * x`,
+        // `max(x, 0)`), repeat it to the full length so every kernel sees
+        // inputs of equal length.
+        let len = inputs.iter().map(|s| s.len()).max().unwrap_or(0);
+        let inputs: Vec<Series> = if len > 1 {
+            inputs
+                .into_iter()
+                .map(|s| {
+                    if s.len() == 1 {
+                        s.new_from_index(0, len)
+                    } else {
+                        s
+                    }
+                })
+                .collect()
+        } else {
+            inputs
+        };
+
         match &node.operator {
+            Operator::Const { value } => {
+                check_inputs("Const", node.id, &inputs, 0)?;
+                Ok(Series::new("const".into(), vec![*value]))
+            }
+
+            Operator::Neg => {
+                check_inputs("Neg", node.id, &inputs, 1)?;
+                let x = inputs[0]
+                    .cast(&DataType::Float64)
+                    .map_err(|e| SigcError::Runtime(format!("Neg failed: {}", e)))?;
+                Ok(&x * -1.0)
+            }
+
             Operator::Add => {
                 check_inputs("Add", node.id, &inputs, 2)?;
                 (&inputs[0] + &inputs[1])
