@@ -5829,9 +5829,9 @@
 <p class="admonition-title">Prerequisites</p>
 <p><a href="../installation/">Build and install sigc</a> first. Run the commands below from the root of your clone, because the example's data path is relative to it.</p>
 </div>
-<div class="admonition warning">
-<p class="admonition-title">The backtest numbers are not meaningful yet</p>
-<p>The backtester does not yet compute what the language describes. Cross-sectional operators such as <code>zscore</code> and <code>rank</code> read future data (<a href="https://github.com/esploro-group/sigc/issues/4">#4</a>), results depend on the column order of the price file (<a href="https://github.com/esploro-group/sigc/issues/5">#5</a>), and the <code>portfolio</code> block is ignored (<a href="https://github.com/esploro-group/sigc/issues/3">#3</a>). Use the steps below to see the tool working, not to judge a strategy.</p>
+<div class="admonition note">
+<p class="admonition-title">Sample data</p>
+<p>The bundled sample is 5 tickers over 105 trading days. It is enough to see the tool work, not to judge a strategy: bring a longer, wider panel for that.</p>
 </div>
 <h2 id="step-1-look-at-the-example">Step 1: Look at the example<a class="headerlink" href="#step-1-look-at-the-example" title="Permanent link">&para;</a></h2>
 <p><code>examples/quickstart.sig</code>:</p>
@@ -5848,8 +5848,8 @@
 </span></code></pre></div>
 <p>The data file is a wide price panel: a <code>date</code> column and one column per ticker (5 tickers, 105 daily rows from 2024-01-02 to 2024-05-31).</p>
 <div class="admonition note">
-<p class="admonition-title">Write arguments as literal keywords</p>
-<p>Window and period arguments are only applied when written as literal keyword arguments, such as <code>ret(prices, periods=10)</code>. <code>ret(prices, 10)</code> and <code>ret(prices, lookback)</code> with <code>lookback</code> from a <code>params</code> block are accepted by the compiler but silently use the default (<a href="https://github.com/esploro-group/sigc/issues/1">#1</a>).</p>
+<p class="admonition-title">Operator settings</p>
+<p>Settings such as a window or a period can be written by position or by keyword, as a number or a name from <code>params:</code>. <code>ret(prices, 10)</code>, <code>ret(prices, periods=10)</code> and <code>ret(prices, lookback)</code> with <code>lookback = 10</code> all mean the same. An unknown keyword or a setting that is not a constant is a compile error.</p>
 </div>
 <h2 id="step-2-compile">Step 2: Compile<a class="headerlink" href="#step-2-compile" title="Permanent link">&para;</a></h2>
 <div class="language-bash highlight"><span class="filename">Bash</span><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>sigc<span class="w"> </span>compile<span class="w"> </span>examples/quickstart.sig
@@ -5872,8 +5872,8 @@
 <div class="language-bash highlight"><span class="filename">Bash</span><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>sigc<span class="w"> </span>run<span class="w"> </span>examples/quickstart.sig
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>sigc<span class="w"> </span>run<span class="w"> </span>examples/quickstart.sig<span class="w"> </span>-o<span class="w"> </span>report.json<span class="w">   </span><span class="c1"># or report.csv</span>
 </span></code></pre></div>
-<p><code>sigc run</code> prints a results section (total and annualised return, Sharpe ratio, maximum drawdown, turnover) and a statistical rigor section (probabilistic Sharpe ratio, permutation p-value, minimum track record length; with <code>--trials N</code>, also a deflated Sharpe ratio and a Bonferroni haircut). The rigor statistics are computed correctly from the return series, but the return series itself is affected by the issues above, so treat the output as a demonstration of the report format.</p>
-<p>If the data file is missing, <code>sigc run</code> currently falls back to synthetic data instead of failing (<a href="https://github.com/esploro-group/sigc/issues/9">#9</a>), so watch for a <code>Falling back to synthetic sample data</code> warning.</p>
+<p><code>sigc run</code> prints a results section (total and annualised return, Sharpe ratio, maximum drawdown, turnover) and a statistical rigor section (probabilistic Sharpe ratio, permutation p-value, minimum track record length; with <code>--trials N</code>, also a Bonferroni haircut, and a deflated Sharpe ratio when you also pass <code>--trial-sharpe-variance V</code>, the variance of the trials' per-period Sharpe ratios). On the bundled sample these numbers show the report format; they say nothing about the strategy.</p>
+<p>If the data file is missing, <code>sigc run</code> fails with an error that names the path. To try a strategy without data, pass <code>--synthetic</code>: it backtests a deterministic random walk and the report says so.</p>
 <h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../../language/">Language reference</a></li>

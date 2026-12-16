@@ -5721,6 +5721,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#how-a-backtest-is-computed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How a backtest is computed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#key-concepts" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6151,6 +6162,23 @@
 </span><span id="__span-9-13"><a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>│                                                           │
 </span><span id="__span-9-14"><a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a>└───────────────────────────────────────────────────────────┘
 </span></code></pre></div>
+<h2 id="how-a-backtest-is-computed">How a backtest is computed<a class="headerlink" href="#how-a-backtest-is-computed" title="Permanent link">&para;</a></h2>
+<p>What <code>sigc run</code> does today, step by step:</p>
+<ol>
+<li><strong>Data.</strong> The first source in the <code>data:</code> block is the traded price panel: a <code>date</code> column and one column per asset. Every other source is loaded too, in the same wide shape, and lined up with the price dates <em>as of</em> each date: on each price date, an asset's value is the latest row of that source dated on or before it. An asset the source does not have is missing. A source without a <code>date</code> column is an error, and so is one that cannot be loaded.</li>
+<li><strong>Asset order.</strong> Assets are sorted by name before anything is computed. No result depends on the order of the columns in your files.</li>
+<li><strong>Signals.</strong> Time-series operators (<code>ret</code>, <code>lag</code>, <code>rolling_mean</code>, <code>ema</code>, ...) run down each asset's history and use only past and current values. Cross-sectional operators (<code>rank</code>, <code>rank_pct</code>, <code>zscore</code>, <code>demean</code>, <code>scale</code>, <code>winsor</code>, <code>quantile</code>, <code>bucket</code>, <code>median</code>, <code>mad</code>, <code>neutralize</code>) run across the assets of each date and use only that date's values. Missing values (for example during a look-back warm-up) are left out of the cross-section and stay missing.</li>
+<li><strong>Weights.</strong> On each date, the signal the <code>portfolio</code> block names is turned into long/short weights:<ul>
+<li>assets with a missing signal get no position and are not ranked;</li>
+<li>with fewer than two signals, or when every signal is equal, the book is flat;</li>
+<li>the long book has <code>ceil(n * top)</code> slots of <code>1 / slots</code> each, filled from the highest signal down, where <code>n</code> is the number of assets with a signal; the short book has <code>ceil(n * bottom)</code> slots of <code>-1 / slots</code>, filled from the lowest up, and never more than the assets the long book leaves;</li>
+<li>assets tied at the edge of a book share its remaining slots equally, so a tie is never broken by column position.</li>
+</ul>
+</li>
+<li><strong>Returns.</strong> Weights set on one date earn the next bar's returns.</li>
+</ol>
+<p>The operator conventions: <code>rank</code> and <code>rank_pct</code> give average ranks scaled to 0..1 (0.5 when only one asset has a value); <code>zscore</code> uses the sample standard deviation and gives 0 when every value is equal; <code>scale</code> divides by the sum of absolute values; <code>winsor(x, p)</code> and <code>quantile(x, q)</code> use linearly interpolated quantiles of the date's cross-section; <code>bucket(x, n)</code> numbers buckets 1 to <code>n</code> from the lowest; <code>neutralize(x, by=g)</code> subtracts the mean of each group of assets with the same <code>g</code> on that date.</p>
+<p>The test suite checks the two properties that matter most for trusting a number: changing any data after a date does not change any signal or weight on or before it, for every cross-sectional operator and the common time-series ones (<code>crates/sigc/tests/panel.rs</code>); and shuffling the price file's columns gives identical returns.</p>
 <h2 id="key-concepts">Key Concepts<a class="headerlink" href="#key-concepts" title="Permanent link">&para;</a></h2>
 <h3 id="point-in-time">Point-in-Time<a class="headerlink" href="#point-in-time" title="Permanent link">&para;</a></h3>
 <p>sigc only uses data available at each historical date:</p>

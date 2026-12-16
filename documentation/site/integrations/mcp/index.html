@@ -5807,7 +5807,7 @@ server over stdio. Any MCP client (Claude Code, Claude Desktop, Cursor,
 VS Code, or your own agent) can then look up sigc syntax, compile strategies
 and run backtests without leaving the conversation.</p>
 <p>The server is built into the <code>sigc</code> binary (Rust 1.88+). It has no network
-listener, and every tool is read-only.</p>
+listener. The only files it writes are research-session ledgers (see below).</p>
 <h2 id="tools">Tools<a class="headerlink" href="#tools" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -5848,8 +5848,36 @@ listener, and every tool is read-only.</p>
 <td><code>name</code></td>
 <td>Source of one example strategy</td>
 </tr>
+<tr>
+<td><code>start_session</code></td>
+<td><code>name</code>, <code>hypothesis</code>, <code>holdout_start</code>, <code>holdout_end</code> (all optional)</td>
+<td>A <code>session_id</code>. Every <code>run_backtest</code> that passes it is recorded and counted; rows from <code>holdout_start</code> on are hidden from them</td>
+</tr>
+<tr>
+<td><code>session_report</code></td>
+<td><code>session_id</code></td>
+<td>Trial count, distinct strategies, variance of the trials' Sharpe ratios, and the best trial's probabilistic and deflated Sharpe ratios, deflated by the session's own trial count</td>
+</tr>
+<tr>
+<td><code>unseal_holdout</code></td>
+<td><code>session_id</code>, <code>source</code> or <code>path</code>, <code>dataset</code></td>
+<td>The final strategy's metrics on the holdout rows. Allowed once; the session is closed afterwards</td>
+</tr>
 </tbody>
 </table>
+<p><code>run_backtest</code> also takes <code>session_id</code>. Every result carries a <code>provenance</code>
+block: the sigc version, the IR format version, a blake3 hash of the strategy
+source, the resolved <code>params</code>, the dataset and a blake3 fingerprint of the
+data.</p>
+<p><strong>Research sessions.</strong> A session's ledger is one JSON Lines file,
+<code>&lt;ledger-dir&gt;/&lt;session_id&gt;.jsonl</code>, with one event per line
+(<code>session_started</code>, <code>trial</code>, <code>holdout_unsealed</code>). It is append-only and is
+the session's only state, so sessions survive restarts and can be committed
+next to the strategy. The directory is <code>--ledger-dir</code>, else
+<code>$SIGC_LEDGER_DIR</code>, else <code>&lt;root&gt;/.sigc/ledger</code>. Inside a session with a
+holdout, a strategy whose <code>backtest from .. to ..</code> range reaches the holdout
+is refused, and a strategy without a range runs on the rows before it. Refused
+runs are not trials. See <a href="https://github.com/esploro-group/sigc/blob/main/docs/ai-native.md">the AI-native design</a>.</p>
 <p><strong>Datasets.</strong> <code>sample</code> is the bundled illustrative file
 <code>docs/examples/data/sample_prices.csv</code> (5 tickers, 105 trading days in 2024).
 <code>synthetic</code> is a deterministic random walk (252 bars x 10 assets).
@@ -5857,8 +5885,9 @@ listener, and every tool is read-only.</p>
 against <code>--root</code>; if it is missing the tool returns an error rather than
 silently substituting synthetic data. None of these are a basis for judging a
 strategy; they exist to exercise the toolchain.</p>
-<p><strong>Safety.</strong> <code>path</code> arguments only read files ending in <code>.sig</code>. The server never
-writes files, places orders or opens network connections, except that
+<p><strong>Safety.</strong> <code>path</code> arguments only read files ending in <code>.sig</code>. The server
+writes only session ledgers, never places orders, and opens no network
+connections, except that
 <code>dataset: "declared"</code> will fetch an <code>s3://</code> or <code>https://</code> data source if the
 strategy names one.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>

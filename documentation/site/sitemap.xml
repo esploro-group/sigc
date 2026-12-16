@@ -2,566 +2,566 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
          <loc>https://docs.esploro.group/sigc/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/changelog/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/advanced/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/advanced/factor-models/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/advanced/incremental-computation/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/advanced/memory-mapping/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/advanced/parallel-execution/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/advanced/portfolio-optimization/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/advanced/regime-detection/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/advanced/risk-models/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/api/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/api/python/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/api/python/reference/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/api/rust/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/api/rust/data/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/api/rust/results/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/api/rust/strategy/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/api/rust/types/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/backtesting/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/backtesting/attribution/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/backtesting/benchmark-analysis/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/backtesting/constraints/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/backtesting/cost-models/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/backtesting/metrics/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/backtesting/walk-forward/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/concepts/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/concepts/architecture/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/concepts/backtesting/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/concepts/portfolio-construction/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/concepts/signals/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/concepts/type-system/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/contributing/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/contributing/code-style/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/contributing/development-setup/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/contributing/documentation/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/contributing/testing/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/data/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/data/corporate-actions/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/data/csv/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/data/data-quality/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/data/parquet/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/data/postgresql/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/data/s3/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/getting-started/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/getting-started/first-strategy/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/getting-started/ide-setup/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/getting-started/installation/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/getting-started/quickstart/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/getting-started/sample-data/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/integrations/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/integrations/alpaca/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/integrations/duckdb/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/integrations/mcp/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/integrations/python/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/integrations/streaming/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/integrations/vscode/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/integrations/yahoo-finance/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/comments/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/data-section/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/expressions/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/functions/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/macros/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/params-section/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/portfolio-section/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/signal-section/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/language/syntax/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/operators/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/operators/arithmetic/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/operators/comparison/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/operators/cross-sectional/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/operators/data-handling/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/operators/logical/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/operators/portfolio/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/operators/technical/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/operators/time-series/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/production/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/production/alerting/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/production/audit-logging/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/production/configuration/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/production/daemon-mode/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/production/docker/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/production/monitoring/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/production/safety-systems/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/production/scheduling/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/01-introduction/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/02-fundamentals/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/03-signals/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/04-language/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/05-backtesting/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/06-risk/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/07-production/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/08-advanced-analytics/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/quant-guide/09-deployment-safety/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/reference/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/reference/cli/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/reference/configuration/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/reference/environment-variables/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/reference/error-messages/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/reference/exit-codes/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/reference/operators-table/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/mean-reversion/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/mean-reversion/bollinger-bands/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/mean-reversion/rsi-reversion/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/mean-reversion/short-term-reversal/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/mean-reversion/statistical-reversion/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/momentum/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/momentum/industry-momentum/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/momentum/momentum-quality/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/momentum/price-momentum/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/momentum/trend-following/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/multi-factor/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/multi-factor/classic-multi-factor/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/multi-factor/custom-factors/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/multi-factor/factor-timing/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/multi-factor/quality-factor/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/statistical-arbitrage/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/statistical-arbitrage/beta-neutral/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/statistical-arbitrage/pairs-trading/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/statistical-arbitrage/sector-neutral/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/technical/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/technical/breakouts/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/technical/macd-strategy/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/technical/moving-averages/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/technical/volume-patterns/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/volatility/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/volatility/low-volatility/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/volatility/vol-adjusted-returns/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/volatility/volatility-breakout/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/strategies/volatility/volatility-targeting/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/tutorials/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/tutorials/custom-functions/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/tutorials/mean-reversion/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/tutorials/momentum-strategy/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/tutorials/multi-factor/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/tutorials/production-deployment/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/tutorials/python-workflow/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/tutorials/volatility-strategy/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
     <url>
          <loc>https://docs.esploro.group/sigc/tutorials/walk-forward-optimization/</loc>
-         <lastmod>2026-12-14</lastmod>
+         <lastmod>2026-12-16</lastmod>
     </url>
 </urlset>

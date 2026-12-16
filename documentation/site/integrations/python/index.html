@@ -5842,8 +5842,8 @@ not support 3.13+ yet).</p>
 </span><span id="__span-1-25"><a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="n">returns</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">returns_series</span>    <span class="c1"># per-period portfolio returns (list[float])</span>
 </span></code></pre></div>
 <p>Relative data paths resolve against the Python process's working directory.
-If the data file cannot be found the runtime falls back to a deterministic
-synthetic panel and logs a warning, so check the path when numbers look odd.</p>
+If the data file cannot be found, the backtest raises an error that names
+the path.</p>
 <h2 id="statistical-rigor">Statistical rigor<a class="headerlink" href="#statistical-rigor" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><span class="filename">Python</span><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">rigor</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">rigor</span><span class="p">(</span><span class="n">num_trials</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>   <span class="c1"># you tried 20 variants</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">rigor</span><span class="o">.</span><span class="n">psr</span><span class="p">,</span> <span class="n">rigor</span><span class="o">.</span><span class="n">deflated_sharpe</span><span class="p">,</span> <span class="n">rigor</span><span class="o">.</span><span class="n">permutation_pvalue</span><span class="p">)</span>
