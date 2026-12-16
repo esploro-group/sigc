@@ -34,7 +34,7 @@ The `BacktestMetrics` now includes:
 - `sortino_ratio` - Downside risk-adjusted return
 - `calmar_ratio` - Return / max drawdown
 - `win_rate` - Percentage of positive days
-- `profit_factor` - Gross profit / gross loss (0.0 when there are no losing periods)
+- `profit_factor` - Gross profit / gross loss (absent, `None`, when there are no losing periods)
 
 ## Benchmark-Relative Analysis
 
