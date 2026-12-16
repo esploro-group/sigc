@@ -64,6 +64,9 @@ stderr; set `SIGC_LOG=debug` for more.
 
 ## Client configuration
 
+For Claude Code and Codex, the [sigc plugin](agent-harnesses.md) sets up the server and adds
+skills for honest research; the configurations below add the server alone.
+
 === "Claude Code"
 
     ```bash

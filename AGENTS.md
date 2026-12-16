@@ -2,6 +2,8 @@
 
 Notes for coding agents (and humans) working on sigc: a signal language compiler, backtester and runtime written in Rust, with an MCP server, a language server, Python bindings and a VS Code extension.
 
+This file is for changing sigc. If you are an agent *using* sigc to research a strategy, read the skills in [`skills/`](skills/) (`sigc-research`, `sigc-write`, `sigc-review`) and [Coding agents](documentation/docs/integrations/agent-harnesses.md) instead.
+
 ## Commands
 
 These match `.github/workflows/ci.yml`. Run them from the repo root.
@@ -49,6 +51,7 @@ cargo run -p sigc -- explain examples/quickstart.sig            # print the IR g
 - `crates/sig_mcp`: the MCP server behind `sigc mcp`. `src/session.rs` holds research sessions (trial ledger, sealed holdout; design in `docs/ai-native.md`). `assets/` holds copies of docs, sample data and strategies, embedded at build time.
 - `crates/pysigc`: Python bindings (`src/lib.rs`), tests in `crates/pysigc/tests`.
 - `editors/vscode`: the VS Code extension (TypeScript).
+- `.claude-plugin/`, `.mcp.json`, `skills/`, `commands/`: the Claude Code plugin and its marketplace entry, also read by Codex. The skills are for agents *using* sigc; keep each `SKILL.md` short and point to the embedded references (`language_reference`, `explain_operator`) rather than copying them. `scripts/check-plugin.py` checks them in CI; `claude plugin validate .` checks them fully. The root `.mcp.json` also offers the `sigc` MCP server when you open this repository in Claude Code.
 - `strategies/`: 23 example strategies by style. `examples/`: smaller examples, `examples/leaky/` (look-ahead test corpus), `examples/agents/` (MCP and Claude Agent SDK clients), `examples/notebooks/`, `examples/duckdb/`.
 - `docs/`: Markdown reference (`language-reference.md`, `reference/operators-table.md`) and older guides. `documentation/`: the MkDocs site source (`documentation/docs/`) and its committed build (`documentation/site/`).
 - `data/`, `docs/examples/data/`: small sample price panels used by tests and examples.

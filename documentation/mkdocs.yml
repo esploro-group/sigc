@@ -201,6 +201,7 @@ nav:
   - Integrations:
     - integrations/index.md
     - MCP Server (AI assistants): integrations/mcp.md
+    - Coding Agents (Claude Code, Codex, Cursor, Gemini): integrations/agent-harnesses.md
     - Python (pysigc): integrations/python.md
     - DuckDB and Parquet: integrations/duckdb.md
     - VS Code Extension: integrations/vscode.md
