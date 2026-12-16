@@ -11,14 +11,19 @@
 //! | `language_reference` | Return the sigc language reference |
 //! | `list_examples` | List the bundled strategy library |
 //! | `get_example` | Return the source of one example strategy |
+//! | `start_session` | Open a research session with a trial ledger and an optional sealed holdout |
+//! | `session_report` | Trial count, Sharpe variance and deflated Sharpe of a session |
+//! | `unseal_holdout` | Evaluate one strategy on the sealed holdout, once |
 //!
 //! Run it with `sigc mcp` (stdio transport).
 
 pub mod core;
 mod library_index;
 pub mod reference;
+pub mod session;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -28,6 +33,7 @@ use rmcp::{
 use serde::Deserialize;
 
 use crate::core::{Dataset, Workspace};
+use crate::session::Ledger;
 
 pub use crate::library_index::STRATEGIES;
 
@@ -35,9 +41,14 @@ const INSTRUCTIONS: &str = "sigc is a compiler and backtester for a small, typed
 quantitative trading signals (.sig files: data / params / signal / portfolio blocks). \
 Workflow: call `language_reference` or `list_examples`/`get_example` to learn the syntax, \
 write a strategy, call `check_strategy` until it compiles (look-ahead bias is a compile \
-error), then `run_backtest`. Backtests default to a small bundled sample dataset that is \
-only good for exercising the toolchain; report the dataset with any numbers you quote, \
-and never present results as investment advice.";
+error), then `run_backtest`. For research (searching for a strategy that works), call \
+`start_session` first, optionally with a holdout start date, and pass its `session_id` to \
+every `run_backtest`: each run is recorded and counted, holdout rows are never shown to \
+you, and `session_report` gives the deflated Sharpe ratio across all your trials. Quote \
+that, with the trial count, rather than the best raw Sharpe. Call `unseal_holdout` once, \
+for your final strategy only; it cannot be repeated. Backtests default to a small bundled \
+sample dataset that is only good for exercising the toolchain; report the dataset with any \
+numbers you quote, and never present results as investment advice.";
 
 /// Arguments shared by tools that take a strategy.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -69,9 +80,55 @@ pub struct BacktestArgs {
     #[serde(default)]
     pub trials: Option<usize>,
     /// Variance of the per-period Sharpe ratios across those trials. The
-    /// deflated Sharpe only deflates when this is > 0. Default 0.
+    /// deflated Sharpe only deflates when this is > 0. Default 0. Ignored
+    /// inside a session, which computes it from its own trials.
     #[serde(default)]
     pub trial_sharpe_variance: Option<f64>,
+    /// Research session from `start_session`. The run is recorded as a
+    /// trial, holdout rows are excluded, and `trials` and
+    /// `trial_sharpe_variance` come from the session's ledger.
+    #[serde(default)]
+    pub session_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct StartSessionArgs {
+    /// Short label for the session, e.g. "short-term reversal on sample".
+    #[serde(default)]
+    pub name: Option<String>,
+    /// What you expect to find, stated before looking. Recorded in the ledger.
+    #[serde(default)]
+    pub hypothesis: Option<String>,
+    /// First date of the sealed holdout (YYYY-MM-DD). Rows from this date on
+    /// are hidden from every backtest in the session until `unseal_holdout`.
+    #[serde(default)]
+    pub holdout_start: Option<String>,
+    /// Last holdout date evaluated by `unseal_holdout` (inclusive). Default:
+    /// the end of the data.
+    #[serde(default)]
+    pub holdout_end: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SessionArgs {
+    /// Session id from `start_session`.
+    pub session_id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UnsealArgs {
+    /// Session id from `start_session`.
+    pub session_id: String,
+    /// Final strategy source text (.sig syntax). Give this or `path`.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// Path to the final .sig file. Give this or `source`.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Dataset, as for run_backtest: "sample" (default) or "declared". It
+    /// must have dates.
+    #[serde(default)]
+    pub dataset: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -126,15 +183,25 @@ async fn off_runtime<T: Send + 'static>(
 #[derive(Clone)]
 pub struct SigcMcp {
     workspace: Workspace,
+    ledger: Arc<Ledger>,
     tool_router: ToolRouter<SigcMcp>,
 }
 
 #[tool_router]
 impl SigcMcp {
-    /// Create a server that resolves relative paths against `root`.
+    /// Create a server that resolves relative paths against `root`. Session
+    /// ledgers go to `$SIGC_LEDGER_DIR`, or `<root>/.sigc/ledger`.
     pub fn new(root: impl Into<PathBuf>) -> Self {
+        let root = root.into();
+        let ledger_dir = session::default_ledger_dir(&root);
+        Self::with_ledger_dir(root, ledger_dir)
+    }
+
+    /// Create a server with an explicit ledger directory.
+    pub fn with_ledger_dir(root: impl Into<PathBuf>, ledger_dir: impl Into<PathBuf>) -> Self {
         Self {
             workspace: Workspace::new(root),
+            ledger: Arc::new(Ledger::new(ledger_dir)),
             tool_router: Self::tool_router(),
         }
     }
@@ -163,9 +230,16 @@ Look-ahead bias (reading future bars) is reported as a compile error.",
         description = "Compile and backtest a sigc strategy, returning total/annualized return, \
 Sharpe, max drawdown, turnover, Sortino, Calmar, win rate and a statistical-rigor block \
 (probabilistic and deflated Sharpe, permutation p-value). Defaults to the small bundled sample \
-dataset; set dataset='declared' to use the strategy's own data file. Results describe a \
-historical simulation only.",
-        annotations(read_only_hint = true, open_world_hint = false)
+dataset; set dataset='declared' to use the strategy's own data file. Every result carries \
+provenance (strategy hash, data hash, params). With `session_id`, the run is recorded in the \
+session's ledger, holdout rows are excluded, and the deflated Sharpe uses the session's trial \
+count. Results describe a historical simulation only.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
     )]
     async fn run_backtest(&self, Parameters(args): Parameters<BacktestArgs>) -> CallToolResult {
         let input = match core::strategy_input(args.source, args.path) {
@@ -179,7 +253,95 @@ historical simulation only.",
         let trials = args.trials.unwrap_or(1);
         let var_sr = args.trial_sharpe_variance.unwrap_or(0.0).max(0.0);
         let ws = self.workspace.clone();
-        match off_runtime(move || core::backtest(&ws, &input, dataset, trials, var_sr)).await {
+        let ledger = self.ledger.clone();
+        let result = match args.session_id {
+            Some(id) => {
+                off_runtime(move || ledger.backtest(&id, &ws, &input, dataset, trials)).await
+            }
+            None => off_runtime(move || core::backtest(&ws, &input, dataset, trials, var_sr)).await,
+        };
+        match result {
+            Ok(Ok(out)) => json_result(&out),
+            Ok(Err(e)) | Err(e) => error_result(e),
+        }
+    }
+
+    #[tool(
+        name = "start_session",
+        description = "Open a research session before searching for a strategy. Returns a \
+session_id to pass to run_backtest: every backtest in the session is recorded in an \
+append-only ledger (params, strategy hash, data fingerprint, metrics) and counted, so \
+session_report can deflate the best Sharpe ratio by the number of trials actually run. \
+Optionally seal a holdout: rows from holdout_start on are hidden from every backtest in the \
+session until unseal_holdout.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn start_session(
+        &self,
+        Parameters(args): Parameters<StartSessionArgs>,
+    ) -> CallToolResult {
+        let ledger = self.ledger.clone();
+        match off_runtime(move || {
+            ledger.start(
+                args.name,
+                args.hypothesis,
+                args.holdout_start,
+                args.holdout_end,
+            )
+        })
+        .await
+        {
+            Ok(Ok(out)) => json_result(&out),
+            Ok(Err(e)) | Err(e) => error_result(e),
+        }
+    }
+
+    #[tool(
+        name = "session_report",
+        description = "Summarise a research session: number of trials, distinct strategies, \
+variance of the trials' Sharpe ratios, the Sharpe expected from luck alone, and the best \
+trial's probabilistic and deflated Sharpe ratios (deflated by this session's trial count). \
+Also shows whether the holdout is sealed and, once unsealed, its result.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn session_report(&self, Parameters(args): Parameters<SessionArgs>) -> CallToolResult {
+        let ledger = self.ledger.clone();
+        match off_runtime(move || ledger.report(&args.session_id)).await {
+            Ok(Ok(out)) => json_result(&out),
+            Ok(Err(e)) | Err(e) => error_result(e),
+        }
+    }
+
+    #[tool(
+        name = "unseal_holdout",
+        description = "Evaluate one final strategy on the session's sealed holdout. This can \
+be done once per session and cannot be undone: the result is recorded in the ledger and the \
+session is closed to further backtests. Call it only when research is finished, and report \
+the result whatever it is.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn unseal_holdout(&self, Parameters(args): Parameters<UnsealArgs>) -> CallToolResult {
+        let input = match core::strategy_input(args.source, args.path) {
+            Ok(i) => i,
+            Err(e) => return error_result(e),
+        };
+        let dataset = match Dataset::parse(args.dataset.as_deref()) {
+            Ok(d) => d,
+            Err(e) => return error_result(e),
+        };
+        let ws = self.workspace.clone();
+        let ledger = self.ledger.clone();
+        match off_runtime(move || ledger.unseal(&args.session_id, &ws, &input, dataset)).await {
             Ok(Ok(out)) => json_result(&out),
             Ok(Err(e)) | Err(e) => error_result(e),
         }
@@ -252,9 +414,14 @@ impl ServerHandler for SigcMcp {
     }
 }
 
-/// Serve over stdio until the client disconnects.
-pub async fn serve_stdio(root: PathBuf) -> anyhow::Result<()> {
-    let service = SigcMcp::new(root).serve(rmcp::transport::stdio()).await?;
+/// Serve over stdio until the client disconnects. Session ledgers go to
+/// `ledger_dir`, or the default (see `SigcMcp::new`).
+pub async fn serve_stdio(root: PathBuf, ledger_dir: Option<PathBuf>) -> anyhow::Result<()> {
+    let server = match ledger_dir {
+        Some(dir) => SigcMcp::with_ledger_dir(root, dir),
+        None => SigcMcp::new(root),
+    };
+    let service = server.serve(rmcp::transport::stdio()).await?;
     service.waiting().await?;
     Ok(())
 }

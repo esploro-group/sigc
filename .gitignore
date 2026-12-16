@@ -4,3 +4,6 @@ memista.*
 .vscode
 *.env
 .claude/
+
+# Research-session ledgers written by `sigc mcp`
+.sigc/

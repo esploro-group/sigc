@@ -3,6 +3,7 @@
 //! Everything here is synchronous and side-effect free apart from reading
 //! files, so it can be unit-tested without an MCP client.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -255,7 +256,7 @@ pub struct DatasetInfo {
     pub last_date: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
 pub struct MetricsOut {
     pub total_return: f64,
     pub annualized_return: f64,
@@ -286,6 +287,10 @@ pub struct BacktestOutput {
     pub periods: usize,
     pub metrics: MetricsOut,
     pub rigor: RigorOut,
+    pub provenance: Provenance,
+    /// Present when the run was recorded in a research session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::session::TrialSummary>,
     pub note: String,
 }
 
@@ -332,23 +337,27 @@ fn describe(
     }
 }
 
-/// Load a file exactly the way `sigc run` does (date-filtered first, then
-/// unfiltered), but fail loudly instead of falling back to synthetic data.
+/// Load a file the way `sigc run` does (`Runtime::load_prices_for`): the
+/// plan's date range is applied when the file has a `date` column, and a
+/// file that cannot be read is an error, never a synthetic stand-in.
 fn load_like_cli(
     path: &str,
     plan: &sig_types::BacktestPlan,
 ) -> Result<polars::prelude::DataFrame, String> {
     let loader = sig_runtime::DataLoader::new();
+    let df = loader
+        .load(path)
+        .map_err(|e| format!("failed to load data from '{path}': {e}"))?;
     let range = sig_runtime::DateRange {
-        start: Some(plan.start_date.clone()),
-        end: Some(plan.end_date.clone()),
+        start: Some(plan.start_date.clone()).filter(|d| !d.is_empty()),
+        end: Some(plan.end_date.clone()).filter(|d| !d.is_empty()),
     };
-    match loader.load_with_dates(path, "date", &range) {
-        Ok(df) => Ok(df),
-        Err(_) => loader
-            .load(path)
-            .map_err(|e| format!("failed to load data from '{path}': {e}")),
+    if (range.start.is_none() && range.end.is_none()) || df.column("date").is_err() {
+        return Ok(df);
     }
+    loader
+        .filter_dates(df, "date", &range)
+        .map_err(|e| format!("failed to apply the backtest range to '{path}': {e}"))
 }
 
 fn sample_csv_path() -> Result<PathBuf, String> {
@@ -364,13 +373,80 @@ fn sample_csv_path() -> Result<PathBuf, String> {
     Ok(path)
 }
 
-pub fn backtest(
+/// Content hash of a price panel. Local files are hashed byte for byte;
+/// panels that are not a local file (remote URLs, the synthetic panel) are
+/// hashed over their column names and values.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+pub struct DataFingerprint {
+    /// blake3, hex.
+    pub blake3: String,
+    /// "file" (bytes of the file) or "content" (column names and values).
+    pub method: String,
+}
+
+fn fingerprint(path: Option<&Path>, df: &polars::prelude::DataFrame) -> DataFingerprint {
+    if let Some(bytes) = path.and_then(|p| std::fs::read(p).ok()) {
+        return DataFingerprint {
+            blake3: blake3::hash(&bytes).to_hex().to_string(),
+            method: "file".into(),
+        };
+    }
+    let mut h = blake3::Hasher::new();
+    for col in df.get_columns() {
+        h.update(col.name().as_bytes());
+        h.update(&[0]);
+        for i in 0..col.len() {
+            if let Ok(v) = col.get(i) {
+                h.update(v.to_string().as_bytes());
+            }
+            h.update(&[0x1f]);
+        }
+        h.update(&[0x1e]);
+    }
+    DataFingerprint {
+        blake3: h.finalize().to_hex().to_string(),
+        method: "content".into(),
+    }
+}
+
+/// What produced a result: enough to tell two results apart and to rerun
+/// one. Present on every `run_backtest` result.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+pub struct Provenance {
+    pub sigc_version: String,
+    /// `sig_types::IR_FORMAT_VERSION`: changes when lowering rules change.
+    pub ir_format_version: u32,
+    /// blake3 of the strategy source text, hex.
+    pub strategy_hash: String,
+    /// Resolved `params:` values.
+    pub params: BTreeMap<String, f64>,
+    /// Dataset kind: sample, synthetic or declared.
+    pub dataset: String,
+    pub data: DataFingerprint,
+    /// Date range applied to the data ("" = unbounded).
+    pub start_date: String,
+    pub end_date: String,
+}
+
+/// A strategy compiled and its data loaded, ready to run.
+pub(crate) struct Prepared {
+    pub file: Option<PathBuf>,
+    pub ir: sig_types::Ir,
+    pub plan: sig_types::BacktestPlan,
+    pub prices: polars::prelude::DataFrame,
+    pub info: DatasetInfo,
+    pub provenance: Provenance,
+}
+
+/// Compile a strategy and load its dataset. With `apply_range` false the
+/// strategy's `backtest from .. to ..` range is not applied (used to
+/// evaluate a holdout that lies outside it).
+pub(crate) fn prepare(
     ws: &Workspace,
     input: &StrategyInput,
     dataset: Dataset,
-    trials: usize,
-    trial_sharpe_variance: f64,
-) -> Result<BacktestOutput, String> {
+    apply_range: bool,
+) -> Result<Prepared, String> {
     let (source, file) = ws.load(input)?;
     let compiler = sig_compiler::Compiler::new();
     let ir = compiler
@@ -379,9 +455,13 @@ pub fn backtest(
 
     // Same plan `sigc run` builds in `Runtime::run_ir`: the date range of
     // the portfolio block, or the whole file.
-    let plan = sig_types::BacktestPlan::for_ir(&ir);
+    let mut plan = sig_types::BacktestPlan::for_ir(&ir);
+    if !apply_range {
+        plan.start_date.clear();
+        plan.end_date.clear();
+    }
 
-    let (prices, info) = match dataset {
+    let (prices, info, data_path) = match dataset {
         Dataset::Sample => {
             let path = sample_csv_path()?;
             let df = load_like_cli(&path.to_string_lossy(), &plan)?;
@@ -394,9 +474,13 @@ pub fn backtest(
                 Some("docs/examples/data/sample_prices.csv".into()),
                 &df,
             );
-            (df, info)
+            (df, info, Some(path))
         }
         Dataset::Synthetic => {
+            // The synthetic panel has its own integer dates; the strategy's
+            // range does not apply to it.
+            plan.start_date.clear();
+            plan.end_date.clear();
             let df = sig_runtime::DataLoader::sample_prices(252, 10).map_err(|e| e.to_string())?;
             let info = describe(
                 dataset,
@@ -406,7 +490,7 @@ pub fn backtest(
                 None,
                 &df,
             );
-            (df, info)
+            (df, info, None)
         }
         Dataset::Declared => {
             let declared = ir
@@ -415,8 +499,8 @@ pub fn backtest(
                 .first()
                 .ok_or("the strategy declares no data source")?;
             let p = &declared.path;
-            let resolved = if p.contains("://") {
-                p.clone()
+            let (resolved, local) = if p.contains("://") {
+                (p.clone(), None)
             } else {
                 // Relative paths resolve against the strategy file's directory
                 // tree root (the workspace), like running `sigc run` from it.
@@ -429,7 +513,7 @@ pub fn backtest(
                         r.display()
                     ));
                 }
-                r.to_string_lossy().into_owned()
+                (r.to_string_lossy().into_owned(), Some(r))
             };
             let df = load_like_cli(&resolved, &plan)?;
             let info = describe(
@@ -438,51 +522,98 @@ pub fn backtest(
                 Some(resolved),
                 &df,
             );
-            (df, info)
+            (df, info, local)
         }
     };
 
-    let mut runtime = sig_runtime::Runtime::new();
-    let report = runtime
-        .execute_on_prices(&plan, prices)
-        .map_err(|e| format!("execution failed: {e}"))?;
-    let rigor = sig_runtime::RigorReport::compute(
-        &report.returns_series,
-        trials.max(1),
-        trial_sharpe_variance,
-        252.0,
-    );
-    let m = &report.metrics;
+    let provenance = Provenance {
+        sigc_version: env!("CARGO_PKG_VERSION").to_string(),
+        ir_format_version: sig_types::IR_FORMAT_VERSION,
+        strategy_hash: blake3::hash(source.as_bytes()).to_hex().to_string(),
+        params: ir
+            .metadata
+            .parameters
+            .iter()
+            .map(|p| (p.name.clone(), p.default_value))
+            .collect(),
+        dataset: info.kind.clone(),
+        data: fingerprint(data_path.as_deref(), &prices),
+        start_date: plan.start_date.clone(),
+        end_date: plan.end_date.clone(),
+    };
 
+    Ok(Prepared {
+        file,
+        ir,
+        plan,
+        prices,
+        info,
+        provenance,
+    })
+}
+
+pub(crate) fn execute(
+    plan: &sig_types::BacktestPlan,
+    prices: polars::prelude::DataFrame,
+) -> Result<sig_types::BacktestReport, String> {
+    let mut runtime = sig_runtime::Runtime::new();
+    runtime
+        .execute_on_prices(plan, prices)
+        .map_err(|e| format!("execution failed: {e}"))
+}
+
+pub(crate) fn metrics_out(m: &sig_types::BacktestMetrics) -> MetricsOut {
+    MetricsOut {
+        total_return: m.total_return,
+        annualized_return: m.annualized_return,
+        sharpe_ratio: m.sharpe_ratio,
+        max_drawdown: m.max_drawdown,
+        turnover: m.turnover,
+        sortino_ratio: m.sortino_ratio,
+        calmar_ratio: m.calmar_ratio,
+        win_rate: m.win_rate,
+    }
+}
+
+pub(crate) fn rigor_out(returns: &[f64], trials: usize, trial_sharpe_variance: f64) -> RigorOut {
+    let rigor =
+        sig_runtime::RigorReport::compute(returns, trials.max(1), trial_sharpe_variance, 252.0);
+    RigorOut {
+        trials: trials.max(1),
+        trial_sharpe_variance,
+        probabilistic_sharpe_ratio: rigor.psr,
+        deflated_sharpe_ratio: rigor.deflated_sharpe,
+        haircut_sharpe: rigor.haircut.haircut_sharpe,
+        haircut_pct: rigor.haircut.haircut_pct,
+        permutation_pvalue: rigor.permutation_pvalue,
+        min_track_record_length: rigor.min_track_record,
+    }
+}
+
+pub(crate) const BACKTEST_NOTE: &str = "Historical simulation on the dataset above. Returns are \
+fractions (0.05 = 5%). Not a forecast and not investment advice. Outside a research session, \
+pass `trials` (variants tried) and `trial_sharpe_variance` (variance of their per-period Sharpe \
+ratios) so the deflated Sharpe accounts for the search; inside one (`session_id`), both come \
+from the session's ledger.";
+
+pub fn backtest(
+    ws: &Workspace,
+    input: &StrategyInput,
+    dataset: Dataset,
+    trials: usize,
+    trial_sharpe_variance: f64,
+) -> Result<BacktestOutput, String> {
+    let prep = prepare(ws, input, dataset, true)?;
+    let report = execute(&prep.plan, prep.prices)?;
     Ok(BacktestOutput {
-        file: file.map(|p| p.display().to_string()),
-        dataset: info,
+        file: prep.file.map(|p| p.display().to_string()),
+        dataset: prep.info,
         periods: report.returns_series.len(),
-        metrics: MetricsOut {
-            total_return: m.total_return,
-            annualized_return: m.annualized_return,
-            sharpe_ratio: m.sharpe_ratio,
-            max_drawdown: m.max_drawdown,
-            turnover: m.turnover,
-            sortino_ratio: m.sortino_ratio,
-            calmar_ratio: m.calmar_ratio,
-            win_rate: m.win_rate,
-        },
-        rigor: RigorOut {
-            trials: trials.max(1),
-            trial_sharpe_variance,
-            probabilistic_sharpe_ratio: rigor.psr,
-            deflated_sharpe_ratio: rigor.deflated_sharpe,
-            haircut_sharpe: rigor.haircut.haircut_sharpe,
-            haircut_pct: rigor.haircut.haircut_pct,
-            permutation_pvalue: rigor.permutation_pvalue,
-            min_track_record_length: rigor.min_track_record,
-        },
-        note: "Historical simulation on the dataset above. Returns are fractions \
-               (0.05 = 5%). Not a forecast and not investment advice; pass `trials` \
-               (variants tried) and `trial_sharpe_variance` (variance of their per-period \
-               Sharpe ratios) so the deflated Sharpe accounts for the search."
-            .into(),
+        metrics: metrics_out(&report.metrics),
+        rigor: rigor_out(&report.returns_series, trials, trial_sharpe_variance),
+        provenance: prep.provenance,
+        session: None,
+        note: BACKTEST_NOTE.into(),
     })
 }
 

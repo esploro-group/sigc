@@ -11,17 +11,20 @@ Exits non-zero on the first failed expectation.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIGC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, "target", "debug", "sigc")
+LEDGER = tempfile.mkdtemp(prefix="sigc-ledger-")
 
 
 class Server:
     def __init__(self):
         self.p = subprocess.Popen(
-            [SIGC, "mcp", "--root", REPO],
+            [SIGC, "mcp", "--root", REPO, "--ledger-dir", LEDGER],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -70,7 +73,7 @@ def main():
     s.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     tools = sorted(t["name"] for t in s.request("tools/list", {})["result"]["tools"])
-    check(len(tools) == 6, "tools/list -> " + ", ".join(tools))
+    check(len(tools) == 9, "tools/list -> " + ", ".join(tools))
 
     err, text = s.call("check_strategy", {"path": "examples/leaky/future_return.sig"})
     out = json.loads(text)
@@ -102,7 +105,27 @@ def main():
     err, text = s.call("language_reference", {})
     check(not err and "Language Reference" in text, "language_reference")
 
+    err, text = s.call("start_session", {"name": "smoke", "holdout_start": "2024-04-01"})
+    sid = json.loads(text)["session_id"]
+    check(not err and sid, f"start_session -> {sid}")
+    for lookback in (5, 10):
+        src = (f'data:\n  prices: load csv from "x.csv"\n\nsignal s:\n  emit ret(prices, {lookback})\n')
+        err, text = s.call("run_backtest", {"source": src, "session_id": sid})
+        out = json.loads(text)
+        check(not err and out["session"]["trial"] == lookback // 5 and out["session"]["holdout_rows_excluded"] > 0,
+              f"run_backtest in session: trial {out['session']['trial']}, data ends {out['dataset']['last_date']}")
+    err, text = s.call("session_report", {"session_id": sid})
+    rep = json.loads(text)
+    check(not err and rep["trials"] == 2 and rep["holdout_state"] == "sealed",
+          f"session_report: {rep['trials']} trials, DSR {rep['best_trial']['deflated_sharpe_ratio']:.2f}")
+    err, text = s.call("unseal_holdout", {"session_id": sid, "source": src})
+    check(not err and json.loads(text)["record"]["result"]["periods"] > 0, "unseal_holdout")
+    err, text = s.call("unseal_holdout", {"session_id": sid, "source": src})
+    check(err and "only once" in text, "unseal_holdout refuses a second time")
+    check(len(os.listdir(LEDGER)) == 1, "ledger written to --ledger-dir")
+
     s.close()
+    shutil.rmtree(LEDGER, ignore_errors=True)
     print("MCP smoke test passed")
 
 
