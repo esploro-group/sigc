@@ -596,6 +596,10 @@ pass `trials` (variants tried) and `trial_sharpe_variance` (variance of their pe
 ratios) so the deflated Sharpe accounts for the search; inside one (`session_id`), both come \
 from the session's ledger.";
 
+/// Added to results of runs made outside a research session.
+pub(crate) const NOT_COUNTED_NOTE: &str = " This run was not made in a research session, so no \
+ledger counts it; pass a `session_id` from `start_session` to have it counted.";
+
 pub fn backtest(
     ws: &Workspace,
     input: &StrategyInput,
@@ -613,7 +617,7 @@ pub fn backtest(
         rigor: rigor_out(&report.returns_series, trials, trial_sharpe_variance),
         provenance: prep.provenance,
         session: None,
-        note: BACKTEST_NOTE.into(),
+        note: format!("{BACKTEST_NOTE}{NOT_COUNTED_NOTE}"),
     })
 }
 

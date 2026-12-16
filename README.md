@@ -131,7 +131,7 @@ The [strategy library](strategies/) has 23 example strategies across momentum, m
 
 ## MCP server for AI assistants
 
-`sigc mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. An assistant can then write a strategy, compile it, read the diagnostics, fix the strategy and backtest it, all without shell access. Every tool is read-only.
+`sigc mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. An assistant can then write a strategy, compile it, read the diagnostics, fix the strategy and backtest it, all without shell access. Research sessions count every backtest the assistant runs and keep a holdout sealed until the end (see [For AI agents](#for-ai-agents)). The only files the server writes are session ledgers.
 
 | Tool | Purpose |
 |---|---|
@@ -140,6 +140,7 @@ The [strategy library](strategies/) has 23 example strategies across momentum, m
 | `explain_operator` | Signature and description of an operator, with suggestions for misspelt names |
 | `language_reference` | The language reference, so the model writes valid syntax |
 | `list_examples` / `get_example` | Browse and fetch the strategy library |
+| `start_session` / `session_report` / `unseal_holdout` | Open a research session with a trial ledger and an optional sealed holdout; report the trial count and the deflated Sharpe ratio; test the final strategy on the holdout, once |
 
 Claude Code:
 
@@ -172,6 +173,28 @@ Relative `.sig` paths resolve against the working directory, or against `--root 
 <p align="center">
   <img src="docs/assets/screenshots/mcp-python-client.png" alt="examples/agents/mcp_client.py listing the sigc MCP tools, checking a strategy and backtesting it on the bundled sample" width="760">
 </p>
+
+## For AI agents
+
+If you are an agent using sigc to research a strategy, these are the rules. [`llms.txt`](llms.txt) has the same rules and links to the reference material; [docs/ai-native.md](docs/ai-native.md) explains the design.
+
+1. **Open a session before you search.** Call `start_session` with a one-line `hypothesis` and, when the data allows, a `holdout_start` date. Pass the returned `session_id` to every `run_backtest`. Each run is then recorded in the session's ledger with its parameters, a hash of the strategy and a fingerprint of the data, and counted.
+2. **Iterate on the research data only.** Rows from `holdout_start` on are cut from every backtest in the session. A strategy whose `backtest from .. to ..` range reaches the holdout is refused: end the range before it, or leave the range out. `check_strategy` is free; only backtests count.
+3. **Quote the deflated number.** `session_report` gives the trial count, the variance of the trials' Sharpe ratios and the best trial's deflated Sharpe ratio. Quote that, with the trial count and the session id, instead of the best raw Sharpe ratio. Below 0.95 it is not evidence of a signal.
+4. **Unseal once, at the end.** `unseal_holdout` scores one final strategy on the holdout. It can be called once per session, and the session is closed afterwards. Report the holdout result whatever it shows.
+5. **Say what the data was.** Every result carries a `dataset` and a `provenance` block. The bundled `sample` (5 tickers, 105 days) only exercises the toolchain, and `synthetic` is a random walk; results on either say nothing about markets.
+6. **Treat refusals as findings.** Look-ahead bias, unsupported portfolio features, missing data and holdout overlaps are errors on purpose. Fix the cause; do not work around it.
+
+A session, from an MCP client:
+
+```text
+start_session {"name": "reversal", "hypothesis": "5-day losers outperform", "holdout_start": "2024-04-01"}
+run_backtest  {"path": "my_reversal.sig", "session_id": "s1797...-1a2b3c4d"}     # trial 1, 2, ...
+session_report {"session_id": "s1797...-1a2b3c4d"}
+unseal_holdout {"session_id": "s1797...-1a2b3c4d", "path": "my_reversal.sig"}   # once
+```
+
+Ledgers are JSON Lines files under `sigc mcp --ledger-dir <dir>` (default `$SIGC_LEDGER_DIR`, then `<root>/.sigc/ledger`). Keep them with the strategy: they are the record of how it was found. Two open bugs still affect backtest numbers whatever the workflow ([#4](https://github.com/esploro-group/sigc/issues/4), [#5](https://github.com/esploro-group/sigc/issues/5)).
 
 ## Integrations
 
@@ -243,6 +266,8 @@ Planned work is grouped into milestones, and every item is an issue on the [road
 - [0.2: results you can trust](https://github.com/esploro-group/sigc/milestone/1): the backtester computes what the language says ([#1](https://github.com/esploro-group/sigc/issues/1) to [#5](https://github.com/esploro-group/sigc/issues/5), [#26](https://github.com/esploro-group/sigc/issues/26)), reports record what produced them ([#27](https://github.com/esploro-group/sigc/issues/27)), and the first release ships ([#6](https://github.com/esploro-group/sigc/issues/6) to [#8](https://github.com/esploro-group/sigc/issues/8)).
 - [0.3: a research workflow](https://github.com/esploro-group/sigc/milestone/2): point-in-time fundamentals and sector neutralisation ([#28](https://github.com/esploro-group/sigc/issues/28)), transaction costs ([#29](https://github.com/esploro-group/sigc/issues/29)), sweeps and walk-forward with honest trial counts ([#30](https://github.com/esploro-group/sigc/issues/30)), signal diagnostics ([#31](https://github.com/esploro-group/sigc/issues/31)), DataFrames in Python ([#32](https://github.com/esploro-group/sigc/issues/32)) and a formatter ([#33](https://github.com/esploro-group/sigc/issues/33)).
 - [Later: point-in-time universes and scale](https://github.com/esploro-group/sigc/milestone/3): survivorship-free universes ([#34](https://github.com/esploro-group/sigc/issues/34)) and a performance budget at realistic scale ([#35](https://github.com/esploro-group/sigc/issues/35)).
+
+The [AI-native roadmap](docs/ai-native.md) ([`ai-native`](https://github.com/esploro-group/sigc/issues?q=is%3Aopen+label%3Aai-native) issues) makes sigc the place where an agent does quant research honestly: session ledgers from the CLI, effective trial counts and PBO across a session, JSON output for every command, MCP resources and prompts, reproducible provenance, and a benchmark of whether agents find planted signals without overfitting.
 
 Items labelled [`roadmap`](https://github.com/esploro-group/sigc/issues?q=is%3Aopen+label%3Aroadmap) are larger pieces of work that one person can own end to end; each lists the design questions to settle first. [docs/ROADMAP.md](docs/ROADMAP.md) has the same plan in more detail.
 
