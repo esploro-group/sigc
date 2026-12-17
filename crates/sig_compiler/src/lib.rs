@@ -219,7 +219,7 @@ fn builtin_signature(func: &str) -> Option<BuiltinSignature> {
         "winsor" => sig(1, &["p"]),
         "quantile" => sig(1, &["q"]),
         "bucket" | "ntile" => sig(1, &["n"]),
-        "macd" => sig(1, &["fast", "slow", "signal"]),
+        "macd" | "macd_signal" | "macd_hist" => sig(1, &["fast", "slow", "signal"]),
         // The runtime approximates the true range from one close series.
         "atr" => sig(1, &["window"]),
         _ => None,
@@ -859,11 +859,15 @@ impl IrLowering {
                 let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 14)?;
                 Ok(Operator::Rsi { window })
             }
-            "macd" => {
-                let fast = self.get_window_kwarg(func, kwargs, "fast", 12)?;
-                let slow = self.get_window_kwarg(func, kwargs, "slow", 26)?;
-                let signal = self.get_window_kwarg(func, kwargs, "signal", 9)?;
-                Ok(Operator::Macd { fast, slow, signal })
+            "macd" | "macd_signal" | "macd_hist" => {
+                let fast = self.get_ta_lib_window_kwarg(func, kwargs, "fast", 12)?;
+                let slow = self.get_ta_lib_window_kwarg(func, kwargs, "slow", 26)?;
+                let signal = self.get_ta_lib_window_kwarg(func, kwargs, "signal", 9)?;
+                Ok(match func {
+                    "macd_signal" => Operator::MacdSignal { fast, slow, signal },
+                    "macd_hist" => Operator::MacdHist { fast, slow, signal },
+                    _ => Operator::Macd { fast, slow, signal },
+                })
             }
             "atr" => {
                 let window = self.get_window_kwarg(func, kwargs, "window", 14)?;
@@ -933,6 +937,8 @@ impl IrLowering {
                     "mad",
                     "rsi",
                     "macd",
+                    "macd_signal",
+                    "macd_hist",
                     "atr",
                     "vwap",
                 ];

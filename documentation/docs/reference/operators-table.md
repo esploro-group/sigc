@@ -97,7 +97,9 @@ Complete reference of all sigc operators.
 | Operator | Signature | Description |
 |----------|-----------|-------------|
 | `rsi(x, n)` | `rsi(x: Panel, n: Scalar) -> Panel` | Relative Strength Index |
-| `macd(x, fast, slow, signal)` | `macd(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -> Panel` | MACD histogram |
+| `macd(x, fast, slow, signal)` | `macd(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -> Panel` | Fast minus slow EMA, both SMA-seeded |
+| `macd_signal(x, fast, slow, signal)` | `macd_signal(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -> Panel` | SMA-seeded EMA of the MACD line |
+| `macd_hist(x, fast, slow, signal)` | `macd_hist(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -> Panel` | MACD line minus signal line |
 | `atr(high, low, close, n)` | `atr(high: Panel, low: Panel, close: Panel, n: Scalar) -> Panel` | Average True Range |
 | `vwap(price, volume)` | `vwap(price: Panel, volume: Panel) -> Panel` | Volume-weighted avg price |
 

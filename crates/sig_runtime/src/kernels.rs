@@ -1243,29 +1243,88 @@ pub(crate) fn rsi_period(window: usize) -> Result<i32> {
     ta_lib_period("rsi", window.max(2), 2)
 }
 
-/// MACD (returns the MACD line = fast EMA - slow EMA)
-pub fn macd(series: &Series, fast: usize, slow: usize, _signal: usize) -> Result<Series> {
+/// MACD line (fast EMA minus slow EMA), aligned with the signal line.
+/// All three outputs start at finite index `max(fast, slow) + signal - 2`.
+pub fn macd(series: &Series, fast: usize, slow: usize, signal: usize) -> Result<Series> {
+    macd_output(series, fast, slow, signal, MacdOutput::Line)
+}
+
+/// SMA-seeded EMA of the MACD line.
+pub fn macd_signal(series: &Series, fast: usize, slow: usize, signal: usize) -> Result<Series> {
+    macd_output(series, fast, slow, signal, MacdOutput::Signal)
+}
+
+/// MACD line minus its signal line.
+pub fn macd_hist(series: &Series, fast: usize, slow: usize, signal: usize) -> Result<Series> {
+    macd_output(series, fast, slow, signal, MacdOutput::Histogram)
+}
+
+enum MacdOutput {
+    Line,
+    Signal,
+    Histogram,
+}
+
+fn macd_output(
+    series: &Series,
+    fast: usize,
+    slow: usize,
+    signal: usize,
+    output: MacdOutput,
+) -> Result<Series> {
     let ca = series
         .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
-    let mut result = vec![0.0; values.len()];
-
-    if values.is_empty() {
-        return Ok(Series::new(series.name().clone(), result));
-    }
-
-    let alpha_fast = 2.0 / (fast as f64 + 1.0);
-    let alpha_slow = 2.0 / (slow as f64 + 1.0);
-
-    let mut ema_fast = values[0];
-    let mut ema_slow = values[0];
-
-    for i in 0..values.len() {
-        ema_fast = alpha_fast * values[i] + (1.0 - alpha_fast) * ema_fast;
-        ema_slow = alpha_slow * values[i] + (1.0 - alpha_slow) * ema_slow;
-        result[i] = ema_fast - ema_slow;
-    }
+    let fast_period = ta_lib_period("macd", fast.min(slow), 1)?;
+    let slow_period = ta_lib_period("macd", fast.max(slow), 1)?;
+    let signal_period = ta_lib_period("macd", signal, 1)?;
+    let start = fast.max(slow) - 1;
+    let first = start + signal - 1;
+    let result = skip_non_finite(&values, |finite| {
+        let mut line = vec![f64::NAN; finite.len()];
+        if finite.len() <= first {
+            return Ok(line);
+        }
+        // Use TA-Lib's default SMA seed for both price EMAs and the signal.
+        let core = ta_lib::Core::new();
+        let mut sig = line.clone();
+        let mut hist = line.clone();
+        if fast_period == 1 {
+            // sigc accepts a one-bar price EMA (the price itself), even
+            // though TA-Lib's MACD price periods start at two.
+            core.ema(0, finite.len() - 1, finite, slow_period, &mut line[start..])
+                .map_err(|e| ta_lib_error("macd", e))?;
+            for i in start..finite.len() {
+                line[i] = finite[i] - line[i];
+            }
+            let diffs = &line[start..];
+            core.ema(0, diffs.len() - 1, diffs, signal_period, &mut sig[first..])
+                .map_err(|e| ta_lib_error("macd", e))?;
+            line[start..first].fill(f64::NAN);
+            for i in first..finite.len() {
+                hist[i] = line[i] - sig[i];
+            }
+        } else {
+            core.macd(
+                0,
+                finite.len() - 1,
+                finite,
+                fast_period,
+                slow_period,
+                signal_period,
+                &mut line[first..],
+                &mut sig[first..],
+                &mut hist[first..],
+            )
+            .map_err(|e| ta_lib_error("macd", e))?;
+        }
+        Ok(match output {
+            MacdOutput::Line => line,
+            MacdOutput::Signal => sig,
+            MacdOutput::Histogram => hist,
+        })
+    })?;
     Ok(Series::new(series.name().clone(), result))
 }
 
@@ -1372,6 +1431,107 @@ pub(crate) mod tests {
                 cents as f64 / 100.0
             })
             .collect()
+    }
+
+    #[test]
+    fn test_macd_matches_ta_lib() {
+        let core = ta_lib::Core::new();
+        let closes = random_walk(2_000);
+        let prices = Series::new("px".into(), &closes);
+        for (fast, slow, signal) in [(12, 26, 9), (5, 10, 3), (10, 5, 3), (2, 3, 1)] {
+            let mut line = vec![0.0; closes.len()];
+            let mut sig = vec![0.0; closes.len()];
+            let mut hist = vec![0.0; closes.len()];
+            let out = core
+                .macd(
+                    0,
+                    closes.len() - 1,
+                    &closes,
+                    fast as i32,
+                    slow as i32,
+                    signal as i32,
+                    &mut line,
+                    &mut sig,
+                    &mut hist,
+                )
+                .unwrap();
+            assert_eq!(out.beg_idx, fast.max(slow) + signal - 2);
+            assert_eq!(out.beg_idx + out.count, closes.len());
+            for (name, ours, theirs) in [
+                ("macd", macd(&prices, fast, slow, signal), line),
+                ("macd_signal", macd_signal(&prices, fast, slow, signal), sig),
+                ("macd_hist", macd_hist(&prices, fast, slow, signal), hist),
+            ] {
+                let ours = ours.unwrap();
+                let values = ours.f64().unwrap();
+                assert_eq!(values.len(), closes.len());
+                assert!(values
+                    .into_no_null_iter()
+                    .take(out.beg_idx)
+                    .all(f64::is_nan));
+                for (i, want) in (out.beg_idx..).zip(&theirs[..out.count]) {
+                    let got = values.get(i).unwrap();
+                    assert!(
+                        (got - want).abs() < 1e-9,
+                        "{name}({fast}, {slow}, {signal}), index {i}: {got} vs {want}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_macd_short_series_and_invalid_periods() {
+        for kernel in [macd, macd_signal, macd_hist] {
+            for len in [0, 2, 3] {
+                let prices = Series::new("px".into(), &CHARTSCHOOL_CLOSES[..len]);
+                let result = kernel(&prices, 2, 3, 2).unwrap();
+                assert_eq!(result.len(), len);
+                assert!(result.f64().unwrap().into_no_null_iter().all(f64::is_nan));
+                assert!(kernel(&prices, 2, 3, 0).is_err());
+                assert!(kernel(&prices, 100_001, 3, 2).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn test_macd_signal_period_one() {
+        let prices = Series::new("px".into(), [1.0, 2.0, 6.0, 4.0]);
+        let line = macd(&prices, 2, 3, 1).unwrap();
+        let signal = macd_signal(&prices, 2, 3, 1).unwrap();
+        let hist = macd_hist(&prices, 2, 3, 1).unwrap();
+        // The first difference is mean(2, 6) - mean(1, 2, 6).
+        assert_eq!(line.f64().unwrap().get(2), Some(1.0));
+        for i in 2..prices.len() {
+            assert_eq!(signal.f64().unwrap().get(i), line.f64().unwrap().get(i));
+            assert_eq!(hist.f64().unwrap().get(i), Some(0.0));
+        }
+    }
+
+    #[test]
+    fn test_macd_skips_non_finite_prices() {
+        let prices = Series::new("px".into(), [1.0, f64::NAN, 2.0, 6.0, f64::INFINITY, 4.0]);
+        let clean = Series::new("px".into(), [1.0, 2.0, 6.0, 4.0]);
+        for kernel in [macd, macd_signal, macd_hist] {
+            let result = kernel(&prices, 2, 3, 2).unwrap();
+            let expected = kernel(&clean, 2, 3, 2).unwrap();
+            let values = result.f64().unwrap();
+            assert!(values.into_no_null_iter().take(5).all(f64::is_nan));
+            assert_eq!(values.get(5), expected.f64().unwrap().get(3));
+        }
+    }
+
+    #[test]
+    fn test_macd_one_bar_price_ema() {
+        let prices = Series::new("px".into(), [1.0, 3.0, 4.0]);
+        // The two-bar EMA is 2 then 10/3, giving differences 1 and 2/3.
+        let expected = [2.0 / 3.0, 5.0 / 6.0, -1.0 / 6.0];
+        for (kernel, expected) in [macd, macd_signal, macd_hist].into_iter().zip(expected) {
+            let result = kernel(&prices, 1, 2, 2).unwrap();
+            let values = result.f64().unwrap();
+            assert!(values.into_no_null_iter().take(2).all(f64::is_nan));
+            assert!((values.get(2).unwrap() - expected).abs() < 1e-9);
+        }
     }
 
     #[test]

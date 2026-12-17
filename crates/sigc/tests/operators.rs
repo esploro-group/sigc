@@ -310,6 +310,8 @@ fn test_op_rsi() {
 #[test]
 fn test_op_macd() {
     test_operator_compiles("  result = macd(px, 12, 26, 9)");
+    test_operator_compiles("  result = macd_signal(px, fast=5, slow=10, signal=3)");
+    test_operator_compiles("  result = macd_hist(px)");
 }
 
 // ============================================================================
@@ -656,6 +658,8 @@ fn test_window_zero_and_negative_rejected() {
         ("macd", "macd(px, fast=0)"),
         ("macd", "macd(px, slow=0)"),
         ("macd", "macd(px, signal=0)"),
+        ("macd_signal", "macd_signal(px, signal=0)"),
+        ("macd_hist", "macd_hist(px, signal=0)"),
     ];
     for (op, expr) in cases {
         let result = compile_signal(&format!("  result = {}", expr));
@@ -692,6 +696,19 @@ fn test_positive_windows_still_compile() {
             result.err()
         );
     }
+}
+
+#[test]
+fn test_macd_period_limits() {
+    for expr in [
+        "macd(px, fast=100001)",
+        "macd_signal(px, slow=100001)",
+        "macd_hist(px, signal=100001)",
+    ] {
+        let msg = compile_signal(&format!("  result = {}", expr)).unwrap_err();
+        assert!(msg.contains("at most 100000"), "{}", msg);
+    }
+    assert!(compile_signal("  result = macd(px, slow=100000)").is_ok());
 }
 
 #[test]

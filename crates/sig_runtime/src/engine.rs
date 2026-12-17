@@ -594,6 +594,18 @@ impl Engine {
                 }
                 kernels::macd(&inputs[0], *fast, *slow, *signal)
             }
+            Operator::MacdSignal { fast, slow, signal } => {
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("MacdSignal requires 1 input".into()));
+                }
+                kernels::macd_signal(&inputs[0], *fast, *slow, *signal)
+            }
+            Operator::MacdHist { fast, slow, signal } => {
+                if inputs.is_empty() {
+                    return Err(SigcError::Runtime("MacdHist requires 1 input".into()));
+                }
+                kernels::macd_hist(&inputs[0], *fast, *slow, *signal)
+            }
             Operator::Atr { window } => {
                 if inputs.is_empty() {
                     return Err(SigcError::Runtime("Atr requires 1 input".into()));
