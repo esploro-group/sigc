@@ -51,7 +51,13 @@ pub fn rolling_mean(series: &Series, window: usize) -> Result<Series> {
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Rolling standard deviation (simplified implementation)
+/// Rolling population standard deviation (dividing by the number of values):
+/// TA-Lib's STDDEV with one deviation from the first full window on, and the
+/// standard deviation of the values so far before it. Window 1 is 0.0.
+///
+/// A non-finite value is skipped: its standard deviation is NaN and the
+/// windows after it hold the last `window` finite values. `window` must be
+/// 1 to 100,000.
 pub fn rolling_std(series: &Series, window: usize) -> Result<Series> {
     let f64_series = series
         .cast(&DataType::Float64)
@@ -62,17 +68,36 @@ pub fn rolling_std(series: &Series, window: usize) -> Result<Series> {
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
-    let mut result = vec![0.0; values.len()];
-
-    for i in 0..values.len() {
-        let start = i.saturating_sub(window - 1);
-        let slice = &values[start..=i];
-        let mean = slice.iter().sum::<f64>() / slice.len() as f64;
-        let variance = slice.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / slice.len() as f64;
-        result[i] = variance.sqrt();
-    }
-
+    let period = rolling_std_period(window)?;
+    let result = skip_non_finite(&values, |finite| {
+        if window == 1 {
+            return Ok(vec![0.0; finite.len()]);
+        }
+        let warm_up = finite.len().min(window - 1);
+        let mut prefix = PrefixStd::default();
+        let mut out: Vec<f64> = finite[..warm_up].iter().map(|&v| prefix.push(v)).collect();
+        out.resize(finite.len(), 0.0);
+        if finite.len() >= window {
+            ta_lib::Core::new()
+                .stddev(
+                    0,
+                    finite.len() - 1,
+                    finite,
+                    period,
+                    1.0,
+                    &mut out[window - 1..],
+                )
+                .map_err(|e| ta_lib_error("rolling_std", e))?;
+        }
+        Ok(out)
+    })?;
     Ok(Series::new(series.name().clone(), result))
+}
+
+/// TA-Lib's STDDEV starts at 2. Window 1 has its own path.
+pub(crate) fn rolling_std_period(window: usize) -> Result<i32> {
+    ta_lib_period("rolling_std", window, 1)?;
+    ta_lib_period("rolling_std", window.max(2), 2)
 }
 
 /// Cross-sectional z-score (standardize across assets at each time)
@@ -1095,6 +1120,26 @@ impl PrefixMean {
     }
 }
 
+/// Population standard deviation of the values pushed so far (Welford):
+/// `rolling_std` before its first full window. Shared with `RollingStdState`
+/// so both give the same bits.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PrefixStd {
+    count: usize,
+    mean: f64,
+    m2: f64,
+}
+
+impl PrefixStd {
+    pub(crate) fn push(&mut self, value: f64) -> f64 {
+        self.count += 1;
+        let delta = value - self.mean;
+        self.mean += delta / self.count as f64;
+        self.m2 += delta * (value - self.mean);
+        (self.m2 / self.count as f64).sqrt()
+    }
+}
+
 /// Relative Strength Index, as defined by Wilder (1978), computed by TA-Lib.
 ///
 /// The average gain and loss start as the simple mean of the first `window`
@@ -1435,6 +1480,61 @@ pub(crate) mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// Population standard deviation of the last `window` values, or of all
+    /// of them before the first full window, two-pass.
+    fn std_written_out(values: &[f64], window: usize) -> Vec<f64> {
+        (0..values.len())
+            .map(|i| {
+                let w = &values[(i + 1).saturating_sub(window)..=i];
+                let n = w.len() as f64;
+                let mean = w.iter().sum::<f64>() / n;
+                (w.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n).sqrt()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_rolling_std_matches_definition() {
+        let walk = random_walk(2_000);
+        let far_from_zero: Vec<f64> = walk.iter().map(|v| v + 1e6).collect();
+        let flat_then_up: Vec<f64> = (0..60)
+            .map(|i| if i < 30 { 10.0 } else { i as f64 })
+            .collect();
+        for values in [
+            &CHARTSCHOOL_CLOSES[..],
+            &walk[..],
+            &far_from_zero[..],
+            &flat_then_up[..],
+        ] {
+            for window in [1usize, 2, 5, 20, 30, 40] {
+                let ours = kernel_values(rolling_std, values, window);
+                let want = std_written_out(values, window);
+                for (i, (a, b)) in ours.iter().zip(&want).enumerate() {
+                    assert!(
+                        (a - b).abs() <= 1e-9,
+                        "window {window}, index {i}: {a} vs {b}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_rolling_std_skips_non_finite_values() {
+        assert_skips_non_finite(|v| kernel_values(rolling_std, v, 14));
+    }
+
+    #[test]
+    fn test_rolling_std_window_outside_ta_lib_range_is_an_error() {
+        let s = Series::new("px".into(), vec![1.0; 10]);
+        for window in [0, 100_001] {
+            assert!(rolling_std(&s, window).is_err(), "window {window}");
+        }
+        for window in [1, 100_000] {
+            assert!(rolling_std(&s, window).is_ok(), "window {window}");
         }
     }
 
