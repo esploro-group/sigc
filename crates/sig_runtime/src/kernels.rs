@@ -813,7 +813,12 @@ pub fn decay_linear(series: &Series, window: usize) -> Result<Series> {
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Exponential moving average
+/// Exponential moving average with smoothing `2 / (span + 1)`, seeded with
+/// the first value: TA-Lib's EMA with its first-bar seed from bar `span - 1`
+/// on, and the same recursion written out before it.
+///
+/// A non-finite value is skipped: its EMA is NaN and the next value continues
+/// from the last finite one. `span` must be 1 to 100,000.
 pub fn ema(series: &Series, span: usize) -> Result<Series> {
     let f64_series = series
         .cast(&DataType::Float64)
@@ -823,18 +828,29 @@ pub fn ema(series: &Series, span: usize) -> Result<Series> {
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
-    let mut result = vec![0.0; values.len()];
-
-    let alpha = 2.0 / (span as f64 + 1.0);
-
-    if !values.is_empty() {
-        result[0] = values[0];
-        for i in 1..values.len() {
-            result[i] = alpha * values[i] + (1.0 - alpha) * result[i - 1];
+    let period = ta_lib_period("ema", span, 1)?;
+    let core = first_bar_seed_core()?;
+    let result = skip_non_finite(&values, |finite| {
+        let warm_up = finite.len().min(span - 1);
+        let mut prefix = PrefixEma::new(span);
+        let mut out: Vec<f64> = finite[..warm_up].iter().map(|&v| prefix.push(v)).collect();
+        out.resize(finite.len(), 0.0);
+        if finite.len() >= span {
+            core.ema(0, finite.len() - 1, finite, period, &mut out[span - 1..])
+                .map_err(|e| ta_lib_error("ema", e))?;
         }
-    }
-
+        Ok(out)
+    })?;
     Ok(Series::new(series.name().clone(), result))
+}
+
+/// TA-Lib seeds its EMA with the mean of the first `span` values by default;
+/// sigc's `ema` starts from the first value.
+pub(crate) fn first_bar_seed_core() -> Result<ta_lib::Core> {
+    ta_lib::Core::builder()
+        .ema_variation(ta_lib::EMAVariation::FirstBarSeed)
+        .build()
+        .map_err(|e| ta_lib_error("ema", e))
 }
 
 /// Index of max value in rolling window (0-indexed from window start)
@@ -1137,6 +1153,32 @@ impl PrefixStd {
         self.mean += delta / self.count as f64;
         self.m2 += delta * (value - self.mean);
         (self.m2 / self.count as f64).sqrt()
+    }
+}
+
+/// The EMA recursion from the first value pushed: `ema` before bar
+/// `span - 1`. Shared with `EmaState` so both give the same bits.
+#[derive(Debug, Clone)]
+pub(crate) struct PrefixEma {
+    alpha: f64,
+    value: Option<f64>,
+}
+
+impl PrefixEma {
+    pub(crate) fn new(span: usize) -> Self {
+        PrefixEma {
+            alpha: 2.0 / (span as f64 + 1.0),
+            value: None,
+        }
+    }
+
+    pub(crate) fn push(&mut self, value: f64) -> f64 {
+        let next = match self.value {
+            None => value,
+            Some(prev) => self.alpha * value + (1.0 - self.alpha) * prev,
+        };
+        self.value = Some(next);
+        next
     }
 }
 
@@ -1535,6 +1577,52 @@ pub(crate) mod tests {
         }
         for window in [1, 100_000] {
             assert!(rolling_std(&s, window).is_ok(), "window {window}");
+        }
+    }
+
+    /// `alpha * value + (1 - alpha) * previous`, from the first value.
+    fn ema_written_out(values: &[f64], span: usize) -> Vec<f64> {
+        let alpha = 2.0 / (span as f64 + 1.0);
+        let mut out: Vec<f64> = Vec::with_capacity(values.len());
+        for &v in values {
+            let next = out
+                .last()
+                .map_or(v, |&prev| alpha * v + (1.0 - alpha) * prev);
+            out.push(next);
+        }
+        out
+    }
+
+    #[test]
+    fn test_ema_matches_definition() {
+        let walk = random_walk(2_000);
+        for values in [&CHARTSCHOOL_CLOSES[..], &walk[..]] {
+            for span in [1usize, 2, 5, 20, 30, 40] {
+                let ours = kernel_values(ema, values, span);
+                let want = ema_written_out(values, span);
+                for (i, (a, b)) in ours.iter().zip(&want).enumerate() {
+                    assert!(
+                        (a - b).abs() <= 1e-12 * b.abs(),
+                        "span {span}, index {i}: {a} vs {b}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_ema_skips_non_finite_values() {
+        assert_skips_non_finite(|v| kernel_values(ema, v, 14));
+    }
+
+    #[test]
+    fn test_ema_span_outside_ta_lib_range_is_an_error() {
+        let s = Series::new("px".into(), vec![1.0; 10]);
+        for span in [0, 100_001] {
+            assert!(ema(&s, span).is_err(), "span {span}");
+        }
+        for span in [1, 100_000] {
+            assert!(ema(&s, span).is_ok(), "span {span}");
         }
     }
 
