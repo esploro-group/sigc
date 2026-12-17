@@ -732,6 +732,17 @@ fn test_rolling_std_window_above_100000_rejected() {
 }
 
 #[test]
+fn test_ema_span_above_100000_rejected() {
+    let msg = compile_signal("  result = ema(px, span=100001)").unwrap_err();
+    assert!(
+        msg.contains("ema") && msg.contains("span must be at most 100000"),
+        "{}",
+        msg
+    );
+    assert!(compile_signal("  result = ema(px, span=100000)").is_ok());
+}
+
+#[test]
 fn test_negative_periods_are_not_window_errors() {
     // Negative periods stay legal on ret/lag/delta: they are caught by the
     // look-ahead check, never by the window rule.

@@ -791,7 +791,7 @@ impl IrLowering {
                 Ok(Operator::DecayLinear { window })
             }
             "ema" => {
-                let span = self.get_window_kwarg(func, kwargs, "span", 20)?;
+                let span = self.get_ta_lib_window_kwarg(func, kwargs, "span", 20)?;
                 Ok(Operator::Ema { span })
             }
             "ts_argmax" => {
