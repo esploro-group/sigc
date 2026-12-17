@@ -90,40 +90,76 @@ impl RollingMeanState {
     }
 }
 
-/// State for incremental rolling standard deviation
+/// State for incremental rolling standard deviation: each update returns
+/// what `kernels::rolling_std` gives at the same value. From window 2, a
+/// TA-Lib STDDEV stream from the first full window on.
+///
+/// Unlike batch, a window outside 1 to 100,000 is not an error: every
+/// standard deviation after the warm-up is NaN.
 #[derive(Debug, Clone)]
 pub struct RollingStdState {
-    pub window: usize,
-    pub buffer: Vec<f64>,
-    pub sum: f64,
-    pub sum_sq: f64,
+    window: usize,
+    /// Finite values seen so far
+    seen: usize,
+    prefix: kernels::PrefixStd,
+    history: Vec<f64>,
+    stream: Option<ta_lib::StddevStream>,
+    ended: bool,
 }
 
 impl RollingStdState {
     pub fn new(window: usize) -> Self {
         RollingStdState {
             window,
-            buffer: Vec::with_capacity(window),
-            sum: 0.0,
-            sum_sq: 0.0,
+            seen: 0,
+            prefix: kernels::PrefixStd::default(),
+            history: Vec::new(),
+            stream: None,
+            ended: kernels::rolling_std_period(window).is_err(),
         }
     }
 
+    pub fn window(&self) -> usize {
+        self.window
+    }
+
     pub fn update(&mut self, value: f64) -> f64 {
-        self.buffer.push(value);
-        self.sum += value;
-        self.sum_sq += value * value;
-
-        if self.buffer.len() > self.window {
-            let removed = self.buffer.remove(0);
-            self.sum -= removed;
-            self.sum_sq -= removed * removed;
+        if !value.is_finite() {
+            return f64::NAN;
         }
-
-        let n = self.buffer.len() as f64;
-        let mean = self.sum / n;
-        let variance = (self.sum_sq / n) - (mean * mean);
-        variance.max(0.0).sqrt()
+        if self.window == 1 {
+            return 0.0;
+        }
+        let index = self.seen;
+        self.seen = self.seen.saturating_add(1);
+        if index + 1 < self.window {
+            if !self.ended {
+                self.history.push(value);
+            }
+            return self.prefix.push(value);
+        }
+        if self.ended {
+            return f64::NAN;
+        }
+        if let Some(stream) = &mut self.stream {
+            return stream.update(value).unwrap_or_else(|_| {
+                self.ended = true;
+                f64::NAN
+            });
+        }
+        self.history.push(value);
+        let opened = ta_lib::Core::new().stddev_open(&self.history, self.window as i32, 1.0);
+        self.history = Vec::new();
+        match opened {
+            Ok((stream, std)) => {
+                self.stream = Some(stream);
+                std
+            }
+            Err(_) => {
+                self.ended = true;
+                f64::NAN
+            }
+        }
     }
 
     pub fn update_batch(&mut self, values: &[f64]) -> Vec<f64> {
@@ -622,6 +658,47 @@ mod tests {
         state.update(2.0);
         let std = state.update(3.0);
         assert!((std - 0.816).abs() < 0.01); // std of [1,2,3]
+    }
+
+    #[test]
+    fn test_rolling_std_state_matches_batch() {
+        // The 2,000-bar walk runs past TA-Lib's periodic recomputations.
+        let series = [
+            crate::kernels::tests::CHARTSCHOOL_CLOSES.to_vec(),
+            crate::kernels::tests::random_walk(2_000),
+        ];
+        for (closes, bad) in series
+            .iter()
+            .flat_map(|c| [f64::NAN, f64::INFINITY, f64::NEG_INFINITY].map(|b| (c, b)))
+        {
+            // usize::MAX: no bad value
+            for at in [usize::MAX, 0, 1, 4, 13, 14, 32] {
+                let mut prices = closes.clone();
+                if let Some(slot) = prices.get_mut(at) {
+                    *slot = bad;
+                }
+                for window in [1usize, 2, 5, 14, 30, 40] {
+                    let mut state = RollingStdState::new(window);
+                    assert_stream_matches_batch(
+                        &prices,
+                        |s| kernels::rolling_std(s, window),
+                        |p| state.update(p),
+                        &format!("{bad} at {at}, window {window}"),
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_rolling_std_state_above_the_window_limit_holds_no_history() {
+        let mut state = RollingStdState::new(100_001);
+        for _ in 0..100_000 {
+            assert_eq!(state.update(2.0), 0.0);
+        }
+        assert!(state.history.is_empty());
+        assert!(state.update(2.0).is_nan());
+        assert!(RollingStdState::new(0).update(2.0).is_nan());
     }
 
     #[test]

@@ -771,7 +771,7 @@ impl IrLowering {
                 Ok(Operator::RollingMean { window })
             }
             "rolling_std" | "ts_std" => {
-                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
+                let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::RollingStd { window })
             }
             "rolling_sum" | "ts_sum" => {
