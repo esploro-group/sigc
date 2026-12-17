@@ -767,7 +767,7 @@ impl IrLowering {
                 Ok(Operator::Delta { periods })
             }
             "rolling_mean" | "ts_mean" => {
-                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
+                let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::RollingMean { window })
             }
             "rolling_std" | "ts_std" => {
@@ -856,13 +856,7 @@ impl IrLowering {
 
             // Technical indicators
             "rsi" => {
-                let window = self.get_window_kwarg(func, kwargs, "window", 14)?;
-                if window > 100_000 {
-                    return Err(SigcError::Type(format!(
-                        "{}: window must be at most 100000, got {}",
-                        func, window
-                    )));
-                }
+                let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 14)?;
                 Ok(Operator::Rsi { window })
             }
             "macd" => {
@@ -1128,6 +1122,24 @@ impl IrLowering {
             ))),
             Some(value) => Ok(value as usize),
         }
+    }
+
+    /// For operators the runtime computes with TA-Lib, whose periods stop at 100000.
+    fn get_ta_lib_window_kwarg(
+        &self,
+        func: &str,
+        kwargs: &Settings,
+        name: &str,
+        default: usize,
+    ) -> Result<usize> {
+        let value = self.get_window_kwarg(func, kwargs, name, default)?;
+        if value > 100_000 {
+            return Err(SigcError::Type(format!(
+                "{}: {} must be at most 100000, got {}",
+                func, name, value
+            )));
+        }
+        Ok(value)
     }
 
     fn get_float_kwarg(&self, kwargs: &Settings, name: &str) -> Option<f64> {

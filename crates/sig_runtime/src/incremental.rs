@@ -7,37 +7,76 @@ use polars::prelude::*;
 use sig_types::{Result, SigcError};
 use std::collections::HashMap;
 
-/// State for incremental rolling mean
+/// State for incremental rolling mean: each update returns what
+/// `kernels::rolling_mean` gives at the same value. A TA-Lib SMA stream from
+/// the first full window on.
+///
+/// Unlike batch, a window outside 1 to 100,000 is not an error: every mean
+/// after the warm-up is NaN.
 #[derive(Debug, Clone)]
 pub struct RollingMeanState {
-    pub window: usize,
-    pub buffer: Vec<f64>,
-    pub sum: f64,
-    pub count: usize,
+    window: usize,
+    /// Finite values seen so far
+    seen: usize,
+    prefix: kernels::PrefixMean,
+    history: Vec<f64>,
+    stream: Option<ta_lib::SmaStream>,
+    ended: bool,
+    current: f64,
 }
 
 impl RollingMeanState {
     pub fn new(window: usize) -> Self {
         RollingMeanState {
             window,
-            buffer: Vec::with_capacity(window),
-            sum: 0.0,
-            count: 0,
+            seen: 0,
+            prefix: kernels::PrefixMean::default(),
+            history: Vec::new(),
+            stream: None,
+            ended: kernels::ta_lib_period("rolling_mean", window, 1).is_err(),
+            current: 0.0,
         }
+    }
+
+    pub fn window(&self) -> usize {
+        self.window
     }
 
     /// Update with a new value and return the new mean
     pub fn update(&mut self, value: f64) -> f64 {
-        self.buffer.push(value);
-        self.sum += value;
-        self.count += 1;
-
-        if self.buffer.len() > self.window {
-            let removed = self.buffer.remove(0);
-            self.sum -= removed;
+        if !value.is_finite() {
+            return f64::NAN;
         }
-
-        self.sum / self.buffer.len() as f64
+        let index = self.seen;
+        self.seen = self.seen.saturating_add(1);
+        self.current = if index + 1 < self.window {
+            if !self.ended {
+                self.history.push(value);
+            }
+            self.prefix.push(value)
+        } else if self.ended {
+            f64::NAN
+        } else if let Some(stream) = &mut self.stream {
+            stream.update(value).unwrap_or_else(|_| {
+                self.ended = true;
+                f64::NAN
+            })
+        } else {
+            self.history.push(value);
+            let opened = ta_lib::Core::new().sma_open(&self.history, self.window as i32);
+            self.history = Vec::new();
+            match opened {
+                Ok((stream, mean)) => {
+                    self.stream = Some(stream);
+                    mean
+                }
+                Err(_) => {
+                    self.ended = true;
+                    f64::NAN
+                }
+            }
+        };
+        self.current
     }
 
     /// Update with multiple values
@@ -47,11 +86,7 @@ impl RollingMeanState {
 
     /// Get current mean without adding a value
     pub fn current(&self) -> f64 {
-        if self.buffer.is_empty() {
-            0.0
-        } else {
-            self.sum / self.buffer.len() as f64
-        }
+        self.current
     }
 }
 
@@ -504,6 +539,79 @@ mod tests {
         assert_eq!(state.update(3.0), 2.0);
         assert_eq!(state.update(4.0), 3.0); // (2+3+4)/3
         assert_eq!(state.update(5.0), 4.0); // (3+4+5)/3
+    }
+
+    /// Feeds `prices` to a state and checks every value against batch, bit for bit.
+    fn assert_stream_matches_batch(
+        prices: &[f64],
+        batch: impl Fn(&Series) -> Result<Series>,
+        mut update: impl FnMut(f64) -> f64,
+        label: &str,
+    ) {
+        let batch = batch(&Series::new("px".into(), prices.to_vec())).unwrap();
+        let batch: Vec<f64> = batch.f64().unwrap().into_no_null_iter().collect();
+        for (i, &p) in prices.iter().enumerate() {
+            let v = update(p);
+            assert_eq!(
+                v.to_bits(),
+                batch[i].to_bits(),
+                "{label}, index {i}: {v} vs {}",
+                batch[i]
+            );
+        }
+    }
+
+    #[test]
+    fn test_rolling_mean_state_matches_batch() {
+        // The 2,000-bar walk runs past TA-Lib's periodic recomputations.
+        let series = [
+            crate::kernels::tests::CHARTSCHOOL_CLOSES.to_vec(),
+            crate::kernels::tests::random_walk(2_000),
+        ];
+        for (closes, bad) in series
+            .iter()
+            .flat_map(|c| [f64::NAN, f64::INFINITY, f64::NEG_INFINITY].map(|b| (c, b)))
+        {
+            // usize::MAX: no bad value
+            for at in [usize::MAX, 0, 1, 4, 13, 14, 32] {
+                let mut prices = closes.clone();
+                if let Some(slot) = prices.get_mut(at) {
+                    *slot = bad;
+                }
+                for window in [1usize, 2, 5, 14, 30, 40] {
+                    let mut state = RollingMeanState::new(window);
+                    assert_stream_matches_batch(
+                        &prices,
+                        |s| kernels::rolling_mean(s, window),
+                        |p| state.update(p),
+                        &format!("{bad} at {at}, window {window}"),
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_rolling_mean_state_current_is_the_last_mean() {
+        let mut state = RollingMeanState::new(3);
+        assert_eq!(state.current(), 0.0);
+        for p in [1.0, 2.0, 3.0, 4.0] {
+            state.update(p);
+        }
+        assert_eq!(state.current(), 3.0);
+        assert!(state.update(f64::NAN).is_nan());
+        assert_eq!(state.current(), 3.0);
+    }
+
+    #[test]
+    fn test_rolling_mean_state_above_the_window_limit_holds_no_history() {
+        let mut state = RollingMeanState::new(100_001);
+        for _ in 0..100_000 {
+            assert_eq!(state.update(2.0), 2.0);
+        }
+        assert!(state.history.is_empty());
+        assert!(state.update(2.0).is_nan());
+        assert!(RollingMeanState::new(0).update(2.0).is_nan());
     }
 
     #[test]

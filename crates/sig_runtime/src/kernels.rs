@@ -20,7 +20,11 @@ pub fn ret(series: &Series, periods: i32) -> Result<Series> {
     Ok(&ratio - 1.0)
 }
 
-/// Rolling mean (simplified implementation)
+/// Rolling mean: TA-Lib's SMA from the first full window on, and the mean of
+/// the values so far before it.
+///
+/// A non-finite value is skipped: its mean is NaN and the windows after it
+/// hold the last `window` finite values. `window` must be 1 to 100,000.
 pub fn rolling_mean(series: &Series, window: usize) -> Result<Series> {
     let f64_series = series
         .cast(&DataType::Float64)
@@ -31,14 +35,19 @@ pub fn rolling_mean(series: &Series, window: usize) -> Result<Series> {
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
-    let mut result = vec![0.0; values.len()];
-
-    for i in 0..values.len() {
-        let start = i.saturating_sub(window - 1);
-        let slice = &values[start..=i];
-        result[i] = slice.iter().sum::<f64>() / slice.len() as f64;
-    }
-
+    let period = ta_lib_period("rolling_mean", window, 1)?;
+    let result = skip_non_finite(&values, |finite| {
+        let warm_up = finite.len().min(window - 1);
+        let mut prefix = PrefixMean::default();
+        let mut out: Vec<f64> = finite[..warm_up].iter().map(|&v| prefix.push(v)).collect();
+        out.resize(finite.len(), 0.0);
+        if finite.len() >= window {
+            ta_lib::Core::new()
+                .sma(0, finite.len() - 1, finite, period, &mut out[window - 1..])
+                .map_err(|e| ta_lib_error("rolling_mean", e))?;
+        }
+        Ok(out)
+    })?;
     Ok(Series::new(series.name().clone(), result))
 }
 
@@ -1024,7 +1033,67 @@ pub fn mad(series: &Series) -> Result<Series> {
     Ok(Series::new(series.name().clone(), vec![mad_val; n]))
 }
 
-// Technical indicators
+// Kernels computed by TA-Lib
+
+/// The largest period TA-Lib accepts.
+pub(crate) const TA_LIB_MAX_WINDOW: usize = 100_000;
+
+/// `window` as TA-Lib's period, or an error outside `min..=TA_LIB_MAX_WINDOW`.
+pub(crate) fn ta_lib_period(func: &str, window: usize, min: usize) -> Result<i32> {
+    if (min..=TA_LIB_MAX_WINDOW).contains(&window) {
+        Ok(window as i32)
+    } else {
+        Err(SigcError::Runtime(format!(
+            "{}: window {} is outside {}..={}",
+            func, window, min, TA_LIB_MAX_WINDOW
+        )))
+    }
+}
+
+pub(crate) fn ta_lib_error(func: &str, e: ta_lib::RetCode) -> SigcError {
+    SigcError::Runtime(format!("{}: TA-Lib returned {:?}", func, e))
+}
+
+/// TA-Lib's output is undefined on non-finite input. Runs `compute` on the
+/// finite values only and returns NaN at each non-finite one, so every later
+/// value is computed as if the non-finite ones were absent.
+pub(crate) fn skip_non_finite(
+    values: &[f64],
+    compute: impl FnOnce(&[f64]) -> Result<Vec<f64>>,
+) -> Result<Vec<f64>> {
+    // `fold`, not `all`: an early exit keeps the scan from vectorizing.
+    if values.iter().fold(true, |all, v| all & v.is_finite()) {
+        return compute(values);
+    }
+    let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    let mut computed = compute(&finite)?.into_iter();
+    Ok(values
+        .iter()
+        .map(|v| {
+            if v.is_finite() {
+                computed.next().unwrap_or(f64::NAN)
+            } else {
+                f64::NAN
+            }
+        })
+        .collect())
+}
+
+/// Mean of the values pushed so far: `rolling_mean` before its first full
+/// window. Shared with `RollingMeanState` so both give the same bits.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PrefixMean {
+    sum: f64,
+    count: usize,
+}
+
+impl PrefixMean {
+    pub(crate) fn push(&mut self, value: f64) -> f64 {
+        self.sum += value;
+        self.count += 1;
+        self.sum / self.count as f64
+    }
+}
 
 /// Relative Strength Index, as defined by Wilder (1978), computed by TA-Lib.
 ///
@@ -1039,27 +1108,18 @@ pub fn rsi(series: &Series, window: usize) -> Result<Series> {
         .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
-    let mut result = vec![RSI_NEUTRAL; values.len()];
     if window == 0 {
-        return Ok(Series::new(series.name().clone(), result));
+        return Ok(Series::new(
+            series.name().clone(),
+            vec![RSI_NEUTRAL; values.len()],
+        ));
     }
     let period = rsi_period(window)?;
-
-    if values.iter().all(|v| v.is_finite()) {
-        rsi_of_finite(&values, window, period, &mut result)?;
-    } else {
-        let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
-        let mut computed = vec![RSI_NEUTRAL; finite.len()];
-        rsi_of_finite(&finite, window, period, &mut computed)?;
-        let mut computed = computed.into_iter();
-        for (r, v) in result.iter_mut().zip(&values) {
-            *r = if v.is_finite() {
-                computed.next().unwrap_or(f64::NAN)
-            } else {
-                f64::NAN
-            };
-        }
-    }
+    let result = skip_non_finite(&values, |finite| {
+        let mut out = vec![RSI_NEUTRAL; finite.len()];
+        rsi_of_finite(finite, window, period, &mut out)?;
+        Ok(out)
+    })?;
     Ok(Series::new(series.name().clone(), result))
 }
 
@@ -1072,7 +1132,7 @@ fn rsi_of_finite(values: &[f64], window: usize, period: i32, out: &mut [f64]) ->
     } else if values.len() > window {
         ta_lib::Core::new()
             .rsi(0, values.len() - 1, values, period, &mut out[window..])
-            .map_err(|e| SigcError::Runtime(format!("rsi: TA-Lib returned {:?}", e)))?;
+            .map_err(|e| ta_lib_error("rsi", e))?;
     }
     Ok(())
 }
@@ -1091,12 +1151,9 @@ pub(crate) fn rsi_of_one_change(change: f64) -> f64 {
     }
 }
 
-/// TA-Lib's limits: 2 to 100,000. Window 1 has its own path.
+/// TA-Lib's RSI starts at 2. Window 1 has its own path.
 pub(crate) fn rsi_period(window: usize) -> Result<i32> {
-    i32::try_from(window.max(2))
-        .ok()
-        .filter(|&p| p <= 100_000)
-        .ok_or_else(|| SigcError::Runtime(format!("rsi: window {} is above 100000", window)))
+    ta_lib_period("rsi", window.max(2), 2)
 }
 
 /// MACD (returns the MACD line = fast EMA - slow EMA)
@@ -1216,7 +1273,7 @@ pub(crate) mod tests {
     }
 
     /// 2-decimal random-walk closes, so the test does not depend on a random seed crate.
-    fn random_walk(n: usize) -> Vec<f64> {
+    pub(crate) fn random_walk(n: usize) -> Vec<f64> {
         let mut state: u64 = 0x2545_F491_4F6C_DD1D;
         let mut cents: i64 = 10_000;
         (0..n)
@@ -1302,29 +1359,98 @@ pub(crate) mod tests {
 
     #[test]
     fn test_rsi_skips_non_finite_prices() {
+        assert_skips_non_finite(|v| rsi_values(v, 14));
+    }
+
+    fn kernel_values(
+        kernel: fn(&Series, usize) -> Result<Series>,
+        values: &[f64],
+        window: usize,
+    ) -> Vec<f64> {
+        let s = Series::new("px".into(), values.to_vec());
+        let r = kernel(&s, window).unwrap();
+        r.f64().unwrap().into_no_null_iter().collect()
+    }
+
+    /// NaN and infinity inserted before the values at the given indices (200:
+    /// after the last one), around a window of 14: NaN there, the rest as if
+    /// they were absent.
+    fn assert_skips_non_finite(kernel: impl Fn(&[f64]) -> Vec<f64>) {
         let walk = random_walk(200);
-        let want = rsi_values(&walk, 14);
-        for gaps in [vec![0usize, 1, 2], vec![10], vec![14, 15], vec![120, 199]] {
-            let mut prices = Vec::new();
-            for (i, &p) in walk.iter().enumerate() {
+        let want = kernel(&walk);
+        for gaps in [
+            vec![0usize, 1, 2],
+            vec![10],
+            vec![13, 14, 15],
+            vec![120],
+            vec![200],
+        ] {
+            let mut values = Vec::new();
+            for i in 0..=walk.len() {
                 if gaps.contains(&i) {
-                    prices.push(f64::NAN);
-                    prices.push(f64::INFINITY);
+                    values.push(f64::NAN);
+                    values.push(f64::INFINITY);
                 }
-                prices.push(p);
+                if let Some(&v) = walk.get(i) {
+                    values.push(v);
+                }
             }
-            let got = rsi_values(&prices, 14);
+            let got = kernel(&values);
             let finite: Vec<f64> = got
                 .iter()
-                .zip(&prices)
-                .filter(|(_, p)| p.is_finite())
+                .zip(&values)
+                .filter(|(_, v)| v.is_finite())
                 .map(|(r, _)| *r)
                 .collect();
             assert_eq!(finite, want, "gaps at {gaps:?}");
             assert!(got
                 .iter()
-                .zip(&prices)
-                .all(|(r, p)| p.is_finite() || r.is_nan()));
+                .zip(&values)
+                .all(|(r, v)| v.is_finite() || r.is_nan()));
+        }
+    }
+
+    /// The mean of the last `window` values, or of all of them before the
+    /// first full window.
+    fn mean_written_out(values: &[f64], window: usize) -> Vec<f64> {
+        (0..values.len())
+            .map(|i| {
+                let w = &values[(i + 1).saturating_sub(window)..=i];
+                w.iter().sum::<f64>() / w.len() as f64
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_rolling_mean_matches_definition() {
+        let walk = random_walk(2_000);
+        for values in [&CHARTSCHOOL_CLOSES[..], &walk[..]] {
+            for window in [1usize, 2, 5, 20, 30, 40] {
+                let ours = kernel_values(rolling_mean, values, window);
+                let want = mean_written_out(values, window);
+                for (i, (a, b)) in ours.iter().zip(&want).enumerate() {
+                    assert!(
+                        (a - b).abs() <= 1e-12 * b.abs(),
+                        "window {window}, index {i}: {a} vs {b}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_rolling_mean_skips_non_finite_values() {
+        assert_skips_non_finite(|v| kernel_values(rolling_mean, v, 14));
+    }
+
+    #[test]
+    fn test_rolling_mean_window_outside_ta_lib_range_is_an_error() {
+        let s = Series::new("px".into(), vec![1.0; 10]);
+        for window in [0, 100_001] {
+            assert!(rolling_mean(&s, window).is_err(), "window {window}");
+        }
+        for window in [1, 100_000] {
+            assert!(rolling_mean(&s, window).is_ok(), "window {window}");
         }
     }
 
