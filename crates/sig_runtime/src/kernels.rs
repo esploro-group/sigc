@@ -1026,64 +1026,77 @@ pub fn mad(series: &Series) -> Result<Series> {
 
 // Technical indicators
 
-/// Relative Strength Index, as defined by Wilder (1978).
+/// Relative Strength Index, as defined by Wilder (1978), computed by TA-Lib.
 ///
 /// The average gain and loss start as the simple mean of the first `window`
-/// price changes, so the first RSI is at index `window`; after that each
-/// average is smoothed as `(prev * (window - 1) + current) / window`.
-/// Indices before `window` are 50.0 (neutral).
+/// price changes, so the first RSI is at the price after `window` changes;
+/// after that each average is smoothed with weight `1 / window`. Prices before
+/// it are 50.0 (neutral), and every price is 50.0 when `window` is 0.
+/// A non-finite price is skipped: its RSI is NaN and the next price is
+/// compared with the last finite one. `window` above 100,000 is an error.
 pub fn rsi(series: &Series, window: usize) -> Result<Series> {
     let ca = series
         .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
-    let mut result = vec![50.0; values.len()];
-
-    if window == 0 || values.len() <= window {
+    let mut result = vec![RSI_NEUTRAL; values.len()];
+    if window == 0 {
         return Ok(Series::new(series.name().clone(), result));
     }
+    let period = rsi_period(window)?;
 
-    let w = window as f64;
-    let mut avg_gain = 0.0;
-    let mut avg_loss = 0.0;
-    for i in 1..=window {
-        let (gain, loss) = gain_loss(values[i] - values[i - 1]);
-        avg_gain += gain;
-        avg_loss += loss;
-    }
-    avg_gain /= w;
-    avg_loss /= w;
-    result[window] = rsi_from_averages(avg_gain, avg_loss);
-
-    for i in (window + 1)..values.len() {
-        let (gain, loss) = gain_loss(values[i] - values[i - 1]);
-        avg_gain = (avg_gain * (w - 1.0) + gain) / w;
-        avg_loss = (avg_loss * (w - 1.0) + loss) / w;
-        result[i] = rsi_from_averages(avg_gain, avg_loss);
+    if values.iter().all(|v| v.is_finite()) {
+        rsi_of_finite(&values, window, period, &mut result)?;
+    } else {
+        let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+        let mut computed = vec![RSI_NEUTRAL; finite.len()];
+        rsi_of_finite(&finite, window, period, &mut computed)?;
+        let mut computed = computed.into_iter();
+        for (r, v) in result.iter_mut().zip(&values) {
+            *r = if v.is_finite() {
+                computed.next().unwrap_or(f64::NAN)
+            } else {
+                f64::NAN
+            };
+        }
     }
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Shared by `rsi` and `RsiState` so batch and streaming give the same bits.
-pub(crate) fn gain_loss(change: f64) -> (f64, f64) {
+/// `out` starts neutral; fills it from index `window` on.
+fn rsi_of_finite(values: &[f64], window: usize, period: i32, out: &mut [f64]) -> Result<()> {
+    if window == 1 {
+        for i in 1..values.len() {
+            out[i] = rsi_of_one_change(values[i] - values[i - 1]);
+        }
+    } else if values.len() > window {
+        ta_lib::Core::new()
+            .rsi(0, values.len() - 1, values, period, &mut out[window..])
+            .map_err(|e| SigcError::Runtime(format!("rsi: TA-Lib returned {:?}", e)))?;
+    }
+    Ok(())
+}
+
+pub(crate) const RSI_NEUTRAL: f64 = 50.0;
+
+/// TA-Lib's RSI starts at period 2. With one change per average, Wilder's
+/// RSI is 100 on a rise, 0 on a fall and neutral when flat.
+pub(crate) fn rsi_of_one_change(change: f64) -> f64 {
     if change > 0.0 {
-        (change, 0.0)
+        100.0
     } else if change < 0.0 {
-        (0.0, -change)
+        0.0
     } else {
-        (0.0, 0.0)
+        RSI_NEUTRAL
     }
 }
 
-pub(crate) fn rsi_from_averages(avg_gain: f64, avg_loss: f64) -> f64 {
-    if avg_loss > 1e-10 {
-        let rs = avg_gain / avg_loss;
-        100.0 - (100.0 / (1.0 + rs))
-    } else if avg_gain > 1e-10 {
-        100.0
-    } else {
-        50.0
-    }
+/// TA-Lib's limits: 2 to 100,000. Window 1 has its own path.
+pub(crate) fn rsi_period(window: usize) -> Result<i32> {
+    i32::try_from(window.max(2))
+        .ok()
+        .filter(|&p| p <= 100_000)
+        .ok_or_else(|| SigcError::Runtime(format!("rsi: window {} is above 100000", window)))
 }
 
 /// MACD (returns the MACD line = fast EMA - slow EMA)
@@ -1238,28 +1251,104 @@ pub(crate) mod tests {
         }
     }
 
+    /// Wilder's RSI written out, independent of TA-Lib.
+    fn wilder_rsi(closes: &[f64], window: usize) -> Vec<f64> {
+        let mut out = vec![50.0; closes.len()];
+        if closes.len() <= window {
+            return out;
+        }
+        let w = window as f64;
+        let change = |i: usize| closes[i] - closes[i - 1];
+        let (mut gain, mut loss) = (0.0, 0.0);
+        for i in 1..=window {
+            gain += change(i).max(0.0);
+            loss += (-change(i)).max(0.0);
+        }
+        gain /= w;
+        loss /= w;
+        for (i, rsi) in out.iter_mut().enumerate().skip(window) {
+            if i > window {
+                gain = (gain * (w - 1.0) + change(i).max(0.0)) / w;
+                loss = (loss * (w - 1.0) + (-change(i)).max(0.0)) / w;
+            }
+            *rsi = if gain + loss > 0.0 {
+                100.0 * gain / (gain + loss)
+            } else {
+                50.0
+            };
+        }
+        out
+    }
+
     #[test]
-    fn test_rsi_matches_ta_lib() {
-        // TA-Lib's RSI is Wilder's; it leaves the first `window` bars out, where sigc returns 50.0.
-        let core = ta_lib::Core::new();
+    fn test_rsi_matches_wilder() {
         let walk = random_walk(2_000);
-        for closes in [&CHARTSCHOOL_CLOSES[..], &walk[..]] {
-            for window in [2usize, 14, 30] {
+        let flat_then_up: Vec<f64> = (0..60)
+            .map(|i| if i < 30 { 10.0 } else { i as f64 })
+            .collect();
+        for closes in [&CHARTSCHOOL_CLOSES[..], &walk[..], &flat_then_up[..]] {
+            for window in [1usize, 2, 14, 30] {
                 let ours = rsi_values(closes, window);
-                let mut theirs = vec![0.0; closes.len()];
-                let out = core
-                    .rsi(0, closes.len() - 1, closes, window as i32, &mut theirs)
-                    .unwrap();
-                assert_eq!(out.beg_idx, window);
-                assert_eq!(out.beg_idx + out.count, closes.len());
-                for (i, want) in (out.beg_idx..).zip(&theirs[..out.count]) {
+                let want = wilder_rsi(closes, window);
+                for (i, (a, b)) in ours.iter().zip(&want).enumerate() {
                     assert!(
-                        (ours[i] - want).abs() < 1e-9,
-                        "window {window}, index {i}: {} vs {want}",
-                        ours[i]
+                        (a - b).abs() < 1e-9,
+                        "window {window}, index {i}: {a} vs {b}"
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn test_rsi_skips_non_finite_prices() {
+        let walk = random_walk(200);
+        let want = rsi_values(&walk, 14);
+        for gaps in [vec![0usize, 1, 2], vec![10], vec![14, 15], vec![120, 199]] {
+            let mut prices = Vec::new();
+            for (i, &p) in walk.iter().enumerate() {
+                if gaps.contains(&i) {
+                    prices.push(f64::NAN);
+                    prices.push(f64::INFINITY);
+                }
+                prices.push(p);
+            }
+            let got = rsi_values(&prices, 14);
+            let finite: Vec<f64> = got
+                .iter()
+                .zip(&prices)
+                .filter(|(_, p)| p.is_finite())
+                .map(|(r, _)| *r)
+                .collect();
+            assert_eq!(finite, want, "gaps at {gaps:?}");
+            assert!(got
+                .iter()
+                .zip(&prices)
+                .all(|(r, p)| p.is_finite() || r.is_nan()));
+        }
+    }
+
+    #[test]
+    fn test_rsi_does_not_depend_on_the_price_scale() {
+        let walk = random_walk(500);
+        let tiny: Vec<f64> = walk.iter().map(|p| p * 1e-12).collect();
+        for window in [1usize, 2, 14] {
+            let (a, b) = (rsi_values(&walk, window), rsi_values(&tiny, window));
+            for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                assert!(
+                    (x - y).abs() < 1e-9,
+                    "window {window}, index {i}: {x} vs {y}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_rsi_window_above_ta_lib_limit_is_an_error() {
+        for len in [10, 100_002] {
+            let s = Series::new("px".into(), vec![1.0; len]);
+            assert!(rsi(&s, 100_001).is_err(), "len {len}");
+            assert!(rsi(&s, 100_000).is_ok(), "len {len}");
         }
     }
 

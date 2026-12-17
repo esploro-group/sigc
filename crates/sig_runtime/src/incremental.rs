@@ -155,58 +155,86 @@ impl Default for CumsumState {
     }
 }
 
-/// State for incremental RSI (Wilder), matching `kernels::rsi` value for value
+/// State for incremental RSI (Wilder): each update returns what `kernels::rsi`
+/// gives at the same price. From window 2, a TA-Lib RSI stream once `window + 1`
+/// finite prices have arrived.
+///
+/// Unlike batch, a window above 100,000 is not an error: every RSI after the
+/// warm-up is NaN.
 #[derive(Debug, Clone)]
 pub struct RsiState {
-    pub window: usize,
-    /// Price changes seen so far, counted up to `window`
-    pub seeded: usize,
-    pub avg_gain: f64,
-    pub avg_loss: f64,
-    pub prev_value: f64,
-    pub initialized: bool,
+    window: usize,
+    /// Finite prices seen so far
+    seen: usize,
+    history: Vec<f64>,
+    stream: Option<ta_lib::RsiStream>,
+    prev_value: f64,
+    ended: bool,
 }
 
 impl RsiState {
     pub fn new(window: usize) -> Self {
         RsiState {
             window,
-            seeded: 0,
-            avg_gain: 0.0,
-            avg_loss: 0.0,
+            seen: 0,
+            history: Vec::new(),
+            stream: None,
             prev_value: 0.0,
-            initialized: false,
+            ended: kernels::rsi_period(window).is_err(),
         }
     }
 
+    pub fn window(&self) -> usize {
+        self.window
+    }
+
     pub fn update(&mut self, value: f64) -> f64 {
-        if !self.initialized {
-            self.prev_value = value;
-            self.initialized = true;
-            return 50.0;
-        }
         if self.window == 0 {
-            return 50.0;
+            return kernels::RSI_NEUTRAL;
         }
-
-        let (gain, loss) = kernels::gain_loss(value - self.prev_value);
-        self.prev_value = value;
-        let w = self.window as f64;
-
-        if self.seeded < self.window {
-            self.seeded += 1;
-            self.avg_gain += gain;
-            self.avg_loss += loss;
-            if self.seeded < self.window {
-                return 50.0;
+        if !value.is_finite() {
+            return f64::NAN;
+        }
+        let index = self.seen;
+        self.seen = self.seen.saturating_add(1);
+        if self.window == 1 {
+            let previous = std::mem::replace(&mut self.prev_value, value);
+            return if index == 0 {
+                kernels::RSI_NEUTRAL
+            } else {
+                kernels::rsi_of_one_change(value - previous)
+            };
+        }
+        if index < self.window {
+            if !self.ended {
+                self.history.push(value);
             }
-            self.avg_gain /= w;
-            self.avg_loss /= w;
-        } else {
-            self.avg_gain = (self.avg_gain * (w - 1.0) + gain) / w;
-            self.avg_loss = (self.avg_loss * (w - 1.0) + loss) / w;
+            return kernels::RSI_NEUTRAL;
         }
-        kernels::rsi_from_averages(self.avg_gain, self.avg_loss)
+        if self.ended {
+            return f64::NAN;
+        }
+        if let Some(stream) = &mut self.stream {
+            return stream.update(value).unwrap_or_else(|_| {
+                self.ended = true;
+                f64::NAN
+            });
+        }
+        self.history.push(value);
+        let opened = kernels::rsi_period(self.window)
+            .ok()
+            .and_then(|period| ta_lib::Core::new().rsi_open(&self.history, period).ok());
+        self.history = Vec::new();
+        match opened {
+            Some((stream, rsi)) => {
+                self.stream = Some(stream);
+                rsi
+            }
+            None => {
+                self.ended = true;
+                f64::NAN
+            }
+        }
     }
 }
 
@@ -531,9 +559,60 @@ mod tests {
             let mut state = RsiState::new(window);
             for (i, &p) in closes.iter().enumerate() {
                 let v = state.update(p);
-                assert!((v - batch[i]).abs() < 1e-9, "window {window}, index {i}");
+                assert_eq!(
+                    v.to_bits(),
+                    batch[i].to_bits(),
+                    "window {window}, index {i}"
+                );
             }
         }
+    }
+
+    #[test]
+    fn test_rsi_state_matches_batch_past_non_finite_prices() {
+        let closes = crate::kernels::tests::CHARTSCHOOL_CLOSES;
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            for at in [0usize, 1, 5, 14, 15, 32] {
+                let mut prices = closes.to_vec();
+                prices[at] = bad;
+                for window in [0usize, 1, 2, 14, 30] {
+                    let batch =
+                        kernels::rsi(&Series::new("px".into(), prices.clone()), window).unwrap();
+                    let batch: Vec<f64> = batch.f64().unwrap().into_no_null_iter().collect();
+                    let mut state = RsiState::new(window);
+                    for (i, &p) in prices.iter().enumerate() {
+                        let v = state.update(p);
+                        assert_eq!(
+                            v.to_bits(),
+                            batch[i].to_bits(),
+                            "{bad} at {at}, window {window}, index {i}: {v} vs {}",
+                            batch[i]
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_rsi_state_matches_batch_when_a_change_overflows() {
+        let prices = [-1.7e308, 1.7e308, 1.0, 2.0];
+        let batch = kernels::rsi(&Series::new("px".into(), prices.to_vec()), 1).unwrap();
+        let batch: Vec<f64> = batch.f64().unwrap().into_no_null_iter().collect();
+        let mut state = RsiState::new(1);
+        let streamed: Vec<f64> = prices.iter().map(|&p| state.update(p)).collect();
+        assert_eq!(streamed, batch);
+        assert_eq!(batch, vec![50.0, 100.0, 0.0, 100.0]);
+    }
+
+    #[test]
+    fn test_rsi_state_above_the_window_limit_holds_no_history() {
+        let mut state = RsiState::new(200_000);
+        for _ in 0..200_000 {
+            assert_eq!(state.update(1.0), 50.0);
+        }
+        assert!(state.history.is_empty());
+        assert!(state.update(1.0).is_nan());
     }
 
     #[test]
