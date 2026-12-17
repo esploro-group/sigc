@@ -695,6 +695,17 @@ fn test_positive_windows_still_compile() {
 }
 
 #[test]
+fn test_rsi_window_above_100000_rejected() {
+    let msg = compile_signal("  result = rsi(px, window=100001)").unwrap_err();
+    assert!(
+        msg.contains("rsi") && msg.contains("at most 100000"),
+        "{}",
+        msg
+    );
+    assert!(compile_signal("  result = rsi(px, window=100000)").is_ok());
+}
+
+#[test]
 fn test_negative_periods_are_not_window_errors() {
     // Negative periods stay legal on ret/lag/delta: they are caught by the
     // look-ahead check, never by the window rule.
