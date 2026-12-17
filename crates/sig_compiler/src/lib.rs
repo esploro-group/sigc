@@ -857,6 +857,12 @@ impl IrLowering {
             // Technical indicators
             "rsi" => {
                 let window = self.get_window_kwarg(func, kwargs, "window", 14)?;
+                if window > 100_000 {
+                    return Err(SigcError::Type(format!(
+                        "{}: window must be at most 100000, got {}",
+                        func, window
+                    )));
+                }
                 Ok(Operator::Rsi { window })
             }
             "macd" => {
