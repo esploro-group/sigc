@@ -121,6 +121,18 @@ fn bench_rsi(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_ema(c: &mut Criterion) {
+    let mut group = c.benchmark_group("ema");
+
+    for size in [1000, 10000, 100000].iter() {
+        let series = generate_series(*size);
+        group.bench_with_input(BenchmarkId::from_parameter(size), size, |b, _| {
+            b.iter(|| kernels::ema(black_box(&series), black_box(20)))
+        });
+    }
+    group.finish();
+}
+
 fn bench_long_short(c: &mut Criterion) {
     let mut group = c.benchmark_group("long_short");
 
@@ -151,6 +163,7 @@ criterion_group!(
     bench_winsor,
     bench_cumsum,
     bench_rsi,
+    bench_ema,
     bench_long_short,
 );
 

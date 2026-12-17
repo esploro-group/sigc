@@ -167,31 +167,76 @@ impl RollingStdState {
     }
 }
 
-/// State for incremental EMA
+/// State for incremental EMA: each update returns what `kernels::ema` gives
+/// at the same value. A TA-Lib EMA stream, seeded with the first value, from
+/// bar `span - 1` on.
+///
+/// Unlike batch, a span outside 1 to 100,000 is not an error: every EMA after
+/// the warm-up is NaN.
 #[derive(Debug, Clone)]
 pub struct EmaState {
-    pub alpha: f64,
-    pub value: f64,
-    pub initialized: bool,
+    span: usize,
+    /// Finite values seen so far
+    seen: usize,
+    prefix: kernels::PrefixEma,
+    history: Vec<f64>,
+    stream: Option<ta_lib::EmaStream>,
+    ended: bool,
 }
 
 impl EmaState {
     pub fn new(span: usize) -> Self {
         EmaState {
-            alpha: 2.0 / (span as f64 + 1.0),
-            value: 0.0,
-            initialized: false,
+            span,
+            seen: 0,
+            prefix: kernels::PrefixEma::new(span),
+            history: Vec::new(),
+            stream: None,
+            ended: kernels::ta_lib_period("ema", span, 1).is_err(),
         }
     }
 
+    pub fn span(&self) -> usize {
+        self.span
+    }
+
     pub fn update(&mut self, value: f64) -> f64 {
-        if !self.initialized {
-            self.value = value;
-            self.initialized = true;
-        } else {
-            self.value = self.alpha * value + (1.0 - self.alpha) * self.value;
+        if !value.is_finite() {
+            return f64::NAN;
         }
-        self.value
+        let index = self.seen;
+        self.seen = self.seen.saturating_add(1);
+        if index + 1 < self.span {
+            if !self.ended {
+                self.history.push(value);
+            }
+            return self.prefix.push(value);
+        }
+        if self.ended {
+            return f64::NAN;
+        }
+        if let Some(stream) = &mut self.stream {
+            return stream.update(value).unwrap_or_else(|_| {
+                self.ended = true;
+                f64::NAN
+            });
+        }
+        self.history.push(value);
+        let opened = kernels::first_bar_seed_core().and_then(|core| {
+            core.ema_open(&self.history, self.span as i32)
+                .map_err(|e| kernels::ta_lib_error("ema", e))
+        });
+        self.history = Vec::new();
+        match opened {
+            Ok((stream, ema)) => {
+                self.stream = Some(stream);
+                ema
+            }
+            Err(_) => {
+                self.ended = true;
+                f64::NAN
+            }
+        }
     }
 
     pub fn update_batch(&mut self, values: &[f64]) -> Vec<f64> {
@@ -447,10 +492,7 @@ impl IncrementalCompute {
             }
             "ema" => {
                 if let Some(state) = self.emas.get_mut(name) {
-                    let alpha = state.alpha;
-                    state.value = 0.0;
-                    state.initialized = false;
-                    state.alpha = alpha;
+                    *state = EmaState::new(state.span);
                 }
             }
             "cumsum" => {
@@ -711,6 +753,67 @@ mod tests {
         let v2 = state.update(2.0);
         // EMA = 0.5 * 2 + 0.5 * 1 = 1.5
         assert!((v2 - 1.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_ema_state_matches_batch() {
+        // The 2,000-bar walk runs past TA-Lib's periodic recomputations.
+        let series = [
+            crate::kernels::tests::CHARTSCHOOL_CLOSES.to_vec(),
+            crate::kernels::tests::random_walk(2_000),
+        ];
+        for (closes, bad) in series
+            .iter()
+            .flat_map(|c| [f64::NAN, f64::INFINITY, f64::NEG_INFINITY].map(|b| (c, b)))
+        {
+            // usize::MAX: no bad value
+            for at in [usize::MAX, 0, 1, 4, 13, 14, 32] {
+                let mut prices = closes.clone();
+                if let Some(slot) = prices.get_mut(at) {
+                    *slot = bad;
+                }
+                for span in [1usize, 2, 5, 14, 30, 40] {
+                    let mut state = EmaState::new(span);
+                    assert_stream_matches_batch(
+                        &prices,
+                        |s| kernels::ema(s, span),
+                        |p| state.update(p),
+                        &format!("{bad} at {at}, span {span}"),
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_ema_state_above_the_span_limit_holds_no_history() {
+        let mut state = EmaState::new(100_001);
+        for _ in 0..100_000 {
+            assert_eq!(state.update(2.0), 2.0);
+        }
+        assert!(state.history.is_empty());
+        assert!(state.update(2.0).is_nan());
+        assert!(EmaState::new(0).update(2.0).is_nan());
+    }
+
+    #[test]
+    fn test_ema_reset_keeps_span() {
+        let mut compute = IncrementalCompute::new();
+        compute.register_ema("ema", 3);
+        for p in [1.0, 2.0, 3.0, 4.0, 5.0] {
+            compute.update_ema("ema", p).unwrap();
+        }
+        compute.reset("ema", "ema");
+        let after: Vec<f64> = [1.0, 2.0, 3.0, 2.0]
+            .iter()
+            .map(|&p| compute.update_ema("ema", p).unwrap())
+            .collect();
+        let mut fresh = EmaState::new(3);
+        let want: Vec<f64> = [1.0, 2.0, 3.0, 2.0]
+            .iter()
+            .map(|&p| fresh.update(p))
+            .collect();
+        assert_eq!(after, want);
     }
 
     #[test]
