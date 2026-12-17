@@ -220,6 +220,7 @@ Ledgers are JSON Lines files under `sigc mcp --ledger-dir <dir>` (default `$SIGC
 |---|---|---|
 | **MCP** (Claude Code, Claude Desktop, Cursor, VS Code) | [`mcp/`](mcp/), [MCP guide](documentation/docs/integrations/mcp.md) | `crates/sig_mcp/tests`, `scripts/mcp_smoke.py` |
 | **Python MCP client** | [`examples/agents/mcp_client.py`](examples/agents/mcp_client.py) (`uv run examples/agents/mcp_client.py`) | Run by hand; output in the screenshot above |
+| **Research session over MCP** | [`examples/agents/research_session.py`](examples/agents/research_session.py): compare three lookbacks on the bundled sample, then evaluate the selected trial on a sealed holdout | `uv run examples/agents/research_session.py` |
 | **Claude Agent SDK** | [`examples/agents/claude_agent.py`](examples/agents/claude_agent.py): an agent that writes, checks and backtests a strategy through the MCP server | Needs credentials and makes billed calls, so it is not run in CI |
 | **Python (pysigc)** | [`crates/pysigc`](crates/pysigc): Python 3.9 to 3.12, then `pip install maturin && maturin develop -m crates/pysigc/Cargo.toml` | `crates/pysigc/tests` (pytest, CI) |
 | **Jupyter** | [`examples/notebooks/pysigc_quickstart.ipynb`](examples/notebooks/pysigc_quickstart.ipynb): a lookback sweep with the DSR deflated across the sweep, committed with its outputs | Executed before commit |
