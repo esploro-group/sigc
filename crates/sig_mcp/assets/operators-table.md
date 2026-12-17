@@ -105,9 +105,15 @@ Complete reference of all sigc operators organized by category.
 | Operator | Syntax | Description | Example |
 |----------|--------|-------------|---------|
 | `rsi` | `rsi(x, n)` | Relative Strength Index | `rsi(price, 14)` |
-| `macd` | `macd(x, fast, slow, sig)` | MACD indicator | `macd(price, 12, 26, 9)` |
+| `macd` | `macd(x, fast, slow, signal)` | Fast minus slow EMA, both SMA-seeded | `macd(price, 12, 26, 9)` |
+| `macd_signal` | `macd_signal(x, fast, slow, signal)` | SMA-seeded EMA of the MACD line | `macd_signal(price, 12, 26, 9)` |
+| `macd_hist` | `macd_hist(x, fast, slow, signal)` | MACD line minus signal line | `macd_hist(price, 12, 26, 9)` |
 | `atr` | `atr(x, n)` | Average True Range, approximated from closes (absolute changes); high/low inputs are not supported yet | `atr(close, 14)` |
 | `vwap` | `vwap(p, v)` | Volume-weighted price | `vwap(price, volume)` |
+
+All three MACD outputs default to periods 12, 26 and 9. They return NaN for
+the first `max(fast, slow) + signal - 2` finite prices. Non-finite prices
+produce NaN and do not advance the averages.
 
 ## Usage Examples
 

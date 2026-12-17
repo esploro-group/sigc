@@ -263,6 +263,16 @@ pub enum Operator {
         window: usize,
     },
     Vwap,
+    MacdSignal {
+        fast: usize,
+        slow: usize,
+        signal: usize,
+    },
+    MacdHist {
+        fast: usize,
+        slow: usize,
+        signal: usize,
+    },
 }
 
 /// A node in the intermediate representation
@@ -1102,6 +1112,20 @@ impl Operator {
                 description: "MACD indicator",
             },
 
+            Operator::MacdSignal { .. } => OpSignature {
+                arity: Exact(1),
+                input_types: vec![TR::Numeric],
+                output_type: OT::OutTimeSeries,
+                description: "MACD signal line",
+            },
+
+            Operator::MacdHist { .. } => OpSignature {
+                arity: Exact(1),
+                input_types: vec![TR::Numeric],
+                output_type: OT::OutTimeSeries,
+                description: "MACD histogram",
+            },
+
             Operator::Atr { .. } => OpSignature {
                 arity: Exact(3),
                 input_types: vec![TR::Numeric, TR::Numeric, TR::Numeric],
@@ -1233,6 +1257,8 @@ impl Operator {
             Operator::LongShort { .. } => "long_short",
             Operator::Rsi { .. } => "rsi",
             Operator::Macd { .. } => "macd",
+            Operator::MacdSignal { .. } => "macd_signal",
+            Operator::MacdHist { .. } => "macd_hist",
             Operator::Atr { .. } => "atr",
             Operator::Vwap => "vwap",
         }
