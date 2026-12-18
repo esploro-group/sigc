@@ -75,7 +75,24 @@ Parameter types:
 
 Macro body:
 - `let name = expression` - Define intermediate variable
-- `emit expression` - Final output
+- `emit expression` - Final output; it must be the last statement
+
+Calling a macro:
+
+```
+signal mom:
+  a = momentum_signal(prices, 60)
+  b = momentum_signal(prices)
+  c = momentum_signal(px=prices, lookback=10)
+  emit (a + b + c) / 3
+```
+
+Here `a` uses a 60-bar lookback, `b` the default of 20, and `c` passes both arguments by keyword.
+
+- Arguments bind by position, then by keyword. A parameter left out takes its default; one with no default is a compile error.
+- `number` arguments must be compile-time constants: a number, a `params:` name, or arithmetic on them. `string` arguments must be string literals and `ident` arguments plain names. A wrong argument is a compile error naming the macro and the parameter.
+- The call expands in place: the result is the same as writing the body inline. Names defined with `let` are local to the macro, and a macro cannot call itself.
+- Macros can call other macros and `fn` functions, and functions can call macros.
 
 ## Function Section
 

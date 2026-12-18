@@ -60,7 +60,6 @@ cargo run -p sigc -- explain examples/quickstart.sig            # print the IR g
 
 The compiler and runtime still disagree with the language in a few ways. Read these issues before changing anything in `sig_compiler` or `sig_runtime`, and don't write tests that pin the current, wrong behaviour:
 
-- #26 user-defined macros are parsed but never expanded
 - #28 secondary data sources have no availability date; they are used as of their `date` column
 - #29 no transaction costs; costs, rebalancing schedules and benchmarks are compile errors
 

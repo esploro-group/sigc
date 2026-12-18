@@ -166,6 +166,16 @@ struct UserMacro {
     body: Vec<ast::Spanned<ast::MacroStatement>>,
 }
 
+/// The expression a macro parameter default stands for.
+fn macro_value_expr(value: &ast::MacroValue) -> ast::Expr {
+    match value {
+        ast::MacroValue::Expr(e) => e.clone(),
+        ast::MacroValue::Number(n) => ast::Expr::Number(*n),
+        ast::MacroValue::String(s) => ast::Expr::String(s.clone()),
+        ast::MacroValue::Ident(s) => ast::Expr::Ident(s.clone()),
+    }
+}
+
 /// Whether `s` looks like an ISO date, `YYYY-MM-DD`.
 fn is_iso_date(s: &str) -> bool {
     let b = s.as_bytes();
@@ -255,6 +265,8 @@ struct IrLowering {
     symbols: HashMap<String, u64>,
     user_functions: HashMap<String, UserFunction>,
     user_macros: HashMap<String, UserMacro>,
+    /// Macros being expanded, innermost last, to reject recursion.
+    macro_stack: Vec<String>,
     /// Future-read horizon (`peek`) per node id — drives look-ahead detection.
     /// Ids without an entry (constants, params, data sources) are point-in-time
     /// safe by definition (`peek = 0`).
@@ -274,6 +286,7 @@ impl IrLowering {
             symbols: HashMap::new(),
             user_functions: HashMap::new(),
             user_macros: HashMap::new(),
+            macro_stack: Vec::new(),
             peek: HashMap::new(),
         }
     }
@@ -629,6 +642,10 @@ impl IrLowering {
                     // Substitute parameters in function body
                     let substituted = self.substitute_params(&user_func, args, kwargs)?;
                     return self.lower_expr(&substituted);
+                }
+
+                if let Some(user_macro) = self.user_macros.get(func).cloned() {
+                    return self.expand_macro(func, &user_macro, args, kwargs);
                 }
 
                 let Some(sig) = builtin_signature(func) else {
@@ -1152,6 +1169,206 @@ impl IrLowering {
         kwargs.get(name).copied()
     }
 
+    /// Expand a call to a user-defined macro into the caller's graph.
+    ///
+    /// Arguments bind like operator settings: positional ones in parameter
+    /// order, then keywords; a missing argument takes the parameter's
+    /// default. Arguments are evaluated in the caller's scope, then the body's
+    /// `let`s are lowered in order in a scope of their own and the value of
+    /// the final `emit` is the result. The macro's names do not leak out.
+    fn expand_macro(
+        &mut self,
+        name: &str,
+        mac: &UserMacro,
+        args: &[ast::Spanned<ast::Expr>],
+        kwargs: &[(String, ast::Spanned<ast::Expr>)],
+    ) -> Result<u64> {
+        if self.macro_stack.iter().any(|m| m == name) {
+            return Err(SigcError::Type(format!(
+                "macro '{}' calls itself (directly or through another macro); \
+                 recursive macros are not supported",
+                name
+            )));
+        }
+
+        let accepted = mac
+            .params
+            .iter()
+            .map(|p| format!("'{}'", p.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        // Bind arguments to parameters.
+        let mut bound: Vec<Option<(ast::Expr, Option<ast::Span>)>> = vec![None; mac.params.len()];
+        if args.len() > mac.params.len() {
+            let extra = &args[mac.params.len()];
+            return Err(self.error_at(
+                extra.span.clone(),
+                &format!(
+                    "too many arguments to macro '{}': {} given, it takes {} ({})",
+                    name,
+                    args.len(),
+                    mac.params.len(),
+                    accepted
+                ),
+            ));
+        }
+        for (slot, arg) in bound.iter_mut().zip(args) {
+            *slot = Some((arg.node.clone(), Some(arg.span.clone())));
+        }
+        for (key, value) in kwargs {
+            match mac.params.iter().position(|p| &p.name == key) {
+                None => {
+                    return Err(self.error_at(
+                        value.span.clone(),
+                        &format!(
+                            "unknown keyword '{}' for macro '{}'; it accepts: {}",
+                            key, name, accepted
+                        ),
+                    ))
+                }
+                Some(i) if bound[i].is_some() => {
+                    return Err(self.error_at(
+                        value.span.clone(),
+                        &format!("macro '{}': '{}' is given more than once", name, key),
+                    ))
+                }
+                Some(i) => bound[i] = Some((value.node.clone(), Some(value.span.clone()))),
+            }
+        }
+
+        // Check each argument against its parameter type and evaluate it in
+        // the caller's scope.
+        let mut values: Vec<(String, u64, Option<f64>)> = Vec::new();
+        // `string` arguments, and `number` arguments that are not a plain
+        // name, are substituted into the body as literals, as if written
+        // there.
+        let mut inlined: HashMap<String, ast::Expr> = HashMap::new();
+        for (param, slot) in mac.params.iter().zip(bound) {
+            let (arg, span) = match slot {
+                Some(bound) => bound,
+                None => match &param.default {
+                    Some(default) => (macro_value_expr(default), None),
+                    None => {
+                        return Err(SigcError::Type(format!(
+                            "macro '{}': missing argument '{}' (it has no default)",
+                            name, param.name
+                        )))
+                    }
+                },
+            };
+            let type_error = |this: &Self, expected: &str| {
+                let msg = format!(
+                    "macro '{}': parameter '{}' expects {}",
+                    name, param.name, expected
+                );
+                match &span {
+                    Some(span) => this.error_at(span.clone(), &msg),
+                    None => SigcError::Type(format!("{} (its default does not)", msg)),
+                }
+            };
+            match param.kind {
+                ast::MacroParamKind::Expr => {
+                    if matches!(arg, ast::Expr::String(_)) {
+                        return Err(type_error(self, "an expression, not a string"));
+                    }
+                }
+                ast::MacroParamKind::Number => {
+                    let Some(value) = self.eval_const(&arg) else {
+                        return Err(type_error(
+                            self,
+                            "a number: a numeric literal, a name from `params:`, or \
+                             arithmetic on them",
+                        ));
+                    };
+                    if !matches!(arg, ast::Expr::Ident(_)) {
+                        inlined.insert(param.name.clone(), ast::Expr::Number(value));
+                        continue;
+                    }
+                }
+                ast::MacroParamKind::Ident => {
+                    if !matches!(arg, ast::Expr::Ident(_)) {
+                        return Err(type_error(self, "a plain name (an identifier)"));
+                    }
+                }
+                ast::MacroParamKind::String => {
+                    if !matches!(arg, ast::Expr::String(_)) {
+                        return Err(type_error(self, "a string literal"));
+                    }
+                    inlined.insert(param.name.clone(), arg);
+                    continue;
+                }
+            }
+            let id = self.lower_expr(&arg)?;
+            values.push((param.name.clone(), id, self.eval_const(&arg)));
+        }
+
+        // Lower the body in its own scope, then restore the caller's.
+        let saved_symbols = self.symbols.clone();
+        let saved_consts = self.consts.clone();
+        for (param, id, value) in values {
+            self.symbols.insert(param.clone(), id);
+            match value {
+                Some(v) => self.consts.insert(param, v),
+                None => self.consts.remove(&param),
+            };
+        }
+        self.macro_stack.push(name.to_string());
+        for param in inlined.keys() {
+            self.symbols.remove(param);
+            self.consts.remove(param);
+        }
+        let result = self.lower_macro_body(name, mac, inlined);
+        self.macro_stack.pop();
+        self.symbols = saved_symbols;
+        self.consts = saved_consts;
+
+        result.map_err(|e| match e {
+            SigcError::Type(msg) if !msg.starts_with("in macro ") => {
+                SigcError::Type(format!("in macro '{}': {}", name, msg))
+            }
+            other => other,
+        })
+    }
+
+    /// Lower a macro body whose parameters are already bound: each `let` in
+    /// order, then the final `emit`, whose node id is returned.
+    fn lower_macro_body(
+        &mut self,
+        name: &str,
+        mac: &UserMacro,
+        mut inlined: HashMap<String, ast::Expr>,
+    ) -> Result<u64> {
+        for (i, stmt) in mac.body.iter().enumerate() {
+            match &stmt.node {
+                ast::MacroStatement::Let { name: var, value } => {
+                    let value = self.substitute_expr(value, &inlined);
+                    let id = self.lower_expr(&value)?;
+                    self.symbols.insert(var.clone(), id);
+                    match self.eval_const(&value) {
+                        Some(v) => self.consts.insert(var.clone(), v),
+                        None => self.consts.remove(var),
+                    };
+                    inlined.remove(var);
+                }
+                ast::MacroStatement::Emit(expr) => {
+                    if let Some(next) = mac.body.get(i + 1) {
+                        return Err(self.error_at(
+                            next.span.clone(),
+                            &format!("macro '{}': `emit` must be its last statement", name),
+                        ));
+                    }
+                    let expr = self.substitute_expr(expr, &inlined);
+                    return self.lower_expr(&expr);
+                }
+            }
+        }
+        Err(SigcError::Type(format!(
+            "macro '{}' has no `emit`; its last statement must be `emit <expression>`",
+            name
+        )))
+    }
+
     /// Substitute parameters in a user-defined function body
     fn substitute_params(
         &self,
@@ -1271,5 +1488,222 @@ impl IrLowering {
             // Literals don't need substitution
             _ => expr.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MACRO: &str = "macro momentum_signal(px: expr, lookback: number = 20):
+  let r = ret(px, lookback)
+  let normalized = zscore(r)
+  emit normalized
+
+";
+
+    fn program(macros: &str, signal: &str) -> String {
+        format!(
+            "data:\n  prices: load csv from \"prices.csv\"\n\nparams:\n  lb = 30\n\n{}signal main:\n{}\n",
+            macros, signal
+        )
+    }
+
+    fn compile(source: &str) -> Result<Ir> {
+        Compiler::new().compile(source)
+    }
+
+    /// The operators of the IR, in node order: the graph a program lowers to.
+    fn ops(ir: &Ir) -> Vec<Operator> {
+        ir.nodes.iter().map(|n| n.operator.clone()).collect()
+    }
+
+    fn output_op(ir: &Ir) -> Operator {
+        let id = ir.outputs[0];
+        ir.nodes
+            .iter()
+            .find(|n| n.id == id)
+            .unwrap()
+            .operator
+            .clone()
+    }
+
+    fn err(source: &str) -> String {
+        match compile(source) {
+            Ok(_) => panic!("expected a compile error"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    #[test]
+    fn macro_expands_like_the_inline_computation() {
+        let ir = compile(&program(MACRO, "  emit momentum_signal(prices, 60)")).unwrap();
+        let inline = compile(&program("", "  emit zscore(ret(prices, 60))")).unwrap();
+        assert_eq!(format!("{:?}", ops(&ir)), format!("{:?}", ops(&inline)));
+        assert!(matches!(output_op(&ir), Operator::Zscore));
+        assert!(ops(&ir)
+            .iter()
+            .any(|op| matches!(op, Operator::Ret { periods: 60 })));
+    }
+
+    #[test]
+    fn macro_default_applies_when_argument_omitted() {
+        let ir = compile(&program(MACRO, "  emit momentum_signal(prices)")).unwrap();
+        assert!(ops(&ir)
+            .iter()
+            .any(|op| matches!(op, Operator::Ret { periods: 20 })));
+    }
+
+    #[test]
+    fn macro_takes_keywords_params_and_signal_locals() {
+        let ir = compile(&program(
+            MACRO,
+            "  emit momentum_signal(prices, lookback=lb)",
+        ))
+        .unwrap();
+        assert!(ops(&ir)
+            .iter()
+            .any(|op| matches!(op, Operator::Ret { periods: 30 })));
+
+        let ir = compile(&program(
+            MACRO,
+            "  w = 7\n  x = momentum_signal(px=prices, lookback=w + 1)\n  emit x",
+        ))
+        .unwrap();
+        assert!(ops(&ir)
+            .iter()
+            .any(|op| matches!(op, Operator::Ret { periods: 8 })));
+    }
+
+    #[test]
+    fn macro_locals_do_not_leak_or_capture() {
+        // `r` inside the macro is local: the caller's `r` is unchanged and
+        // the macro's `r` is not visible afterwards.
+        let ir = compile(&program(
+            MACRO,
+            "  r = prices * 2\n  m = momentum_signal(r, 5)\n  emit r",
+        ))
+        .unwrap();
+        assert!(matches!(output_op(&ir), Operator::Mul));
+
+        let e = err(&program(
+            MACRO,
+            "  m = momentum_signal(prices)\n  emit normalized",
+        ));
+        assert!(e.contains("Undefined identifier: 'normalized'"), "{}", e);
+    }
+
+    #[test]
+    fn macros_compose_with_macros_and_functions() {
+        let defs = "macro clean(x: expr, p: number = 0.01):
+  emit winsor(zscore(x), p=p)
+
+macro vol_adj(x: expr, window: number = 60):
+  let vol = rolling_std(ret(x, 1), window)
+  emit clean(x / vol)
+
+fn double(x):
+  x * 2
+
+";
+        let ir = compile(&program(defs, "  emit double(vol_adj(prices, 10))")).unwrap();
+        let inline = compile(&program(
+            "",
+            "  emit winsor(zscore(prices / rolling_std(ret(prices, 1), 10)), p=0.01) * 2",
+        ))
+        .unwrap();
+        assert_eq!(format!("{:?}", ops(&ir)), format!("{:?}", ops(&inline)));
+    }
+
+    #[test]
+    fn macro_ident_and_string_params() {
+        let defs = "macro scaled(col: ident, k: number = 3, label: string = \"x\"):
+  emit col * k
+
+";
+        let ir = compile(&program(defs, "  emit scaled(prices)")).unwrap();
+        assert!(matches!(output_op(&ir), Operator::Mul));
+
+        let e = err(&program(defs, "  emit scaled(ret(prices, 1))"));
+        assert!(
+            e.contains("macro 'scaled': parameter 'col' expects a plain name"),
+            "{}",
+            e
+        );
+
+        let e = err(&program(defs, "  emit scaled(prices, label=5)"));
+        assert!(
+            e.contains("macro 'scaled': parameter 'label' expects a string"),
+            "{}",
+            e
+        );
+    }
+
+    #[test]
+    fn macro_wrong_argument_type_names_macro_and_parameter() {
+        let e = err(&program(MACRO, "  emit momentum_signal(prices, prices)"));
+        assert!(
+            e.contains("macro 'momentum_signal': parameter 'lookback' expects a number"),
+            "{}",
+            e
+        );
+        let e = err(&program(MACRO, "  emit momentum_signal(\"prices\")"));
+        assert!(
+            e.contains("macro 'momentum_signal': parameter 'px' expects an expression"),
+            "{}",
+            e
+        );
+    }
+
+    #[test]
+    fn macro_argument_errors() {
+        let e = err(&program(MACRO, "  emit momentum_signal(lookback=5)"));
+        assert!(e.contains("missing argument 'px'"), "{}", e);
+        let e = err(&program(MACRO, "  emit momentum_signal(prices, 5, 6)"));
+        assert!(
+            e.contains("too many arguments to macro 'momentum_signal'"),
+            "{}",
+            e
+        );
+        let e = err(&program(MACRO, "  emit momentum_signal(prices, window=5)"));
+        assert!(e.contains("unknown keyword 'window' for macro"), "{}", e);
+        let e = err(&program(
+            MACRO,
+            "  emit momentum_signal(prices, 5, lookback=6)",
+        ));
+        assert!(e.contains("'lookback' is given more than once"), "{}", e);
+    }
+
+    #[test]
+    fn macro_body_errors() {
+        let e = err(&program(
+            "macro bad(x: expr):\n  emit x\n  let y = x\n\n",
+            "  emit bad(prices)",
+        ));
+        assert!(e.contains("`emit` must be its last statement"), "{}", e);
+
+        let e = err(&program(
+            "macro nothing(x: expr):\n  let y = x\n\n",
+            "  emit nothing(prices)",
+        ));
+        assert!(e.contains("macro 'nothing' has no `emit`"), "{}", e);
+
+        let e = err(&program(
+            "macro rec(x: expr):\n  emit rec(x)\n\n",
+            "  emit rec(prices)",
+        ));
+        assert!(e.contains("macro 'rec' calls itself"), "{}", e);
+
+        let e = err(&program(
+            "macro typo(x: expr):\n  emit zscore(y)\n\n",
+            "  emit typo(prices)",
+        ));
+        assert!(e.contains("in macro 'typo'"), "{}", e);
+    }
+
+    #[test]
+    fn macro_look_ahead_is_still_caught() {
+        let e = err(&program(MACRO, "  emit momentum_signal(prices, -5)"));
+        assert!(e.contains("look-ahead bias"), "{}", e);
     }
 }
