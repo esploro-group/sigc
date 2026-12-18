@@ -1334,9 +1334,66 @@ fn macd_output(
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Average True Range (simplified - uses only close prices, treating them as range)
+/// TA-Lib ATR needs a previous close and then `window` valid ranges.
+/// Skip whole bars so high, low and close stay aligned across gaps.
+pub fn atr_hlc(high: &Series, low: &Series, close: &Series, window: usize) -> Result<Series> {
+    let period = ta_lib_period("atr", window, 1)?;
+    let len = close.len();
+    if high.len() != len || low.len() != len {
+        return Err(SigcError::Runtime(
+            "atr: high, low and close must have equal lengths".into(),
+        ));
+    }
+    let cast_error = |e| SigcError::Runtime(format!("Cast failed: {}", e));
+    let high = high.f64().map_err(cast_error)?;
+    let low = low.f64().map_err(cast_error)?;
+    let close = close.f64().map_err(cast_error)?;
+    let mut highs = Vec::with_capacity(len);
+    let mut lows = Vec::with_capacity(len);
+    let mut closes = Vec::with_capacity(len);
+    let mut indices = Vec::with_capacity(len);
+    for (i, ((h, l), c)) in high.into_iter().zip(low).zip(close).enumerate() {
+        if let (Some(h), Some(l), Some(c)) = (h, l, c) {
+            if h.is_finite() && l.is_finite() && c.is_finite() {
+                highs.push(h);
+                lows.push(l);
+                closes.push(c);
+                indices.push(i);
+            }
+        }
+    }
+
+    let mut result = vec![f64::NAN; len];
+    if closes.len() > window {
+        let mut values = vec![0.0; closes.len() - window];
+        let out = ta_lib::Core::new()
+            .atr(
+                0,
+                closes.len() - 1,
+                &highs,
+                &lows,
+                &closes,
+                period,
+                &mut values,
+            )
+            .map_err(|e| ta_lib_error("atr", e))?;
+        if out.beg_idx > indices.len()
+            || out.count > values.len()
+            || out.count > indices.len() - out.beg_idx
+        {
+            return Err(SigcError::Runtime(
+                "atr: TA-Lib returned invalid output bounds".into(),
+            ));
+        }
+        for (&i, &value) in indices[out.beg_idx..].iter().zip(&values[..out.count]) {
+            result[i] = value;
+        }
+    }
+    Ok(Series::new(close.name().clone(), result))
+}
+
+/// Close-only ATR approximation: rolling mean of absolute close changes.
 pub fn atr(series: &Series, window: usize) -> Result<Series> {
-    // Simplified ATR using absolute returns as proxy for true range
     let ca = series
         .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
@@ -1437,6 +1494,77 @@ pub(crate) mod tests {
                 cents as f64 / 100.0
             })
             .collect()
+    }
+
+    #[test]
+    fn test_atr_hlc_matches_ta_lib() {
+        let closes = random_walk(2_000);
+        let highs: Vec<_> = closes.iter().map(|c| c + 0.25).collect();
+        let lows: Vec<_> = closes.iter().map(|c| c - 0.4).collect();
+        let high = Series::new("high".into(), &highs);
+        let low = Series::new("low".into(), &lows);
+        let close = Series::new("close".into(), &closes);
+        for window in [1, 2, 14, 50] {
+            let mut expected = vec![0.0; closes.len()];
+            let out = ta_lib::Core::new()
+                .atr(
+                    0,
+                    closes.len() - 1,
+                    &highs,
+                    &lows,
+                    &closes,
+                    window as i32,
+                    &mut expected,
+                )
+                .unwrap();
+            assert_eq!(out.beg_idx, window);
+            assert_eq!(out.beg_idx + out.count, closes.len());
+            let result = atr_hlc(&high, &low, &close, window).unwrap();
+            let values = result.f64().unwrap();
+            assert_eq!(values.len(), closes.len());
+            assert!(values.into_no_null_iter().take(window).all(f64::is_nan));
+            for (i, want) in (window..).zip(&expected[..out.count]) {
+                let got = values.get(i).unwrap();
+                assert!(
+                    (got - want).abs() < 1e-9,
+                    "atr({window}), index {i}: {got} vs {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_atr_hlc_skips_incomplete_bars() {
+        let high = Series::new("h".into(), [11., f64::NAN, 15., 13., 90., 80., 20.]);
+        let low = Series::new("l".into(), [9., 70., 13., 11., f64::NEG_INFINITY, 70., 18.]);
+        let close = Series::new("c".into(), [10., 75., 14., 12., 85., f64::INFINITY, 19.]);
+        let result = atr_hlc(&high, &low, &close, 2).unwrap();
+        let values = result.f64().unwrap();
+        for i in [0, 1, 2, 4, 5] {
+            assert!(values.get(i).unwrap().is_nan());
+        }
+        // Valid closes 10, 14, 12, 19 give true ranges 5, 3, 8.
+        assert_eq!(values.get(3), Some(4.0));
+        assert_eq!(values.get(6), Some(6.0));
+    }
+
+    #[test]
+    fn test_atr_hlc_short_series_and_invalid_inputs() {
+        let prices = Series::new("px".into(), [1., 2., 3.]);
+        let result = atr_hlc(&prices, &prices, &prices, 3).unwrap();
+        assert!(result.f64().unwrap().into_no_null_iter().all(f64::is_nan));
+        for window in [0, 100_001] {
+            assert!(atr_hlc(&prices, &prices, &prices, window).is_err());
+        }
+        assert!(atr_hlc(&prices.head(Some(2)), &prices, &prices, 1).is_err());
+    }
+
+    #[test]
+    fn test_atr_close_only_uses_mean_absolute_changes() {
+        let prices = Series::new("px".into(), [10., 14., 12., 19.]);
+        let result = atr(&prices, 2).unwrap();
+        let values: Vec<_> = result.f64().unwrap().into_no_null_iter().collect();
+        assert_eq!(values, [0., 2., 3., 4.5]);
     }
 
     #[test]

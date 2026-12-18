@@ -108,13 +108,19 @@ Average True Range.
 atr(high: Panel, low: Panel, close: Panel, n: Scalar) -> Panel
 ```
 
-Measures volatility based on high, low, close prices.
+TA-Lib computes true range as the largest of the high–low spread and the absolute distances from the previous close to the current high and low. It averages the first `n` ranges, then applies Wilder smoothing. The first `n` valid bars return NaN because the first bar has no previous close. A bar with a missing or non-finite price returns NaN and is skipped, preserving the previous valid close.
+
+The window defaults to 14 and accepts integers from 1 to 100,000.
 
 ```sig
 signal example:
   atr_14 = atr(high, low, close, 14)
   emit atr_14
 ```
+
+### `atr(close, n)`
+
+This close-only approximation takes a rolling mean of absolute changes between consecutive closes. It counts the first change as zero and averages the available changes until the window fills. It omits intrabar ranges and uses no Wilder smoothing.
 
 ### ATR-Based Position Sizing
 

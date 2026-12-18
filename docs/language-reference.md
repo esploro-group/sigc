@@ -189,7 +189,8 @@ A setting must be a compile-time constant: a number, a name from `params:`, a si
 |----------|-----------|-------------|
 | `rsi(x, n)` | Series, int → Series | Relative Strength Index |
 | `macd(x, fast, slow, sig)` | Series, int, int, int → Series | MACD |
-| `atr(x, n)` | Series, int → Series | Average True Range, approximated from closes |
+| `atr(high, low, close, n)` | Series, Series, Series, int → Series | TA-Lib Average True Range with Wilder smoothing. The first n valid bars return NaN. Bars with any non-finite price return NaN and are skipped. |
+| `atr(close, n)` | Series, int → Series | Close-only approximation using the rolling mean of absolute close changes |
 | `vwap(p, v)` | Series×2 → Series | Volume-Weighted Avg Price |
 
 ### Math Operators

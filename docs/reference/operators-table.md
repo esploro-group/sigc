@@ -108,7 +108,8 @@ Complete reference of all sigc operators organized by category.
 | `macd` | `macd(x, fast, slow, signal)` | Fast minus slow EMA, both SMA-seeded | `macd(price, 12, 26, 9)` |
 | `macd_signal` | `macd_signal(x, fast, slow, signal)` | SMA-seeded EMA of the MACD line | `macd_signal(price, 12, 26, 9)` |
 | `macd_hist` | `macd_hist(x, fast, slow, signal)` | MACD line minus signal line | `macd_hist(price, 12, 26, 9)` |
-| `atr` | `atr(x, n)` | Average True Range, approximated from closes (absolute changes); high/low inputs are not supported yet | `atr(close, 14)` |
+| `atr` | `atr(high, low, close, n)` | TA-Lib Average True Range with Wilder smoothing. The first n valid bars and bars with any non-finite price return NaN. Invalid bars are skipped. | `atr(high, low, close, 14)` |
+| `atr` | `atr(close, n)` | Close-only approximation using the rolling mean of absolute close changes | `atr(close, 14)` |
 | `vwap` | `vwap(p, v)` | Volume-weighted price | `vwap(price, volume)` |
 
 All three MACD outputs default to periods 12, 26 and 9. They return NaN for
