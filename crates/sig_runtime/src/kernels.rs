@@ -785,7 +785,12 @@ pub fn rolling_max(series: &Series, window: usize) -> Result<Series> {
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Linear decay weighted average
+/// Linearly weighted moving average: within the window the oldest value has
+/// weight 1 and the newest weight `window`.
+///
+/// Before the first full window (the first `window - 1` bars) the `k` values
+/// available get weights `1..=k` and are divided by the sum of those weights,
+/// `k (k + 1) / 2`, so a constant series stays constant during the warm-up.
 pub fn decay_linear(series: &Series, window: usize) -> Result<Series> {
     let f64_series = series
         .cast(&DataType::Float64)
@@ -797,12 +802,13 @@ pub fn decay_linear(series: &Series, window: usize) -> Result<Series> {
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
     let mut result = vec![0.0; values.len()];
 
-    // Weights: 1, 2, 3, ..., window
-    let weight_sum: f64 = (1..=window).map(|i| i as f64).sum();
-
     for i in 0..values.len() {
         let start = i.saturating_sub(window - 1);
         let slice = &values[start..=i];
+        // Weights 1, 2, ..., k for the k values in the window; during the
+        // warm-up k is less than `window`.
+        let k = slice.len() as f64;
+        let weight_sum = k * (k + 1.0) / 2.0;
         let mut weighted_sum = 0.0;
         for (j, &val) in slice.iter().enumerate() {
             weighted_sum += val * (j + 1) as f64;
@@ -1654,6 +1660,77 @@ pub(crate) mod tests {
                 .iter()
                 .zip(&values)
                 .all(|(r, v)| v.is_finite() || r.is_nan()));
+        }
+    }
+
+    /// Linearly weighted average of the last `window` values (oldest weight
+    /// 1, newest weight `window`), or of all of them before the first full
+    /// window, divided by the sum of the weights used.
+    fn decay_linear_written_out(values: &[f64], window: usize) -> Vec<f64> {
+        (0..values.len())
+            .map(|i| {
+                let w = &values[(i + 1).saturating_sub(window)..=i];
+                let weighted: f64 = w.iter().zip(1..).map(|(v, k)| v * k as f64).sum();
+                let weights: f64 = (1..=w.len()).map(|k| k as f64).sum();
+                weighted / weights
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_decay_linear_constant_series_stays_constant() {
+        // A weighted average of a constant is that constant, warm-up included
+        // (#39: this used to start at 10 x 1 / 6 = 1.6667).
+        let ours = kernel_values(decay_linear, &[10.0; 5], 3);
+        assert_eq!(ours, vec![10.0; 5]);
+    }
+
+    #[test]
+    fn test_decay_linear_warm_up_and_full_window_values() {
+        let ours = kernel_values(decay_linear, &[1.0, 2.0, 3.0, 4.0], 3);
+        let want = [
+            1.0,                                       // 1 x 1 / 1
+            (1.0 * 1.0 + 2.0 * 2.0) / 3.0,             // (1 + 4) / 3 = 5/3
+            (1.0 * 1.0 + 2.0 * 2.0 + 3.0 * 3.0) / 6.0, // (1 + 4 + 9) / 6 = 14/6
+            (2.0 * 1.0 + 3.0 * 2.0 + 4.0 * 3.0) / 6.0, // (2 + 6 + 12) / 6 = 20/6
+        ];
+        for (i, (a, b)) in ours.iter().zip(&want).enumerate() {
+            assert!((a - b).abs() <= 1e-12, "index {i}: {a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn test_decay_linear_matches_definition() {
+        let walk = random_walk(2_000);
+        for values in [&CHARTSCHOOL_CLOSES[..], &walk[..]] {
+            for window in [1usize, 2, 5, 20, 30, 40] {
+                let ours = kernel_values(decay_linear, values, window);
+                let want = decay_linear_written_out(values, window);
+                for (i, (a, b)) in ours.iter().zip(&want).enumerate() {
+                    assert!(
+                        (a - b).abs() <= 1e-12 * b.abs(),
+                        "window {window}, index {i}: {a} vs {b}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_decay_linear_full_window_values_unchanged() {
+        // From the first full window on, the weight sum was already
+        // window (window + 1) / 2; only the warm-up changes.
+        let walk = random_walk(200);
+        let window = 10;
+        let full = (window * (window + 1) / 2) as f64;
+        let ours = kernel_values(decay_linear, &walk, window);
+        for i in (window - 1)..walk.len() {
+            let w = &walk[i + 1 - window..=i];
+            let before: f64 = w.iter().zip(1..).map(|(v, k)| v * k as f64).sum::<f64>() / full;
+            assert!(
+                (ours[i] - before).abs() <= 1e-12 * before.abs(),
+                "index {i}"
+            );
         }
     }
 
