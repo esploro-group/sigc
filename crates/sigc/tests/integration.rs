@@ -875,3 +875,81 @@ fn test_corporate_actions() {
     assert_eq!(mapper.get_current("META"), "META");
     assert_eq!(mapper.get_at_date("META", "2022-01-01"), "FB");
 }
+
+/// The documented `momentum_signal` macro (issue #26) compiles, runs, and
+/// gives the same results as the computation written inline.
+#[test]
+fn test_user_macro_matches_inline() {
+    let program = |defs: &str, signal: &str| {
+        format!(
+            r#"
+data:
+  prices: load csv from "../../docs/examples/data/sample_prices.csv"
+
+{defs}signal mom:
+  emit {signal}
+
+portfolio main:
+  weights = rank(mom).long_short(top=0.2, bottom=0.2)
+  backtest from 2024-01-01 to 2024-12-31
+"#
+        )
+    };
+    let defs = r#"macro momentum_signal(px: expr, lookback: number = 20):
+  let r = ret(px, lookback)
+  let normalized = zscore(r)
+  emit normalized
+
+"#;
+    let compiler = sig_compiler::Compiler::new();
+    let cases = [
+        ("momentum_signal(prices, 10)", "zscore(ret(prices, 10))"),
+        ("momentum_signal(prices)", "zscore(ret(prices, 20))"),
+    ];
+    for (call, inline) in cases {
+        let macro_ir = compiler.compile(&program(defs, call)).unwrap();
+        let inline_ir = compiler.compile(&program("", inline)).unwrap();
+
+        // Same values node by node on the engine...
+        let mut inputs: HashMap<String, polars::prelude::Series> = HashMap::new();
+        let prices: Vec<f64> = (0..100)
+            .map(|i| 100.0 + (i as f64 * 0.7).sin() * 5.0 + i as f64 * 0.1)
+            .collect();
+        inputs.insert(
+            "prices".to_string(),
+            polars::prelude::Series::new("prices".into(), prices),
+        );
+        let a = sig_runtime::Engine::new()
+            .execute(&macro_ir, &inputs)
+            .unwrap();
+        let b = sig_runtime::Engine::new()
+            .execute(&inline_ir, &inputs)
+            .unwrap();
+        assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(&b) {
+            assert!(x.equals_missing(y), "{call} differs from {inline}");
+        }
+
+        // ...and the same backtest on the sample panel.
+        let ra = sig_runtime::Runtime::new().run_ir(&macro_ir).unwrap();
+        let rb = sig_runtime::Runtime::new().run_ir(&inline_ir).unwrap();
+        assert_eq!(
+            ra.metrics.total_return.to_bits(),
+            rb.metrics.total_return.to_bits(),
+            "{call} differs from {inline}"
+        );
+        assert_eq!(
+            ra.metrics.sharpe_ratio.to_bits(),
+            rb.metrics.sharpe_ratio.to_bits()
+        );
+    }
+
+    let err = compiler
+        .compile(&program(defs, "momentum_signal(prices, prices)"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("macro 'momentum_signal': parameter 'lookback' expects a number"),
+        "{err}"
+    );
+}

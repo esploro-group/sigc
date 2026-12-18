@@ -36,7 +36,7 @@ portfolio main:
 - Operator settings bind by position, then keyword (`ret(prices, 10)` equals `ret(prices, periods=10)`), and must be constants: numbers, `params:` names, or arithmetic on them. An unknown keyword such as `period=` is an error.
 - At most one `portfolio`. `weights` must be `<signal>.long_short(top, bottom)`. Costs, `rebal=` and `benchmark=` are not supported yet and are compile errors; do not add them.
 - `backtest from A to B` is optional. Inside a research session with a holdout, omit it (or end it before the holdout).
-- Known gaps: user-defined `macro`s are parsed but not expanded (sigc issue #26), so use `fn` or inline the expression.
+- A `macro` binds its arguments like an operator: by position, then keyword, with defaults for the rest. `number` arguments must be constants. Its `let` names stay inside it, and it must end with `emit`.
 
 ## Look-ahead rules
 

@@ -46,7 +46,7 @@ Most signal research lives in notebooks, where a misaligned index or a `shift(-1
 sigc is pre-release. The compiler, the look-ahead check, the backtester, the CLI, the MCP server, the language server and the rigor statistics work and are tested. The backtester evaluates signals on a dates x assets panel: cross-sectional operators work across the assets of each date, results do not depend on the column order of the data files, and every `data:` source is loaded and used as of each date. The rules are in the [backtesting docs](documentation/docs/backtesting/index.md#how-a-backtest-is-computed). What is not there yet:
 
 - The `portfolio` block supports `<signal>.long_short(top, bottom)` rebalanced every bar, with no transaction costs. Costs, rebalancing schedules and benchmarks are compile errors until they are implemented ([#29](https://github.com/esploro-group/sigc/issues/29)).
-- Secondary data sources are aligned by their `date` column; there is no separate availability date for fundamentals yet ([#28](https://github.com/esploro-group/sigc/issues/28)). User-defined macros are parsed but not expanded ([#26](https://github.com/esploro-group/sigc/issues/26)).
+- Secondary data sources are aligned by their `date` column; there is no separate availability date for fundamentals yet ([#28](https://github.com/esploro-group/sigc/issues/28)).
 - The bundled sample data (5 tickers, 105 days) exercises the toolchain; a backtest on it says nothing about a strategy.
 - There are no releases yet. Build from source as below. `install.sh` does not work until there is a release ([#6](https://github.com/esploro-group/sigc/issues/6)), and `sigc` 0.1.0 on crates.io is older than this repository ([#7](https://github.com/esploro-group/sigc/issues/7)).
 
