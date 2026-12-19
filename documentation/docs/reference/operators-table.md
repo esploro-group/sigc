@@ -100,7 +100,8 @@ Complete reference of all sigc operators.
 | `macd(x, fast, slow, signal)` | `macd(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -> Panel` | Fast minus slow EMA, both SMA-seeded |
 | `macd_signal(x, fast, slow, signal)` | `macd_signal(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -> Panel` | SMA-seeded EMA of the MACD line |
 | `macd_hist(x, fast, slow, signal)` | `macd_hist(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -> Panel` | MACD line minus signal line |
-| `atr(high, low, close, n)` | `atr(high: Panel, low: Panel, close: Panel, n: Scalar) -> Panel` | Average True Range |
+| `atr(high, low, close, n)` | `atr(high: Panel, low: Panel, close: Panel, n: Scalar) -> Panel` | TA-Lib Average True Range with Wilder smoothing. The first n valid bars return NaN. Bars with any non-finite price return NaN and are skipped. |
+| `atr(close, n)` | `atr(close: Panel, n: Scalar) -> Panel` | Close-only approximation using the rolling mean of absolute close changes |
 | `vwap(price, volume)` | `vwap(price: Panel, volume: Panel) -> Panel` | Volume-weighted avg price |
 
 ## Portfolio Operators

@@ -606,10 +606,12 @@ impl Engine {
                 }
                 kernels::macd_hist(&inputs[0], *fast, *slow, *signal)
             }
+            Operator::AtrHlc { window } => {
+                check_inputs("Atr", node.id, &inputs, 3)?;
+                kernels::atr_hlc(&inputs[0], &inputs[1], &inputs[2], *window)
+            }
             Operator::Atr { window } => {
-                if inputs.is_empty() {
-                    return Err(SigcError::Runtime("Atr requires 1 input".into()));
-                }
+                check_inputs("Atr", node.id, &inputs, 1)?;
                 kernels::atr(&inputs[0], *window)
             }
             Operator::Vwap => {

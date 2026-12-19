@@ -196,7 +196,7 @@ struct BuiltinSignature {
     settings: &'static [&'static str],
 }
 
-fn builtin_signature(func: &str) -> Option<BuiltinSignature> {
+fn builtin_signature(func: &str, positional: usize) -> Option<BuiltinSignature> {
     let sig = |data: usize, settings: &'static [&'static str]| {
         Some(BuiltinSignature {
             data: Some(data),
@@ -230,7 +230,8 @@ fn builtin_signature(func: &str) -> Option<BuiltinSignature> {
         "quantile" => sig(1, &["q"]),
         "bucket" | "ntile" => sig(1, &["n"]),
         "macd" | "macd_signal" | "macd_hist" => sig(1, &["fast", "slow", "signal"]),
-        // The runtime approximates the true range from one close series.
+        // Both ATR forms accept an optional trailing window.
+        "atr" if positional >= 3 => sig(3, &["window"]),
         "atr" => sig(1, &["window"]),
         _ => None,
     }
@@ -648,9 +649,9 @@ impl IrLowering {
                     return self.expand_macro(func, &user_macro, args, kwargs);
                 }
 
-                let Some(sig) = builtin_signature(func) else {
+                let Some(sig) = builtin_signature(func, args.len()) else {
                     // Unknown function: report it with suggestions.
-                    return self.func_to_operator(func, &Settings::new()).map(|_| 0);
+                    return self.func_to_operator(func, 0, &Settings::new()).map(|_| 0);
                 };
                 // `neutralize(x, by=groups)`: the group series is a data
                 // input, not a setting.
@@ -685,7 +686,7 @@ impl IrLowering {
                     .collect::<Result<_>>()?;
 
                 let id = self.alloc_id();
-                let operator = self.func_to_operator(func, &settings)?;
+                let operator = self.func_to_operator(func, n_data, &settings)?;
 
                 self.push_node(id, operator, arg_ids);
 
@@ -716,7 +717,7 @@ impl IrLowering {
         }
     }
 
-    fn func_to_operator(&self, func: &str, kwargs: &Settings) -> Result<Operator> {
+    fn func_to_operator(&self, func: &str, n_data: usize, kwargs: &Settings) -> Result<Operator> {
         match func {
             // Arithmetic
             "abs" => Ok(Operator::Abs),
@@ -885,6 +886,10 @@ impl IrLowering {
                     "macd_hist" => Operator::MacdHist { fast, slow, signal },
                     _ => Operator::Macd { fast, slow, signal },
                 })
+            }
+            "atr" if n_data == 3 => {
+                let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 14)?;
+                Ok(Operator::AtrHlc { window })
             }
             "atr" => {
                 let window = self.get_window_kwarg(func, kwargs, "window", 14)?;

@@ -181,7 +181,8 @@ signal composed:
 |----------|--------|-------------|
 | `rsi` | `rsi(x, n)` | RSI |
 | `macd` | `macd(x, f, s, sig)` | MACD |
-| `atr` | `atr(h, l, c, n)` | ATR |
+| `atr` | `atr(high, low, close, n)` | TA-Lib Average True Range |
+| `atr` | `atr(close, n)` | Close-only approximation using mean absolute close changes |
 | `vwap` | `vwap(p, v)` | VWAP |
 
 ### Portfolio

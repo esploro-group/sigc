@@ -273,6 +273,9 @@ pub enum Operator {
         slow: usize,
         signal: usize,
     },
+    AtrHlc {
+        window: usize,
+    },
 }
 
 /// A node in the intermediate representation
@@ -1127,6 +1130,13 @@ impl Operator {
             },
 
             Operator::Atr { .. } => OpSignature {
+                arity: Exact(1),
+                input_types: vec![TR::Numeric],
+                output_type: OT::OutTimeSeries,
+                description: "Close-only ATR approximation (mean absolute change)",
+            },
+
+            Operator::AtrHlc { .. } => OpSignature {
                 arity: Exact(3),
                 input_types: vec![TR::Numeric, TR::Numeric, TR::Numeric],
                 output_type: OT::OutTimeSeries,
@@ -1259,7 +1269,7 @@ impl Operator {
             Operator::Macd { .. } => "macd",
             Operator::MacdSignal { .. } => "macd_signal",
             Operator::MacdHist { .. } => "macd_hist",
-            Operator::Atr { .. } => "atr",
+            Operator::Atr { .. } | Operator::AtrHlc { .. } => "atr",
             Operator::Vwap => "vwap",
         }
     }

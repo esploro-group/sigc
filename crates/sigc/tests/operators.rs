@@ -308,6 +308,58 @@ fn test_op_rsi() {
 }
 
 #[test]
+fn test_atr_forms_compile_and_execute() {
+    use polars::prelude::{NamedFrom, Series};
+    use sig_types::Operator;
+    use std::collections::HashMap;
+
+    let inputs = HashMap::from([
+        ("high".into(), Series::new("high".into(), [11., 15., 13.])),
+        ("low".into(), Series::new("low".into(), [9., 13., 11.])),
+        ("close".into(), Series::new("close".into(), [10., 14., 12.])),
+    ]);
+    for (call, op, expected) in [
+        (
+            "atr(high, low, close, n)",
+            Operator::AtrHlc { window: 2 },
+            4.0,
+        ),
+        (
+            "atr(high, low, close, window=2)",
+            Operator::AtrHlc { window: 2 },
+            4.0,
+        ),
+        ("atr(close, n)", Operator::Atr { window: 2 }, 3.0),
+    ] {
+        let source = format!(
+            r#"data:
+  high: load csv from "h.csv"
+  low: load csv from "l.csv"
+  close: load csv from "c.csv"
+params:
+  n = 2
+signal test:
+  emit {call}
+"#
+        );
+        let ir = sig_compiler::Compiler::new().compile(&source).unwrap();
+        let node = ir.nodes.iter().find(|node| node.operator == op).unwrap();
+        op.check_arity(node.inputs.len()).unwrap();
+        let outputs = sig_runtime::Engine::new().execute(&ir, &inputs).unwrap();
+        assert_eq!(outputs[0].f64().unwrap().get(2), Some(expected), "{call}");
+    }
+}
+
+#[test]
+fn test_atr_hlc_window_limits() {
+    for window in [0, 100_001] {
+        assert!(compile_signal(&format!("  result = atr(px, px, px, {window})")).is_err());
+    }
+    test_operator_compiles("  result = atr(px, px, px)");
+    test_operator_compiles("  result = atr(px, px, px, 100000)");
+}
+
+#[test]
 fn test_op_macd() {
     test_operator_compiles("  result = macd(px, 12, 26, 9)");
     test_operator_compiles("  result = macd_signal(px, fast=5, slow=10, signal=3)");
