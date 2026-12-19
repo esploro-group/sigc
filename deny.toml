@@ -9,74 +9,24 @@
 unmaintained = "workspace"
 yanked = "warn"
 
-# Every entry below is a current advisory against Cargo.lock that this repository has
-# not fixed yet, with the release that fixes it. They are listed rather than ignored
-# silently so that the exceptions show up in review, and they should be removed as the
-# dependency tree is updated: any advisory not listed here fails the job.
+# Every entry below is a current advisory against Cargo.lock that has no fix reachable
+# with a semver-compatible `cargo update`: each needs a major-version change or has no
+# fixed release at all. They are listed rather than ignored silently so that the
+# exceptions show up in review, and they should be removed as the dependency tree is
+# updated: any advisory not listed here fails the job.
 ignore = [
-    # anyhow 1.0.100
-    { id = "RUSTSEC-2026-0190", reason = "patched in 1.0.103, within the anyhow 1.0 requirement" },
-    # bytes 1.11.0
-    { id = "RUSTSEC-2026-0007", reason = "patched in 1.11.1" },
     # chrono 0.4.39
     { id = "RUSTSEC-2026-0543", reason = "unmaintained at every version; moving off chrono is a separate change" },
-    # crossbeam-epoch 0.9.18
-    { id = "RUSTSEC-2026-0204", reason = "patched in 0.9.20" },
     # fast-float 0.2.0
     { id = "RUSTSEC-2025-0003", reason = "no fixed release; reached via polars-arrow" },
-    # h2 0.4.12
-    { id = "RUSTSEC-2026-0258", reason = "patched in 0.4.16" },
-    # openssl 0.10.75
-    { id = "RUSTSEC-2026-0463", reason = "patched in 0.10.80" },
-    { id = "RUSTSEC-2026-0473", reason = "patched in 0.10.80" },
-    { id = "RUSTSEC-2026-0474", reason = "patched in 0.10.80" },
-    { id = "RUSTSEC-2026-0475", reason = "patched in 0.10.80" },
-    { id = "RUSTSEC-2026-0476", reason = "patched in 0.10.80" },
-    { id = "RUSTSEC-2026-0477", reason = "patched in 0.10.80" },
-    { id = "RUSTSEC-2026-0478", reason = "patched in 0.10.80" },
-    { id = "RUSTSEC-2026-0479", reason = "patched in 0.10.80" },
-    # postgres-protocol 0.6.9
-    { id = "RUSTSEC-2026-0179", reason = "patched in 0.6.12" },
-    { id = "RUSTSEC-2026-0180", reason = "patched in 0.6.12" },
     # pyo3 0.21.2
     { id = "RUSTSEC-2025-0020", reason = "needs PyO3 0.24.1+; 0.21 is the last release for Python 3.9-3.12" },
     { id = "RUSTSEC-2026-0177", reason = "needs PyO3 0.24.1+; 0.21 is the last release for Python 3.9-3.12" },
     # quick-xml 0.37.5
     { id = "RUSTSEC-2026-0194", reason = "needs 0.41.0, a break for the object_store that pulls it in" },
     { id = "RUSTSEC-2026-0195", reason = "needs 0.41.0, a break for the object_store that pulls it in" },
-    # rand 0.8.5
-    { id = "RUSTSEC-2026-0097", reason = "patched in 0.8.6" },
-    # rkyv 0.7.45
-    { id = "RUSTSEC-2026-0001", reason = "patched in 0.7.46" },
+    # rkyv 0.7.46
     { id = "RUSTSEC-2026-0235", reason = "needs rkyv 0.8.17, the rkyv 0.8 API break" },
-    # rustls 0.23.35
-    { id = "RUSTSEC-2026-0285", reason = "patched in 0.23.46" },
-    { id = "RUSTSEC-2026-0346", reason = "patched in 0.23.46" },
-    { id = "RUSTSEC-2026-0348", reason = "patched in 0.23.46" },
-    { id = "RUSTSEC-2026-0349", reason = "patched in 0.23.46" },
-    # rustls-webpki 0.103.8
-    { id = "RUSTSEC-2026-0049", reason = "patched in 0.103.16" },
-    { id = "RUSTSEC-2026-0098", reason = "patched in 0.103.16" },
-    { id = "RUSTSEC-2026-0099", reason = "patched in 0.103.16" },
-    { id = "RUSTSEC-2026-0104", reason = "patched in 0.103.16" },
-    { id = "RUSTSEC-2026-0382", reason = "patched in 0.103.16" },
-    # serde_json 1.0.145
-    { id = "RUSTSEC-2026-0649", reason = "patched in 1.0.157" },
-    { id = "RUSTSEC-2026-0650", reason = "patched in 1.0.157" },
-    { id = "RUSTSEC-2026-0659", reason = "patched in 1.0.157" },
-    # tokio 1.48.0
-    { id = "RUSTSEC-2026-0386", reason = "patched in 1.51.6" },
-    # tokio-postgres 0.7.15
-    { id = "RUSTSEC-2026-0178", reason = "patched in 0.7.18" },
-    # url 2.5.7
-    { id = "RUSTSEC-2026-0592", reason = "patched in 2.5.9" },
-    # zstd 0.13.3
-    { id = "RUSTSEC-2026-0391", reason = "patched in 0.13.4" },
-    # zstd-safe 7.2.4
-    { id = "RUSTSEC-2026-0398", reason = "patched in 7.4.0" },
-    { id = "RUSTSEC-2026-0403", reason = "patched in 7.4.0" },
-    # zstd-sys 2.0.16+zstd.1.5.7
-    { id = "RUSTSEC-2026-0410", reason = "patched in 2.1.2" },
 ]
 
 [licenses]
