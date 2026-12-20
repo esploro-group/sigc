@@ -785,12 +785,13 @@ pub fn rolling_max(series: &Series, window: usize) -> Result<Series> {
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Linearly weighted moving average: within the window the oldest value has
-/// weight 1 and the newest weight `window`.
+/// Linearly weighted moving average: TA-Lib's WMA from the first full window
+/// on (oldest weight 1, newest weight `window`), and the same linear weights
+/// `1..=k` divided by `k (k + 1) / 2` before it so a constant series stays
+/// constant during the warm-up.
 ///
-/// Before the first full window (the first `window - 1` bars) the `k` values
-/// available get weights `1..=k` and are divided by the sum of those weights,
-/// `k (k + 1) / 2`, so a constant series stays constant during the warm-up.
+/// A non-finite value is skipped: its output is NaN and the windows after it
+/// hold the last `window` finite values. `window` must be 1 to 100,000.
 pub fn decay_linear(series: &Series, window: usize) -> Result<Series> {
     let f64_series = series
         .cast(&DataType::Float64)
@@ -800,21 +801,28 @@ pub fn decay_linear(series: &Series, window: usize) -> Result<Series> {
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
-    let mut result = vec![0.0; values.len()];
-
-    for i in 0..values.len() {
-        let start = i.saturating_sub(window - 1);
-        let slice = &values[start..=i];
-        // Weights 1, 2, ..., k for the k values in the window; during the
-        // warm-up k is less than `window`.
-        let k = slice.len() as f64;
-        let weight_sum = k * (k + 1.0) / 2.0;
-        let mut weighted_sum = 0.0;
-        for (j, &val) in slice.iter().enumerate() {
-            weighted_sum += val * (j + 1) as f64;
+    let period = ta_lib_period("decay_linear", window, 1)?;
+    let result = skip_non_finite(&values, |finite| {
+        if window == 1 {
+            return Ok(finite.to_vec());
         }
-        result[i] = weighted_sum / weight_sum;
-    }
+        let warm_up = finite.len().min(window - 1);
+        let mut out = Vec::with_capacity(finite.len());
+        let mut weighted_sum = 0.0;
+        for (i, &val) in finite[..warm_up].iter().enumerate() {
+            let k = (i + 1) as f64;
+            weighted_sum += val * k;
+            let weight_sum = k * (k + 1.0) / 2.0;
+            out.push(weighted_sum / weight_sum);
+        }
+        out.resize(finite.len(), 0.0);
+        if finite.len() >= window {
+            ta_lib::Core::new()
+                .wma(0, finite.len() - 1, finite, period, &mut out[window - 1..])
+                .map_err(|e| ta_lib_error("decay_linear", e))?;
+        }
+        Ok(out)
+    })?;
 
     Ok(Series::new(series.name().clone(), result))
 }
@@ -1859,6 +1867,22 @@ pub(crate) mod tests {
                 (ours[i] - before).abs() <= 1e-12 * before.abs(),
                 "index {i}"
             );
+        }
+    }
+
+    #[test]
+    fn test_decay_linear_skips_non_finite_values() {
+        assert_skips_non_finite(|v| kernel_values(decay_linear, v, 14));
+    }
+
+    #[test]
+    fn test_decay_linear_window_outside_ta_lib_range_is_an_error() {
+        let s = Series::new("px".into(), vec![1.0; 10]);
+        for window in [0, 100_001] {
+            assert!(decay_linear(&s, window).is_err(), "window {window}");
+        }
+        for window in [1, 100_000] {
+            assert!(decay_linear(&s, window).is_ok(), "window {window}");
         }
     }
 
