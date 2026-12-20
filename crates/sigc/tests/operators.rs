@@ -801,6 +801,17 @@ fn test_rolling_std_window_above_100000_rejected() {
 }
 
 #[test]
+fn test_decay_linear_window_above_100000_rejected() {
+    let msg = compile_signal("  result = decay_linear(px, window=100001)").unwrap_err();
+    assert!(
+        msg.contains("decay_linear") && msg.contains("at most 100000"),
+        "{}",
+        msg
+    );
+    assert!(compile_signal("  result = decay_linear(px, window=100000)").is_ok());
+}
+
+#[test]
 fn test_ema_span_above_100000_rejected() {
     let msg = compile_signal("  result = ema(px, span=100001)").unwrap_err();
     assert!(

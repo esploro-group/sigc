@@ -805,7 +805,7 @@ impl IrLowering {
                 Ok(Operator::RollingMax { window })
             }
             "decay_linear" => {
-                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
+                let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::DecayLinear { window })
             }
             "ema" => {
