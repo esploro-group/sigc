@@ -122,6 +122,14 @@ The built site in `documentation/site/` is committed. If you change pages
 under `documentation/docs/`, rebuild it with
 `mkdocs build -f documentation/mkdocs.yml` and commit the result.
 
+## Credit, and getting hired
+
+- Every merged pull request puts you on this project's contributor wall and the [org wall](https://github.com/esploro-group), and you are credited by GitHub handle in the release notes.
+- An [`integration` issue](https://github.com/search?q=org%3Aesploro-group+is%3Aissue+is%3Aopen+label%3Aintegration&type=issues) credits you on the walls of both projects it connects, and a no-code [`listing` issue](https://github.com/search?q=org%3Aesploro-group+is%3Aissue+is%3Aopen+label%3Alisting&type=issues) credits you once the list merges your entry. See [ways to contribute](https://github.com/esploro-group/.github/blob/main/notes/contributing-paths.md).
+- Once you have a merged contribution, a complete GitHub profile and your own profile picture, add yourself to **[Esploro talent](https://github.com/esploro-group/talent)**, the hub where organisations find people for the new era of financial work. Your page links your merged pull requests as proof of work.
+
+Contributions stay volunteer. Esploro doesn't broker work or take fees; organisations contact you directly.
+
 ## Licence
 
 By contributing you agree that your contributions are dual-licensed under the
