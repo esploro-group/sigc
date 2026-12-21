@@ -7,7 +7,7 @@ Please **do not** open a public GitHub issue for security problems.
 You can report a vulnerability through either route:
 
 1. **Email:** **hello@esploro.group**
-2. **GitHub private vulnerability reporting:** use the repository's **Security → Advisories → Report a vulnerability** form (once enabled in repository settings).
+2. **GitHub private vulnerability reporting:** use the repository's **Security → Advisories → Report a vulnerability** form.
 
 Please include:
 
@@ -28,9 +28,9 @@ The timelines below are best-effort **targets** (not guarantees), categorized us
 
 We prefer coordinated disclosure: please give us a chance to ship a fix before publishing details.
 
-## Advisory process
+## How fixes are published
 
-Confirmed vulnerabilities and their fixes are published as **GitHub Security Advisories** in this repository. Where a fix applies to a distinct security vulnerability affecting users, a CVE identifier is requested through the GitHub Security Advisory workflow.
+Security fixes land on `main` as normal commits, and the changelog records each one. With your permission, we credit you there by your GitHub handle. We agree the timing of any public details with you, following the coordinated disclosure targets above.
 
 ## Supported versions
 
