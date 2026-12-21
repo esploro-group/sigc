@@ -5806,6 +5806,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#price-panel-layouts" class="md-nav__link">
+    <span class="md-ellipsis">
+
+        Price panel layouts
+
+    </span>
+  </a>
+
+</li>
+
+        <li class="md-nav__item">
   <a href="#next-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6063,6 +6074,33 @@
 <li>Corporate action adjustments</li>
 <li>Survivorship bias</li>
 </ul>
+<h2 id="price-panel-layouts">Price panel layouts<a class="headerlink" href="#price-panel-layouts" title="Permanent link">&para;</a></h2>
+<p>CSV and Parquet accept the same two layouts. A wide file has one column
+per asset. The loader keeps its rows and columns in their original order.</p>
+<div class="language-text highlight"><span class="filename">Text Only</span><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>date,AAA,BBB
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>2025-01-01,10,20
+</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>2025-01-02,,22
+</span></code></pre></div>
+<p>A long file has one row per bar. The loader recognises it by the
+<code>timestamp</code> and <code>symbol</code> columns. For example, these rows produce the
+wide panel above:</p>
+<div class="language-text highlight"><span class="filename">Text Only</span><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>timestamp,symbol,open,close
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>2025-01-02,BBB,21,22
+</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>2025-01-01,BBB,19,20
+</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>2025-01-01,AAA,9,10
+</span></code></pre></div>
+<p>The loader sorts timestamps into the <code>date</code> column and orders the asset
+columns by symbol. AAA has no bar on 2 January, so its price is null.
+Each timestamp and symbol pair must be unique, even when prices agree.
+Both keys must be present on every row. The names <code>date</code> and <code>timestamp</code>
+are reserved for the time index.</p>
+<p>The default price is <code>close</code>. In Rust, select a different numeric column
+with the loader:</p>
+<div class="language-rust highlight"><span class="filename">Rust</span><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="kd">let</span><span class="w"> </span><span class="n">prices</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sig_runtime</span><span class="p">::</span><span class="n">DataLoader</span><span class="p">::</span><span class="n">new</span><span class="p">()</span>
+</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">    </span><span class="p">.</span><span class="n">with_price_column</span><span class="p">(</span><span class="s">"open"</span><span class="p">)</span>
+</span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">    </span><span class="p">.</span><span class="n">load</span><span class="p">(</span><span class="s">"bars.parquet"</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+</span></code></pre></div>
+<p>The pivot runs in memory. File provenance still uses the original file bytes.</p>
 <h2 id="next-steps">Next Steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="csv/">CSV Format</a> - CSV file loading</li>
