@@ -237,6 +237,8 @@ Ledgers are JSON Lines files under `sigc mcp --ledger-dir <dir>` (default `$SIGC
 
 **Container images.** No image has been published yet. From the next tagged release, the release workflow pushes to `ghcr.io/esploro-group/sigc`. Older docs referred to `ghcr.io/skelf-Research/sigc`, which never had an image. For now, build locally with `docker build -t sigc .`. See [Docker deployment](documentation/docs/production/docker.md).
 
+**Used by [shadowdesk](https://github.com/esploro-group/shadowdesk).** shadowdesk runs the real sigc compiler (through `pysigc` or `sigc compile`) on every `.sig` signal before a strategy may use it, refuses a signal that fails the look-ahead check, and records the result and the file's SHA-256 with each decision. sigc does not expose its per-date signal panel yet, so shadowdesk computes signal values with its own reference evaluator for now.
+
 ## Architecture
 
 ```mermaid
