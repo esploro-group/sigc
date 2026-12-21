@@ -15,7 +15,7 @@ readme = "README.md"
 sig_types.workspace = true
 sig_cache.workspace = true
 sig_compiler.workspace = true
-polars.workspace = true
+polars = { workspace = true, features = ["pivot"] }
 arrow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

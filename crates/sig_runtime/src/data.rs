@@ -44,6 +44,7 @@ pub struct DateRange {
 /// Load data from various sources
 pub struct DataLoader {
     runtime: tokio::runtime::Runtime,
+    price_column: String,
 }
 
 impl Default for DataLoader {
@@ -59,7 +60,16 @@ impl DataLoader {
             .build()
             .expect("Failed to create tokio runtime");
 
-        DataLoader { runtime }
+        DataLoader {
+            runtime,
+            price_column: "close".into(),
+        }
+    }
+
+    /// Choose the value to pivot for long-format input. Wide panels are unaffected.
+    pub fn with_price_column(mut self, column: impl Into<String>) -> Self {
+        self.price_column = column.into();
+        self
     }
 
     /// Load data from a path (local, S3, or HTTP)
@@ -70,13 +80,60 @@ impl DataLoader {
 
     /// Load data with explicit format
     pub fn load_with_format(&self, path: &str, format: DataFormat) -> Result<DataFrame> {
-        if path.starts_with("s3://") {
+        let df = if path.starts_with("s3://") {
             self.load_s3(path, format)
         } else if path.starts_with("http://") || path.starts_with("https://") {
             self.load_http(path, format)
         } else {
             self.load_local(path, format)
+        }?;
+
+        if df.column("timestamp").is_err() || df.column("symbol").is_err() {
+            return Ok(df);
         }
+        Self::price_panel(df, &self.price_column)
+            .map_err(|e| SigcError::Runtime(format!("Invalid long-format prices in '{path}': {e}")))
+    }
+
+    fn price_panel(df: DataFrame, price: &str) -> PolarsResult<DataFrame> {
+        let timestamps = df.column("timestamp")?;
+        let symbols = df.column("symbol")?;
+        if timestamps.null_count() != 0 || symbols.null_count() != 0 {
+            polars_bail!(ComputeError: "timestamp and symbol must not be null");
+        }
+        if !df.column(price)?.dtype().is_numeric() {
+            polars_bail!(ComputeError: "price column '{}' must be numeric", price);
+        }
+
+        // A symbol becomes a column name. Keep the time index unambiguous.
+        if symbols
+            .cast(&DataType::String)?
+            .str()?
+            .into_no_null_iter()
+            .any(|s| matches!(s, "date" | "timestamp"))
+        {
+            polars_bail!(ComputeError: "symbol cannot be 'date' or 'timestamp'");
+        }
+
+        // No aggregation: even two identical bars must not silently collapse.
+        let mut panel = polars::lazy::frame::pivot::pivot_stable(
+            &df,
+            ["symbol"],
+            Some(["timestamp"]),
+            Some([price]),
+            true,
+            None,
+            None,
+        )
+        .or_else(|err| {
+            // Only recheck the keys on failure, so valid files are grouped once.
+            if df.select(["timestamp", "symbol"])?.is_duplicated()?.any() {
+                polars_bail!(ComputeError: "duplicate (timestamp, symbol) rows");
+            }
+            Err(err)
+        })?;
+        panel.rename("timestamp", "date".into())?;
+        panel.sort(["date"], SortMultipleOptions::default())
     }
 
     /// Load data and filter by date range
@@ -392,6 +449,47 @@ mod tests {
             err.to_string().contains("duplicate (timestamp, symbol)"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn price_selection_only_applies_to_long_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prices.csv");
+        let loader = DataLoader::new().with_price_column("open");
+        CsvWriter::new(std::fs::File::create(&path).unwrap())
+            .finish(&mut bars())
+            .unwrap();
+        let prices = loader.load(path.to_str().unwrap()).unwrap();
+        let expected = df!(
+            "date" => ["2025-01-01", "2025-01-02"],
+            "AAA" => [Some(9.0), None],
+            "BBB" => [19.0, 21.0],
+        )
+        .unwrap();
+        assert!(prices.equals_missing(&expected));
+
+        // Deliberately unsorted, with no column called open.
+        std::fs::write(&path, "date,BBB,AAA\n2,21,\n1,19,9\n").unwrap();
+        let wide = loader.load(path.to_str().unwrap()).unwrap();
+        assert_eq!(wide.get_column_names_str(), ["date", "BBB", "AAA"]);
+        assert_eq!(wide.column("date").unwrap().i64().unwrap().get(0), Some(2));
+    }
+
+    #[test]
+    fn incomplete_bars_report_the_invalid_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prices.csv");
+        let loader = DataLoader::new();
+        for (csv, field) in [
+            ("timestamp,symbol,open\n1,AAA,10\n", "close"),
+            ("timestamp,symbol,close\n1,,10\n2,AAA,11\n", "symbol"),
+            ("timestamp,symbol,close\n1,date,10\n", "date"),
+            ("timestamp,symbol,close\n1,AAA,oops\n", "numeric"),
+        ] {
+            std::fs::write(&path, csv).unwrap();
+            let err = loader.load(path.to_str().unwrap()).unwrap_err();
+            assert!(err.to_string().contains(field), "{err}");
+        }
     }
 
     #[test]
