@@ -16,10 +16,13 @@ Language support for the sigc quantitative research DSL.
 1. Build the extension:
    ```bash
    cd editors/vscode
-   npm install
-   npm run compile
-   npx vsce package
+   npm ci
+   npm run package       # esbuild bundle + vsce package
+   npm run check-vsix    # loads the packaged extension and checks it activates
    ```
+
+   CI also builds the `.vsix` on every push; download the `sigc-vscode`
+   artifact from a CI run instead of building it.
 
 2. Install in VS Code:
    - Open VS Code

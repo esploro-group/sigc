@@ -4,11 +4,15 @@ Full IDE support for sigc development.
 
 ## Installation
 
-The extension is not on the Visual Studio Marketplace yet. Install the VSIX that
-ships in the repository, then point it at the language server:
+The extension is not on the Visual Studio Marketplace yet. Download the
+`sigc-vscode` artifact from the latest successful
+[CI run](https://github.com/esploro-group/sigc/actions/workflows/ci.yml) on
+`main`, or build the VSIX yourself (Node.js 22 or newer), then point it at the
+language server:
 
 ```bash
 git clone https://github.com/esploro-group/sigc.git && cd sigc
+(cd editors/vscode && npm ci && npm run package)
 code --install-extension editors/vscode/sigc-0.1.0.vsix
 
 # Build the language server (sigc-lsp) and note its path

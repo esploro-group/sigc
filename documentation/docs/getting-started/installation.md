@@ -85,7 +85,7 @@ See [Python integration](../integrations/python.md).
 cargo install --locked --path crates/sig_lsp   # installs sigc-lsp
 ```
 
-The VS Code extension in `editors/vscode` is not on the Marketplace yet, and its packaged `.vsix` currently loads syntax highlighting and snippets only ([#8](https://github.com/esploro-group/sigc/issues/8)). See [IDE setup](ide-setup.md).
+The VS Code extension in `editors/vscode` is not on the Marketplace yet. CI builds its `.vsix` on every push, or you can build it with `npm ci && npm run package`. See [IDE setup](ide-setup.md).
 
 ## Troubleshooting
 

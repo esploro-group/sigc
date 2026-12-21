@@ -220,9 +220,8 @@ sigc includes a full-featured VS Code extension for development.
 ```bash
 # Build the extension
 cd editors/vscode
-npm install
-npm run compile
-npx @vscode/vsce package
+npm ci
+npm run package
 
 # Install in VS Code
 # Press Ctrl+Shift+P → "Extensions: Install from VSIX..."

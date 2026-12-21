@@ -65,8 +65,9 @@ Full IDE support:
 - Hover documentation
 
 ```bash
-# Install the bundled extension (marketplace listing pending)
-code --install-extension editors/vscode/sigc-0.1.0.vsix
+# Build and install the extension (marketplace listing pending)
+cd editors/vscode && npm ci && npm run package
+code --install-extension sigc-0.1.0.vsix
 ```
 
 [Learn more →](vscode.md)
