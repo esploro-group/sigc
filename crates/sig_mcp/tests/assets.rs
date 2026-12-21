@@ -114,5 +114,8 @@ fn language_reference_operators_are_known() {
             );
         }
     }
-    assert!(checked > 0, "no operator rows found in language-reference.md");
+    assert!(
+        checked > 0,
+        "no operator rows found in language-reference.md"
+    );
 }
