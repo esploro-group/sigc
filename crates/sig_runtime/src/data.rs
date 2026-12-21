@@ -341,6 +341,59 @@ impl Default for DataManager {
 mod tests {
     use super::*;
 
+    fn bars() -> DataFrame {
+        df!(
+            "timestamp" => ["2025-01-02", "2025-01-01", "2025-01-01"],
+            "symbol" => ["BBB", "BBB", "AAA"],
+            "open" => [21.0, 19.0, 9.0],
+            "close" => [22.0, 20.0, 10.0],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn long_and_wide_prices_load_the_same_from_csv_and_parquet() {
+        let wide = df!(
+            "date" => ["2025-01-01", "2025-01-02"],
+            "AAA" => [Some(10.0), None],
+            "BBB" => [20.0, 22.0],
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let loader = DataLoader::new();
+        for mut frame in [wide.clone(), bars()] {
+            let csv = dir.path().join("prices.csv");
+            let parquet = dir.path().join("prices.parquet");
+            CsvWriter::new(std::fs::File::create(&csv).unwrap())
+                .finish(&mut frame)
+                .unwrap();
+            ParquetWriter::new(std::fs::File::create(&parquet).unwrap())
+                .finish(&mut frame)
+                .unwrap();
+            for path in [csv, parquet] {
+                let original = std::fs::read(&path).unwrap();
+                let prices = loader.load(path.to_str().unwrap()).unwrap();
+                assert!(
+                    prices.equals_missing(&wide),
+                    "unexpected panel for {path:?}: {prices}"
+                );
+                assert_eq!(std::fs::read(path).unwrap(), original);
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_bars_are_rejected_even_when_prices_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("duplicate.csv");
+        std::fs::write(&path, "timestamp,symbol,close\n1,AAA,10\n1,AAA,10\n").unwrap();
+        let err = DataLoader::new().load(path.to_str().unwrap()).unwrap_err();
+        assert!(
+            err.to_string().contains("duplicate (timestamp, symbol)"),
+            "{err}"
+        );
+    }
+
     #[test]
     fn test_sample_prices() {
         let df = DataLoader::sample_prices(100, 5).unwrap();
