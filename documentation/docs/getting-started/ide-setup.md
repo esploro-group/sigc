@@ -16,24 +16,24 @@ The sigc VS Code extension provides:
 
 ## Installation
 
-### Step 1: Build the Extension
+### Step 1: Get the VSIX
+
+The extension is not on the Marketplace yet. Either download the `sigc-vscode`
+artifact from the latest successful
+[CI run](https://github.com/esploro-group/sigc/actions/workflows/ci.yml) on
+`main`, or build it yourself (Node.js 22 or newer):
 
 ```bash
 cd /path/to/sigc/editors/vscode
-
-# Install dependencies
-npm install
-
-# Compile TypeScript
-npm run compile
-
-# Package as VSIX
-npx @vscode/vsce package
+npm ci
+npm run package
 ```
 
-This creates `sigc-0.1.0.vsix`.
+This bundles the extension with esbuild and creates `sigc-0.1.0.vsix`.
 
 ### Step 2: Install in VS Code
+
+Run `code --install-extension sigc-0.1.0.vsix`, or:
 
 1. Open VS Code
 2. Press `Cmd+Shift+P` (macOS) or `Ctrl+Shift+P` (Windows/Linux)
@@ -46,6 +46,7 @@ This creates `sigc-0.1.0.vsix`.
 1. Create a new file with `.sig` extension
 2. You should see syntax highlighting
 3. Type `signal` and press Tab - a snippet should expand
+4. Open the command palette: "sigc: Compile Current File" should be listed
 
 ## Features
 

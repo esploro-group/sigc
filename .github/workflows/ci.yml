@@ -131,3 +131,42 @@ jobs:
             target/${{ matrix.target }}/release/sigc
             target/${{ matrix.target }}/release/sigc.exe
           if-no-files-found: ignore
+
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint and type-check
+        run: |
+          npm run lint
+          npm run compile -- --noEmit
+
+      - name: Package
+        run: npm run package
+
+      # Fails if the packaged extension cannot load a runtime dependency (#8).
+      - name: Check the packaged extension activates
+        run: |
+          unzip -l sigc-*.vsix
+          npm run check-vsix
+
+      - name: Upload VSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: sigc-vscode
+          path: editors/vscode/sigc-*.vsix
+          if-no-files-found: error
