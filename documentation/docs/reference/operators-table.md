@@ -72,6 +72,22 @@ Complete reference of all sigc operators.
 | `ts_kurt(x, n)` | `ts_kurt(x: Panel, n: Scalar) -> Panel` | Rolling kurtosis |
 | `ts_product(x, n)` | `ts_product(x: Panel, n: Scalar) -> Panel` | Rolling product |
 
+**Single-series kernel conventions**
+
+The Rust reference test (`cargo test -p sig_runtime --test kernels_golden`)
+uses a five-bar window and a Polars null, distinct from a floating-point NaN.
+The following describes the tested kernels, before any panel-level filling.
+
+| Kernels | Reference behavior |
+|---|---|
+| Rolling mean, sum, standard deviation | Use the available prefix during warm-up and count a null as zero. For `[1, 3, -1, 2, null]`, the current five-bar mean is **1.0** because the gap counts as zero. pandas skips the gap and returns **1.25**. Standard deviation divides by the window's current length (pandas `ddof=0`). |
+| Rolling minimum and maximum | Use the available prefix and skip the isolated null when taking extrema. |
+| `ema`, `decay_linear` | Count a null as zero. EMA starts at the first value (pandas `adjust=False`). Linear weights run from 1 to the available length, newest last, and sum to one after normalization. |
+| `rsi` | Count a null price as zero. Return 50 until there are enough changes to seed Wilder's average gains and losses, then smooth with weight `1/n`. |
+| `ts_zscore`, `ts_skew`, `ts_kurt` | Use available values, counting a null as zero. Use population moments, subtract 3 for excess kurtosis and return zero when standard deviation is at most 1e-10. |
+| `ts_rank` | Count strictly smaller values and divide by the available length minus one (minimum divisor 1). Ties take the lowest rank. A null occupies a slot and never counts as a smaller value. A null current value ranks zero. |
+| Cumulative sum, product, maximum and minimum | Carry the accumulator through the isolated null. The sum adds zero and the product multiplies by one. |
+
 ## Cross-Sectional Operators
 
 | Operator | Signature | Description |
