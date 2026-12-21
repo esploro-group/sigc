@@ -6375,6 +6375,48 @@
 </tr>
 </tbody>
 </table>
+<p><strong>Single-series kernel conventions</strong></p>
+<p>The Rust reference test (<code>cargo test -p sig_runtime --test kernels_golden</code>)
+uses a five-bar window and a Polars null, distinct from a floating-point NaN.
+The following describes the tested kernels, before any panel-level filling.</p>
+<table>
+<thead>
+<tr>
+<th>Kernels</th>
+<th>Reference behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rolling mean, sum, standard deviation</td>
+<td>Use the available prefix during warm-up and count a null as zero. For <code>[1, 3, -1, 2, null]</code>, the current five-bar mean is <strong>1.0</strong> because the gap counts as zero. pandas skips the gap and returns <strong>1.25</strong>. Standard deviation divides by the window's current length (pandas <code>ddof=0</code>).</td>
+</tr>
+<tr>
+<td>Rolling minimum and maximum</td>
+<td>Use the available prefix and skip the isolated null when taking extrema.</td>
+</tr>
+<tr>
+<td><code>ema</code>, <code>decay_linear</code></td>
+<td>Count a null as zero. EMA starts at the first value (pandas <code>adjust=False</code>). Linear weights run from 1 to the available length, newest last, and sum to one after normalization.</td>
+</tr>
+<tr>
+<td><code>rsi</code></td>
+<td>Count a null price as zero. Return 50 until there are enough changes to seed Wilder's average gains and losses, then smooth with weight <code>1/n</code>.</td>
+</tr>
+<tr>
+<td><code>ts_zscore</code>, <code>ts_skew</code>, <code>ts_kurt</code></td>
+<td>Use available values, counting a null as zero. Use population moments, subtract 3 for excess kurtosis and return zero when standard deviation is at most 1e-10.</td>
+</tr>
+<tr>
+<td><code>ts_rank</code></td>
+<td>Count strictly smaller values and divide by the available length minus one (minimum divisor 1). Ties take the lowest rank. A null occupies a slot and never counts as a smaller value. A null current value ranks zero.</td>
+</tr>
+<tr>
+<td>Cumulative sum, product, maximum and minimum</td>
+<td>Carry the accumulator through the isolated null. The sum adds zero and the product multiplies by one.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="cross-sectional-operators">Cross-Sectional Operators<a class="headerlink" href="#cross-sectional-operators" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
