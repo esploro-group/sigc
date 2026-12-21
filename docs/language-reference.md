@@ -162,7 +162,7 @@ A setting must be a compile-time constant: a number, a name from `params:`, a si
 |----------|-----------|-------------|
 | `ret(x, n)` | Series, int → Series | n-period returns |
 | `lag(x, n)` | Series, int → Series | Lag by n periods |
-| `diff(x, n)` | Series, int → Series | n-period difference |
+| `delta(x, n)` | Series, int → Series | n-period difference |
 | `rolling_mean(x, n)` | Series, int → Series | Rolling mean |
 | `rolling_std(x, n)` | Series, int → Series | Rolling std deviation |
 | `rolling_sum(x, n)` | Series, int → Series | Rolling sum |
@@ -221,7 +221,7 @@ A setting must be a compile-time constant: a number, a name from `params:`, a si
 
 | Operator | Signature | Description |
 |----------|-----------|-------------|
-| `long_short(x, top, bottom)` | Series, float, float → Series | Long/short weights |
+| `<signal>.long_short(top, bottom)` | Signal, float, float → Weights | Long/short weights (a portfolio method, not a function) |
 | `neutralize(x, factor)` | Series×2 → Series | Neutralize to factor |
 | `clip(x, lo, hi)` | Series, float, float → Series | Clip to range |
 
