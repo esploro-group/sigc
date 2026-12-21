@@ -73,7 +73,7 @@ def main():
     s.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     tools = sorted(t["name"] for t in s.request("tools/list", {})["result"]["tools"])
-    check(len(tools) == 9, "tools/list -> " + ", ".join(tools))
+    check(len(tools) == 10, "tools/list -> " + ", ".join(tools))
 
     err, text = s.call("check_strategy", {"path": "examples/leaky/future_return.sig"})
     out = json.loads(text)
@@ -114,6 +114,9 @@ def main():
         out = json.loads(text)
         check(not err and out["session"]["trial"] == lookback // 5 and out["session"]["holdout_rows_excluded"] > 0,
               f"run_backtest in session: trial {out['session']['trial']}, data ends {out['dataset']['last_date']}")
+    err, text = s.call("list_sessions", {})
+    ids = [x["session_id"] for x in json.loads(text)["sessions"]]
+    check(not err and ids == [sid], f"list_sessions -> {ids}")
     err, text = s.call("session_report", {"session_id": sid})
     rep = json.loads(text)
     check(not err and rep["trials"] == 2 and rep["holdout_state"] == "sealed",

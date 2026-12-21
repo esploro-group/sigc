@@ -98,6 +98,7 @@ async fn lists_expected_tools() {
             "get_example",
             "language_reference",
             "list_examples",
+            "list_sessions",
             "run_backtest",
             "session_report",
             "start_session",

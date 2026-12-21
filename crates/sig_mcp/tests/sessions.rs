@@ -278,3 +278,69 @@ fn bad_input_is_rejected() {
     assert!(l.report("../../etc/passwd").is_err());
     assert!(l.report("s0-missing").unwrap_err().contains("no session"));
 }
+
+#[test]
+fn list_returns_every_session_newest_first() {
+    let l = ledger("list");
+    let ws = Workspace::new(repo());
+    let plain = l
+        .start(Some("plain".into()), Some("momentum".into()), None, None)
+        .unwrap()
+        .session_id;
+    let sealed = l
+        .start(Some("sealed".into()), None, Some("2024-04-01".into()), None)
+        .unwrap()
+        .session_id;
+    l.backtest(
+        &plain,
+        &ws,
+        &strategy("  emit ret(prices, n)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+    std::fs::write(
+        l.dir().join("s1000-old.jsonl"),
+        "{\"event\":\"session_started\",\"session_id\":\"s1000-old\",\"started_at_unix\":1000,\"sigc_version\":\"0\"}\n",
+    )
+    .unwrap();
+    std::fs::write(l.dir().join("s2000-bad.jsonl"), "not json\n").unwrap();
+    std::fs::write(l.dir().join("notes.txt"), "not a ledger").unwrap();
+
+    let out = l.list().unwrap();
+    let ids: Vec<&str> = out.sessions.iter().map(|s| s.session_id.as_str()).collect();
+    assert_eq!(ids.len(), 3, "{ids:?}");
+    assert_eq!(ids[2], "s1000-old", "oldest last: {ids:?}");
+    assert!(ids[..2].contains(&plain.as_str()) && ids[..2].contains(&sealed.as_str()));
+
+    let p = out.sessions.iter().find(|s| s.session_id == plain).unwrap();
+    assert_eq!(p.name.as_deref(), Some("plain"));
+    assert_eq!(p.hypothesis.as_deref(), Some("momentum"));
+    assert_eq!(p.trials, 1);
+    assert_eq!(p.holdout_state, "none");
+    let s = out
+        .sessions
+        .iter()
+        .find(|s| s.session_id == sealed)
+        .unwrap();
+    assert_eq!(s.trials, 0);
+    assert_eq!(s.holdout_state, "sealed");
+    assert!(s.started_at_unix > 1000);
+
+    assert_eq!(out.skipped.len(), 1, "{:?}", out.skipped);
+    assert!(out.skipped[0].file.ends_with("s2000-bad.jsonl"));
+    assert!(
+        out.skipped[0].error.contains("corrupt"),
+        "{}",
+        out.skipped[0].error
+    );
+}
+
+#[test]
+fn list_of_a_missing_ledger_dir_is_empty_and_creates_nothing() {
+    let l = ledger("list-missing");
+    let out = l.list().unwrap();
+    assert!(out.sessions.is_empty());
+    assert!(out.skipped.is_empty());
+    assert!(!l.dir().exists());
+}
