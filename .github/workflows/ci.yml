@@ -34,6 +34,13 @@ jobs:
       - name: CLI + MCP smoke test
         run: scripts/smoke.sh
 
+      - name: Compare scripted searches with and without a research session
+        run: |
+          results=$(mktemp -d)
+          python3 benchmarks/agent-eval/run.py target/debug/sigc "$results"
+          python3 benchmarks/agent-eval/test_local.py "$results"
+          python3 benchmarks/agent-eval/score.py "$results"/*.jsonl
+
   plugin:
     name: Agent plugin manifests
     runs-on: ubuntu-latest
