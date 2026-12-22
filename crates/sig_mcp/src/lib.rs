@@ -76,6 +76,9 @@ pub struct BacktestArgs {
     /// against the server root).
     #[serde(default)]
     pub dataset: Option<String>,
+    /// Annualisation basis for standalone backtests. Sessions require 252.
+    #[serde(default)]
+    pub periods_per_year: Option<u32>,
     /// How many strategy/parameter variants were tried before this one.
     /// Used to deflate the Sharpe ratio for multiple testing. Default 1.
     #[serde(default)]
@@ -251,6 +254,10 @@ count. Results describe a historical simulation only.",
             Ok(d) => d,
             Err(e) => return error_result(e),
         };
+        let periods = args.periods_per_year.unwrap_or(252);
+        if args.session_id.is_some() && periods != 252 {
+            return error_result("sessions currently require periods_per_year=252".to_string());
+        }
         let trials = args.trials.unwrap_or(1);
         let var_sr = args.trial_sharpe_variance.unwrap_or(0.0).max(0.0);
         let ws = self.workspace.clone();
@@ -259,7 +266,12 @@ count. Results describe a historical simulation only.",
             Some(id) => {
                 off_runtime(move || ledger.backtest(&id, &ws, &input, dataset, trials)).await
             }
-            None => off_runtime(move || core::backtest(&ws, &input, dataset, trials, var_sr)).await,
+            None => {
+                off_runtime(move || {
+                    core::backtest_with_periods(&ws, &input, dataset, trials, var_sr, periods)
+                })
+                .await
+            }
         };
         match result {
             Ok(Ok(out)) => json_result(&out),

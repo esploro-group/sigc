@@ -142,6 +142,7 @@ pub struct Runtime {
     #[allow(dead_code)]
     cache: Option<sig_cache::Cache>,
     backtester: Backtester,
+    periods_per_year: u32,
 }
 
 impl Runtime {
@@ -149,6 +150,7 @@ impl Runtime {
     pub fn new() -> Self {
         Runtime {
             cache: None,
+            periods_per_year: 252,
             backtester: Backtester::new(),
         }
     }
@@ -157,8 +159,15 @@ impl Runtime {
     pub fn with_cache(cache: sig_cache::Cache) -> Self {
         Runtime {
             cache: Some(cache),
+            periods_per_year: 252,
             backtester: Backtester::new(),
         }
+    }
+
+    /// Set the annualisation basis without resampling the input.
+    pub fn with_periods_per_year(mut self, periods: std::num::NonZeroU32) -> Self {
+        self.periods_per_year = periods.get();
+        self
     }
 
     /// Execute IR and produce a backtest report (loads data per the plan).
@@ -242,9 +251,12 @@ impl Runtime {
     ) -> Result<BacktestReport> {
         let extras = self.load_extra_sources(plan)?;
         let panel = self.signal_panel_with(plan, prices, &extras)?;
-        let report = self
-            .backtester
-            .run(&panel.weights_frame()?, &panel.prices, plan)?;
+        let report = self.backtester.run_with_periods(
+            &panel.weights_frame()?,
+            &panel.prices,
+            plan,
+            self.periods_per_year,
+        )?;
 
         tracing::info!(
             "Backtest complete: return={:.2}%, sharpe={:.2}, drawdown={:.2}%",

@@ -413,6 +413,8 @@ fn fingerprint(path: Option<&Path>, df: &polars::prelude::DataFrame) -> DataFing
 /// one. Present on every `run_backtest` result.
 #[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
 pub struct Provenance {
+    #[serde(default = "default_periods")]
+    pub periods_per_year: u32,
     pub sigc_version: String,
     /// `sig_types::IR_FORMAT_VERSION`: changes when lowering rules change.
     pub ir_format_version: u32,
@@ -535,6 +537,7 @@ pub(crate) fn prepare(
     };
 
     let provenance = Provenance {
+        periods_per_year: default_periods(),
         sigc_version: env!("CARGO_PKG_VERSION").to_string(),
         ir_format_version: sig_types::IR_FORMAT_VERSION,
         strategy_hash: blake3::hash(source.as_bytes()).to_hex().to_string(),
@@ -564,8 +567,21 @@ pub(crate) fn execute(
     plan: &sig_types::BacktestPlan,
     prices: polars::prelude::DataFrame,
 ) -> Result<sig_types::BacktestReport, String> {
-    let mut runtime = sig_runtime::Runtime::new();
-    runtime
+    execute_at(plan, prices, default_periods())
+}
+
+fn default_periods() -> u32 {
+    252
+}
+
+fn execute_at(
+    plan: &sig_types::BacktestPlan,
+    prices: polars::prelude::DataFrame,
+    periods: u32,
+) -> Result<sig_types::BacktestReport, String> {
+    let n = std::num::NonZeroU32::new(periods).ok_or("periods_per_year must be positive")?;
+    sig_runtime::Runtime::new()
+        .with_periods_per_year(n)
         .execute_on_prices(plan, prices)
         .map_err(|e| format!("execution failed: {e}"))
 }
@@ -584,8 +600,15 @@ pub(crate) fn metrics_out(m: &sig_types::BacktestMetrics) -> MetricsOut {
 }
 
 pub(crate) fn rigor_out(returns: &[f64], trials: usize, trial_sharpe_variance: f64) -> RigorOut {
-    let rigor =
-        sig_runtime::RigorReport::compute(returns, trials.max(1), trial_sharpe_variance, 252.0);
+    rigor_at(returns, trials, trial_sharpe_variance, default_periods())
+}
+fn rigor_at(returns: &[f64], trials: usize, trial_sharpe_variance: f64, periods: u32) -> RigorOut {
+    let rigor = sig_runtime::RigorReport::compute(
+        returns,
+        trials.max(1),
+        trial_sharpe_variance,
+        f64::from(periods),
+    );
     RigorOut {
         trials: trials.max(1),
         trial_sharpe_variance,
@@ -615,14 +638,41 @@ pub fn backtest(
     trials: usize,
     trial_sharpe_variance: f64,
 ) -> Result<BacktestOutput, String> {
-    let prep = prepare(ws, input, dataset, true)?;
-    let report = execute(&prep.plan, prep.prices)?;
+    backtest_with_periods(
+        ws,
+        input,
+        dataset,
+        trials,
+        trial_sharpe_variance,
+        default_periods(),
+    )
+}
+
+pub fn backtest_with_periods(
+    ws: &Workspace,
+    input: &StrategyInput,
+    dataset: Dataset,
+    trials: usize,
+    trial_sharpe_variance: f64,
+    periods: u32,
+) -> Result<BacktestOutput, String> {
+    if periods == 0 {
+        return Err("periods_per_year must be positive".into());
+    }
+    let mut prep = prepare(ws, input, dataset, true)?;
+    prep.provenance.periods_per_year = periods;
+    let report = execute_at(&prep.plan, prep.prices, periods)?;
     Ok(BacktestOutput {
         file: prep.file.map(|p| p.display().to_string()),
         dataset: prep.info,
         periods: report.returns_series.len(),
         metrics: metrics_out(&report.metrics),
-        rigor: rigor_out(&report.returns_series, trials, trial_sharpe_variance),
+        rigor: rigor_at(
+            &report.returns_series,
+            trials,
+            trial_sharpe_variance,
+            periods,
+        ),
         provenance: prep.provenance,
         session: None,
         note: format!("{BACKTEST_NOTE}{NOT_COUNTED_NOTE}"),
@@ -820,6 +870,36 @@ mod tests {
         assert_eq!(
             a.metrics.total_return.to_bits(),
             b.metrics.total_return.to_bits()
+        );
+    }
+
+    #[test]
+    fn standalone_frequency_and_legacy_provenance() {
+        let run = |n| {
+            backtest_with_periods(
+                &ws(),
+                &StrategyInput::Source(GOOD.into()),
+                Dataset::Synthetic,
+                10,
+                0.0001,
+                n,
+            )
+        };
+        let a = run(252).unwrap();
+        let b = run(365).unwrap();
+        assert!(run(0).is_err());
+        assert_eq!(b.provenance.periods_per_year, 365);
+        assert_eq!(a.metrics.total_return, b.metrics.total_return);
+        assert_eq!(a.rigor.deflated_sharpe_ratio, b.rigor.deflated_sharpe_ratio);
+        assert!(
+            (b.metrics.sharpe_ratio / a.metrics.sharpe_ratio - (365_f64 / 252.).sqrt()).abs()
+                < 1e-10
+        );
+        let mut old = serde_json::to_value(&a.provenance).unwrap();
+        old.as_object_mut().unwrap().remove("periods_per_year");
+        assert_eq!(
+            serde_json::from_value::<Provenance>(old).unwrap(),
+            a.provenance
         );
     }
 

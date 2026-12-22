@@ -332,10 +332,25 @@ pub fn generate_risk_report(
     returns: &Series,
     factor_exposures: Option<&HashMap<String, f64>>,
 ) -> Result<RiskReport> {
+    generate_risk_report_with_periods(returns, factor_exposures, 252)
+}
+
+/// Scale volatility by the observation frequency. Historical losses are per bar.
+pub fn generate_risk_report_with_periods(
+    returns: &Series,
+    factor_exposures: Option<&HashMap<String, f64>>,
+    periods_per_year: u32,
+) -> Result<RiskReport> {
+    if periods_per_year == 0 {
+        return Err(SigcError::Runtime(
+            "periods_per_year must be positive".into(),
+        ));
+    }
     let values = series_to_vec(returns)?;
     let clean: Vec<f64> = values.iter().filter(|v| !v.is_nan()).copied().collect();
 
-    // VaR calculations
+    // 252 sets the rolling window, not the annualisation basis.
+    // historical_var itself uses the entire supplied sample.
     let var_95 = VaRCalculator::new(0.95, 252).historical_var(returns)?;
     let var_99 = VaRCalculator::new(0.99, 252).historical_var(returns)?;
 
@@ -346,7 +361,7 @@ pub fn generate_risk_report(
     // Volatility
     let mean: f64 = clean.iter().sum::<f64>() / clean.len() as f64;
     let variance: f64 = clean.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / clean.len() as f64;
-    let volatility = variance.sqrt() * (252.0_f64).sqrt();
+    let volatility = variance.sqrt() * f64::from(periods_per_year).sqrt();
 
     // Max drawdown
     let max_drawdown = calculate_max_drawdown(&clean);
@@ -528,6 +543,34 @@ mod tests {
 
         let impact = stress.apply_scenario("2008_crisis", &exposures).unwrap();
         assert!(impact < 0.0); // Should be negative (loss)
+    }
+
+    #[test]
+    fn frequency_changes_volatility_but_preserves_historical_losses() {
+        let r = Series::new(
+            "returns".into(),
+            (0..300)
+                .map(|i| ((i % 23) as f64 - 12.) / 1000.)
+                .collect::<Vec<_>>(),
+        );
+        let default = generate_risk_report(&r, None).unwrap();
+        assert!(default.volatility > 0.);
+        assert!(generate_risk_report_with_periods(&r, None, 0).is_err());
+        for n in [252, 365, 8760] {
+            let report = generate_risk_report_with_periods(&r, None, n).unwrap();
+            if n == 252 {
+                assert_eq!(report.volatility.to_bits(), default.volatility.to_bits());
+            }
+            assert!(
+                (report.volatility / default.volatility - (f64::from(n) / 252.).sqrt()).abs()
+                    < 1e-12
+            );
+            assert_eq!(report.var_95, default.var_95);
+            assert_eq!(report.var_99, default.var_99);
+            assert_eq!(report.cvar_95, default.cvar_95);
+            assert_eq!(report.cvar_99, default.cvar_99);
+            assert_eq!(report.max_drawdown, default.max_drawdown);
+        }
     }
 
     #[test]
