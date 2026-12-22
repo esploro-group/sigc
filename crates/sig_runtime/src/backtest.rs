@@ -26,11 +26,29 @@ impl Backtester {
         prices: &DataFrame,
         _plan: &BacktestPlan,
     ) -> Result<BacktestReport> {
+        self.run_with_periods(weights, prices, _plan, 252)
+    }
+
+    /// Set the number of observations per year without changing the price calendar.
+    pub fn run_with_periods(
+        &self,
+        weights: &DataFrame,
+        prices: &DataFrame,
+        _plan: &BacktestPlan,
+        periods_per_year: u32,
+    ) -> Result<BacktestReport> {
+        if periods_per_year == 0 {
+            return Err(SigcError::Runtime(
+                "periods_per_year must be positive".into(),
+            ));
+        }
+        let periods = f64::from(periods_per_year);
         // Calculate returns from prices
         let returns = self.calculate_returns(prices)?;
 
         // Calculate portfolio returns and turnover
-        let (port_returns, turnover) = self.calculate_portfolio_returns(weights, &returns)?;
+        let (port_returns, turnover) =
+            self.calculate_portfolio_returns(weights, &returns, periods)?;
 
         // Extract returns series as Vec
         let returns_series: Vec<f64> = port_returns
@@ -39,7 +57,7 @@ impl Backtester {
             .unwrap_or_default();
 
         // Calculate metrics
-        let metrics = self.calculate_metrics(&port_returns, turnover)?;
+        let metrics = self.calculate_metrics(&port_returns, turnover, periods)?;
 
         Ok(BacktestReport {
             plan_hash: String::new(),
@@ -79,6 +97,7 @@ impl Backtester {
         &self,
         weights: &DataFrame,
         returns: &DataFrame,
+        periods_per_year: f64,
     ) -> Result<(Series, f64)> {
         let n_rows = returns.height();
         if n_rows == 0 {
@@ -142,9 +161,9 @@ impl Backtester {
             prev_weights = Some(current_weights);
         }
 
-        // Annualize turnover (assuming daily data)
+        // Annualize mean turnover per bar
         let annualized_turnover = if n_rows > 1 {
-            total_turnover / n_rows as f64 * 252.0
+            total_turnover / n_rows as f64 * periods_per_year
         } else {
             0.0
         };
@@ -155,7 +174,12 @@ impl Backtester {
         ))
     }
 
-    fn calculate_metrics(&self, returns: &Series, turnover: f64) -> Result<BacktestMetrics> {
+    fn calculate_metrics(
+        &self,
+        returns: &Series,
+        turnover: f64,
+        periods_per_year: f64,
+    ) -> Result<BacktestMetrics> {
         let returns_f64 = returns
             .f64()
             .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
@@ -198,14 +222,20 @@ impl Backtester {
         let count = returns_vec.len();
         let total_return = cum_return - 1.0;
 
-        // Annualized metrics (assuming daily data, 252 trading days)
-        let periods_per_year = 252.0;
         let years = count as f64 / periods_per_year;
         let annualized_return = if years > 0.0 {
             (1.0 + total_return).powf(1.0 / years) - 1.0
         } else {
             0.0
         };
+
+        // Preserve the legacy default, including extreme samples with an
+        // unrepresentable annualised return. New bases fail explicitly.
+        if periods_per_year != 252.0 && !annualized_return.is_finite() {
+            return Err(SigcError::Runtime(
+                "annualized return is not finite for this observation frequency".into(),
+            ));
+        }
 
         // Sharpe ratio
         let mean = if count > 0 { sum / count as f64 } else { 0.0 };
@@ -290,7 +320,9 @@ mod tests {
             cost_bps: 0.0,
             slippage_coef: 0.0,
         };
-        let (port, _) = bt.calculate_portfolio_returns(&weights, &returns).unwrap();
+        let (port, _) = bt
+            .calculate_portfolio_returns(&weights, &returns, 252.)
+            .unwrap();
         let series: Vec<f64> = port
             .f64()
             .unwrap()
@@ -315,7 +347,9 @@ mod tests {
             cost_bps: 0.0,
             slippage_coef: 0.0,
         };
-        let (port, _) = bt.calculate_portfolio_returns(&weights, &returns).unwrap();
+        let (port, _) = bt
+            .calculate_portfolio_returns(&weights, &returns, 252.)
+            .unwrap();
         let series: Vec<f64> = port
             .f64()
             .unwrap()
@@ -327,10 +361,88 @@ mod tests {
     }
 
     #[test]
+    fn annualization_preserves_period_results() {
+        let weights = df!("A"=> &[0.5,0.3,0.8,0.7,0.4]).unwrap();
+        let returns = df!("A"=> &[0.0,0.01,-0.005,0.002,-0.001]).unwrap();
+        let b = Backtester::new();
+        let measure = |n| {
+            let (r, t) = b
+                .calculate_portfolio_returns(&weights, &returns, n)
+                .unwrap();
+            b.calculate_metrics(&r, t, n).unwrap()
+        };
+        let a = measure(252.);
+        assert!(a.turnover > 0. && a.max_drawdown > 0. && a.sharpe_ratio.abs() > 0.);
+        for n in [365., 8760.] {
+            let x = measure(n);
+            let k = n / 252.;
+            assert_eq!(x.total_return, a.total_return);
+            assert_eq!(x.max_drawdown, a.max_drawdown);
+            assert!((x.turnover - a.turnover * k).abs() < 1e-10);
+            assert!((x.sharpe_ratio - a.sharpe_ratio * k.sqrt()).abs() < 1e-10);
+            assert!((x.sortino_ratio - a.sortino_ratio * k.sqrt()).abs() < 1e-10);
+            assert!((x.annualized_return - (1. + a.total_return).powf(n / 5.) + 1.).abs() < 1e-10);
+        }
+    }
+
+    #[test]
+    fn annualization_default_and_zero_guard() {
+        let ir=sig_compiler::Compiler::new().compile("data:\n  prices: load csv from \"prices.csv\"\n\nsignal s:\n  emit -ret(prices, 1)\n").unwrap();
+        let plan = BacktestPlan {
+            ir,
+            start_date: "2020-01-01".into(),
+            end_date: "2020-01-05".into(),
+            universe: "default".into(),
+            parameters: Default::default(),
+        };
+        let weights = df!("A"=> &[0.5,0.3,0.8,0.7,0.4]).unwrap();
+        let prices = df!("A"=> &[100.,101.,100.,102.,101.]).unwrap();
+        let b = Backtester::new();
+        let run = |n| b.run_with_periods(&weights, &prices, &plan, n);
+        assert!(run(0).is_err());
+        let a = b.run(&weights, &prices, &plan).unwrap();
+        let x = run(252).unwrap();
+        let y = run(365).unwrap();
+        assert_eq!(a.returns_series, y.returns_series);
+        assert_eq!(
+            a.metrics.sharpe_ratio.to_bits(),
+            x.metrics.sharpe_ratio.to_bits()
+        );
+        assert_eq!(a.metrics.turnover.to_bits(), x.metrics.turnover.to_bits());
+        assert!(
+            (y.metrics.sharpe_ratio / a.metrics.sharpe_ratio - (365_f64 / 252.).sqrt()).abs()
+                < 1e-12
+        );
+    }
+
+    #[test]
+    fn legacy_overflow_does_not_discard_period_metrics() {
+        let b = Backtester::new();
+        let r = Series::new("returns".into(), vec![0., 99999.]);
+        let m = b.calculate_metrics(&r, 0., 252.).unwrap();
+        assert_eq!(m.total_return, 99999.);
+        assert!(m.sharpe_ratio.is_finite());
+        assert!(m.annualized_return.is_infinite());
+        assert!(b.calculate_metrics(&r, 0., 365.).is_err());
+    }
+
+    #[test]
+    fn reject_overflow_when_annualizing_short_samples() {
+        let r = Series::new("returns".into(), vec![0., 0.5, 0.5, 0.5, 0.5, 0.5]);
+        let b = Backtester::new();
+        assert!(b
+            .calculate_metrics(&r, 0., 252.)
+            .unwrap()
+            .annualized_return
+            .is_finite());
+        assert!(b.calculate_metrics(&r, 0., 8760.).is_err());
+    }
+
+    #[test]
     fn test_backtest_metrics() {
         let returns = Series::new("returns".into(), vec![0.01, -0.005, 0.02, -0.01, 0.015]);
         let backtester = Backtester::new();
-        let metrics = backtester.calculate_metrics(&returns, 2.5).unwrap();
+        let metrics = backtester.calculate_metrics(&returns, 2.5, 252.).unwrap();
 
         assert!(metrics.total_return > 0.0);
         assert!(metrics.max_drawdown >= 0.0);
@@ -340,7 +452,7 @@ mod tests {
     fn profit_factor_of(values: Vec<f64>) -> Option<f64> {
         let returns = Series::new("returns".into(), values);
         Backtester::new()
-            .calculate_metrics(&returns, 0.0)
+            .calculate_metrics(&returns, 0.0, 252.)
             .unwrap()
             .profit_factor
     }

@@ -107,6 +107,9 @@ enum Commands {
         #[arg(short, long)]
         output: Option<PathBuf>,
 
+        /// Observations per year (252 equity daily, 365 daily, 8760 hourly for 24/7 markets).
+        #[arg(long, default_value = "252")]
+        periods_per_year: std::num::NonZeroU32,
         /// Number of strategy/parameter configurations searched to reach this
         /// one. Used to deflate the Sharpe ratio for multiple testing (1 = no
         /// search). See the "Statistical Rigor" section in the output.
@@ -474,6 +477,7 @@ fn main() -> Result<()> {
             input,
             output,
             trials,
+            periods_per_year,
             trial_sharpe_variance,
             synthetic,
         }) => {
@@ -496,7 +500,9 @@ fn main() -> Result<()> {
                 }
             };
 
-            let mut runtime = sig_runtime::Runtime::with_cache(cache);
+            let mut runtime =
+                sig_runtime::Runtime::with_cache(cache).with_periods_per_year(periods_per_year);
+            print_info(&format!("Periods per year: {periods_per_year}"));
             let result = if synthetic {
                 sig_runtime::DataLoader::sample_prices(252, 10).and_then(|prices| {
                     let mut plan = sig_types::BacktestPlan::for_ir(&ir);
@@ -595,7 +601,7 @@ fn main() -> Result<()> {
                 &report.returns_series,
                 trials,
                 trial_sharpe_variance.unwrap_or(0.0),
-                252.0,
+                f64::from(periods_per_year.get()),
             );
             // With more than one trial, the deflation is only meaningful when
             // the caller supplied the variance of the trials' Sharpe ratios.
@@ -674,6 +680,7 @@ fn main() -> Result<()> {
                     "json" => {
                         let json = serde_json::json!({
                             "source": input.to_string_lossy(),
+                            "periods_per_year":periods_per_year.get(),
                             "data": {
                                 "synthetic": synthetic,
                                 "description": data_description,
@@ -702,12 +709,12 @@ fn main() -> Result<()> {
                     }
                     "csv" => {
                         let csv = format!(
-                            "metric,value\ntotal_return,{}\nannualized_return,{}\nsharpe_ratio,{}\nmax_drawdown,{}\nturnover,{}\n",
+                            "metric,value\ntotal_return,{}\nannualized_return,{}\nsharpe_ratio,{}\nmax_drawdown,{}\nturnover,{}\nperiods_per_year,{}\n",
                             report.metrics.total_return,
                             report.metrics.annualized_return,
                             report.metrics.sharpe_ratio,
                             report.metrics.max_drawdown,
-                            report.metrics.turnover
+                            report.metrics.turnover, periods_per_year
                         );
                         std::fs::write(&output_path, csv)?;
                         print_success(&format!("Report exported to: {}", output_path.display()));

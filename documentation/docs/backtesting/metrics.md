@@ -2,6 +2,17 @@
 
 Comprehensive metrics for evaluating strategy performance.
 
+## Observation frequency
+
+For a standalone run, use `sigc run strategy.sig --periods-per-year 365 -o report.json`.
+The equivalent parameter for the MCP `run_backtest` tool is `periods_per_year`.
+Use 252 (default) for equity trading days, 365 for daily observations in a 24/7 market, or 8760 for hourly observations in a 365-day year. Supply a positive integer. These are numeric choices, not named calendars. This setting does not add, drop or resample bars.
+
+The CLI records the value in JSON and CSV. MCP records it in provenance.
+Sessions still require 252, including the sealed holdout. Historical VaR and CVaR remain per observation.
+For a non-default basis the run fails if annualised return is unrepresentable. At 252, existing behaviour is preserved, so inspect any null annualised return in JSON before using it.
+In the daily examples below, substitute the selected frequency for the annualisation factor 252.
+
 ## Return Metrics
 
 ### Total Return
