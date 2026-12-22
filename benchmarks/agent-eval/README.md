@@ -27,3 +27,42 @@ On SIGC 5f2f722 with Python 3.12.14, seed 83, 12 assets, 180 weekday returns, ze
 | Research session counting four trials | 0.0210 |
 
 Only the trial accounting changes in this comparison. The session's holdout Sharpe is −0.2140. This one seeded example illustrates selection bias and does not estimate its frequency. The final signal vector and abstention decision are unavailable in the native ledger.
+
+## Run a trusted local agent command
+
+From this directory, use Python 3.11+ with assertions enabled and a SIGC build with MCP.
+The example adapter needs no account, API key or network.
+
+    python3 agent.py --mode null --seed 83 --budget 4 --timeout 10 ../../../target/debug/sigc python3 stub.py normal
+    python3 check_agent.py ../../../target/debug/sigc
+
+The harness enforces the call budget and timeout. The agent cannot extend
+either limit. The adapter command is required and has no default. CI runs
+only the offline stub against a local SIGC process, with no network or model calls.
+
+Replace the trailing command with a trusted adapter. Arguments after the binary
+belong to the adapter. It inherits your environment and runs with your permissions.
+This is a protocol boundary, not a sandbox. Use single-process adapters on Windows.
+On POSIX the runner stops the process group on exit. An adapter must not detach
+children or depend on a final acknowledgement.
+
+Each run starts a fresh MCP session on a temporary panel. The adapter receives
+one JSON line containing the fixed task, remaining budget and a turn token.
+Write and flush one JSON line per turn. Echo the current token and choose one action:
+
+    {"turn":"<token>","op":"trial","n":5}
+    {"turn":"<token>","op":"report"}
+    {"turn":"<token>","op":"select","n":5}
+
+A trial tests negative returns over an integer lookback of 1 to 20.
+Report requests the training summary. Select unseals a tested lookback once
+and ends the run. Responses contain result (null for rejection), remaining
+and a fresh turn token. Session creation costs one call. Rejected actions
+and failed tools each cost one call. The deadline covers both processes
+after panel generation. Invalid protocol, interruption, timeout and exhaustion
+produce a null score. Inspect status even if the command exits successfully.
+
+Output records the runner version, panel mode, seed, limits, call counts and
+status. A completed score reports the one-based trial and annualised holdout
+Sharpe from the checked ledger. The scripted four-arm winner rule stays in
+score.py. No transcript or session ledger is retained by this command.
