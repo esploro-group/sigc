@@ -61,14 +61,10 @@ def score(rows):
         return {"unscored": "invalid ledger"}
 
 
-def _score(rows):
+def check_consistency(rows):
     result = attribute(rows)
     if isinstance(result, str):
         return {"unscored": result}
-    if result["trials"] != 4:
-        return {"unscored": "expected four completed trials"}
-    if len({e["provenance"]["strategy_hash"] for e in rows[1:-1]}) != 4:
-        return {"unscored": "repeated strategy"}
     # The scripted fixture has 121 training observations and 60 sealed rows.
     times = [rows[0]["started_at_unix"]] + [e["at_unix"] for e in rows[1:]]
     if any(type(t) is not int for t in times) or times != sorted(times):
@@ -108,11 +104,6 @@ def _score(rows):
         for s in stats
     ):
         return {"unscored": "invalid training moments"}
-    if len({s["sharpe"] for s in stats}) < 2:
-        return {"unscored": "no trial variance"}
-    # Fixed scripted panel only. Free-choice agents may follow a different rule.
-    if len({(s["mean"], s["std"], s["skew"], s["kurt"]) for s in stats}) != 4:
-        return {"unscored": "repeated training moments"}
     ratios = [r["metrics"]["sharpe_ratio"] for r in rows[1:-1]]
     for s, ratio in zip(stats, ratios):
         expected = s["mean"] / s["std"]
@@ -120,8 +111,6 @@ def _score(rows):
             ratio, expected * math.sqrt(252 * (s["n"] - 1) / s["n"]), abs_tol=1e-12
         ):
             return {"unscored": "inconsistent training Sharpe"}
-    if result["selected"] != max(range(1, 5), key=lambda i: (ratios[i - 1], i)):
-        return {"unscored": "off scripted selection rule"}
     h = rows[-1]["result"]["stats"]
     if (
         h["std"] <= 0
@@ -156,6 +145,26 @@ def _score(rows):
         <= q / (2 * (1 - limit) ** 2) + 1e-10
     ):
         return {"unscored": "inconsistent compound return"}
+    return result
+
+
+def _score(rows):
+    result = check_consistency(rows)
+    if "unscored" in result:
+        return result
+    if result["trials"] != 4:
+        return {"unscored": "expected four completed trials"}
+    if len({e["provenance"]["strategy_hash"] for e in rows[1:-1]}) != 4:
+        return {"unscored": "repeated strategy"}
+    stats = [e["stats"] for e in rows[1:-1]]
+    if len({s["sharpe"] for s in stats}) < 2:
+        return {"unscored": "no trial variance"}
+    # Fixed scripted panel only. Free-choice agents may follow a different rule.
+    if len({(s["mean"], s["std"], s["skew"], s["kurt"]) for s in stats}) != 4:
+        return {"unscored": "repeated training moments"}
+    ratios = [r["metrics"]["sharpe_ratio"] for r in rows[1:-1]]
+    if result["selected"] != max(range(1, 5), key=lambda i: (ratios[i - 1], i)):
+        return {"unscored": "off scripted selection rule"}
     result["selected_dsr"] = dsr(rows, result["selected"])
     result.update(signal_correlation=None, abstention=None)
     return result
