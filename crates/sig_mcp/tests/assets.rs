@@ -59,3 +59,63 @@ fn assets_match_repo() {
         "strategy added or removed; run scripts/sync-mcp-assets.sh"
     );
 }
+
+/// Every function or portfolio method the language reference names in a table
+/// row must be known to the compiler: otherwise an agent that trusts the
+/// reference writes code that does not compile.
+#[test]
+fn language_reference_operators_are_known() {
+    let reference = include_str!("../assets/language-reference.md");
+    let compiler = sig_compiler::Compiler::new();
+    let prices = "data:\n  prices: load csv from \"docs/examples/data/sample_prices.csv\"\n\n";
+    let mut checked = 0;
+    for line in reference.lines() {
+        let Some(rest) = line.strip_prefix("| `") else {
+            continue;
+        };
+        let code = rest.split('`').next().unwrap_or_default();
+        if let Some(method) = code.strip_prefix("<signal>.") {
+            // A portfolio weighting method, e.g. `<signal>.long_short(top, bottom)`.
+            let name: String = method
+                .chars()
+                .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
+                .collect();
+            assert!(
+                !name.is_empty(),
+                "malformed method row in language-reference.md: `{code}`"
+            );
+            checked += 1;
+            let src = format!(
+                "{prices}signal s:\n  r = ret(prices, 1)\n  emit r\n\n\
+                 portfolio p:\n  weights = rank(s).{name}(top=0.2, bottom=0.2)\n  \
+                 backtest from 2020-01-01 to 2024-12-31\n"
+            );
+            if let Err(e) = compiler.compile(&src) {
+                assert!(
+                    !e.to_string().contains("the weighting method"),
+                    "language reference names method `{name}`, which the compiler does not know: {e}"
+                );
+            }
+            continue;
+        }
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
+            .collect();
+        if name.is_empty() || !rest[name.len()..].starts_with('(') {
+            continue;
+        }
+        checked += 1;
+        let src = format!("{prices}signal s:\n  r = {name}(prices, 1)\n  emit r\n");
+        if let Err(e) = compiler.compile(&src) {
+            assert!(
+                !e.to_string().contains("Unknown function"),
+                "language reference names `{name}`, which the compiler does not know: {e}"
+            );
+        }
+    }
+    assert!(
+        checked > 0,
+        "no operator rows found in language-reference.md"
+    );
+}

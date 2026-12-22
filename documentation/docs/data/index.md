@@ -174,6 +174,45 @@ See [Data Quality](data-quality.md) for:
 - Corporate action adjustments
 - Survivorship bias
 
+## Price panel layouts
+
+CSV and Parquet accept the same two layouts. A wide file has one column
+per asset. The loader keeps its rows and columns in their original order.
+
+```csv
+date,AAA,BBB
+2025-01-01,10,20
+2025-01-02,,22
+```
+
+A long file has one row per bar. The loader recognises it by the
+`timestamp` and `symbol` columns. For example, these rows produce the
+wide panel above:
+
+```csv
+timestamp,symbol,open,close
+2025-01-02,BBB,21,22
+2025-01-01,BBB,19,20
+2025-01-01,AAA,9,10
+```
+
+The loader sorts timestamps into the `date` column and orders the asset
+columns by symbol. AAA has no bar on 2 January, so its price is null.
+Each timestamp and symbol pair must be unique, even when prices agree.
+Both keys must be present on every row. The names `date` and `timestamp`
+are reserved for the time index.
+
+The default price is `close`. In Rust, select a different numeric column
+with the loader:
+
+```rust
+let prices = sig_runtime::DataLoader::new()
+    .with_price_column("open")
+    .load("bars.parquet")?;
+```
+
+The pivot runs in memory. File provenance still uses the original file bytes.
+
 ## Next Steps
 
 - [CSV Format](csv.md) - CSV file loading

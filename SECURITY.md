@@ -4,20 +4,42 @@
 
 Please **do not** open a public GitHub issue for security problems.
 
-Email **hello@esploro.group** with:
+You can report a vulnerability through either route:
+
+1. **Email:** **hello@esploro.group**
+2. **GitHub private vulnerability reporting:** use the repository's **Security → Advisories → Report a vulnerability** form.
+
+Please include:
 
 - a description of the issue and its impact,
 - the sigc version (`sigc --version`) or commit, and your platform,
 - steps or a minimal `.sig` file / input that reproduces it.
 
-We aim to acknowledge reports within 5 business days and to agree a fix and
-disclosure timeline with you after that. We prefer coordinated disclosure:
-please give us a chance to ship a fix before publishing details.
+## Response targets
+
+The timelines below are best-effort **targets** (not guarantees), categorized using [CVSS v4](https://www.first.org/cvss/v4.0/) severity ratings:
+
+| Severity (CVSS v4) | Acknowledgement | Triage | Fix or mitigation | Coordinated disclosure |
+| --- | --- | --- | --- | --- |
+| **Critical** (9.0–10.0) | 2 business days | 3 business days | 14 days | Upon fix release (up to 90 days) |
+| **High** (7.0–8.9) | 5 business days | 5 business days | 30 days | Upon fix release (up to 90 days) |
+| **Medium** (4.0–6.9) | 5 business days | 10 business days | 60 days | Next minor release (up to 90 days) |
+| **Low** (0.1–3.9) | 5 business days | 15 business days | Best effort | Next planned release |
+
+We prefer coordinated disclosure: please give us a chance to ship a fix before publishing details.
+
+## How fixes are published
+
+Security fixes land on `main` as normal commits, and the changelog records each one. With your permission, we credit you there by your GitHub handle. We agree the timing of any public details with you, following the coordinated disclosure targets above.
 
 ## Supported versions
 
-sigc is pre-1.0. Security fixes land on `main` and in the next tagged release;
-older releases are not patched.
+sigc is currently pre-1.0 (workspace version `0.1.0`). Security fixes land on `main` and in the latest `0.x` minor release. Once `1.0.0` is released, the latest minor release line and the immediately preceding minor release line will receive security backports until superseded.
+
+| Version | Supported | Until |
+| --- | --- | --- |
+| Latest `0.x` minor | Yes | Next `0.x` minor release |
+| Earlier `0.x` releases | No | End of support on release of next minor |
 
 ## Scope notes
 
@@ -44,6 +66,13 @@ Things we consider in scope include:
   option loads the data file named in the strategy. A way to make it read or
   write other files, run commands, or reach the network without being asked
   to is in scope.
+- **Remote data sources** (`DataLoader::load_with_format` in
+  `crates/sig_runtime/src/data.rs`): loading an `s3://` or `http(s)://` path
+  that is explicitly declared in a strategy is expected behavior, not
+  "reaching the network without being asked to." However, making `sigc mcp`
+  or `sigc daemon` fetch a remote URL **outside** what the strategy explicitly
+  declares or outside the daemon's `--allow-data` URL prefix allow-list **is**
+  in scope.
 - **The language server** (`sigc-lsp`) and the VS Code extension.
 
 Out of scope: results of strategies you write (a backtest is a simulation,
