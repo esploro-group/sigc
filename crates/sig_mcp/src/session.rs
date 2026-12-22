@@ -245,6 +245,29 @@ pub struct SessionReport {
     pub note: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionSummary {
+    pub session_id: String,
+    pub name: Option<String>,
+    pub hypothesis: Option<String>,
+    pub started_at_unix: u64,
+    pub trials: usize,
+    pub holdout_state: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SkippedLedger {
+    pub file: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionList {
+    pub ledger_dir: String,
+    pub sessions: Vec<SessionSummary>,
+    pub skipped: Vec<SkippedLedger>,
+}
+
 /// Returned by `unseal_holdout`.
 #[derive(Debug, Clone, Serialize)]
 pub struct UnsealOutput {
@@ -261,6 +284,14 @@ fn now_unix() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+fn holdout_state(session: &Session) -> &'static str {
+    match (&session.holdout, &session.unsealed) {
+        (None, _) => "none",
+        (Some(_), None) => "sealed",
+        (Some(_), Some(_)) => "unsealed",
+    }
 }
 
 /// Whether `s` is an ISO date, `YYYY-MM-DD`.
@@ -403,6 +434,56 @@ impl Ledger {
             }
         }
         session.ok_or_else(|| format!("{}: empty ledger", path.display()))
+    }
+
+    pub fn list(&self) -> Result<SessionList, String> {
+        let mut out = SessionList {
+            ledger_dir: self.dir.display().to_string(),
+            sessions: Vec::new(),
+            skipped: Vec::new(),
+        };
+        let entries = match std::fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+            Err(e) => {
+                return Err(format!(
+                    "cannot read ledger dir '{}': {e}",
+                    self.dir.display()
+                ))
+            }
+        };
+        for entry in entries {
+            let path = entry
+                .map_err(|e| format!("cannot read ledger dir '{}': {e}", self.dir.display()))?
+                .path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            match self.load(id) {
+                Ok(session) => out.sessions.push(SessionSummary {
+                    holdout_state: holdout_state(&session).to_string(),
+                    trials: session.trials.len(),
+                    session_id: session.id,
+                    name: session.name,
+                    hypothesis: session.hypothesis,
+                    started_at_unix: session.started_at_unix,
+                }),
+                Err(error) => out.skipped.push(SkippedLedger {
+                    file: path.display().to_string(),
+                    error,
+                }),
+            }
+        }
+        out.sessions.sort_by(|a, b| {
+            b.started_at_unix
+                .cmp(&a.started_at_unix)
+                .then_with(|| b.session_id.cmp(&a.session_id))
+        });
+        out.skipped.sort_by(|a, b| a.file.cmp(&b.file));
+        Ok(out)
     }
 
     /// Open a new session.
@@ -616,12 +697,7 @@ impl Ledger {
             .collect();
         hashes.sort_unstable();
         hashes.dedup();
-        let holdout_state = match (&session.holdout, &session.unsealed) {
-            (None, _) => "none",
-            (Some(_), None) => "sealed",
-            (Some(_), Some(_)) => "unsealed",
-        }
-        .to_string();
+        let holdout_state = holdout_state(&session).to_string();
         Ok(SessionReport {
             session_id: session.id.clone(),
             name: session.name.clone(),

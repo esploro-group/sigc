@@ -40,7 +40,7 @@ varied. Those numbers are only honest if the tool records them, not if the resea
 | A missing data file is an error, never a silent synthetic backtest; synthetic data is labelled and only used on request ([#9](https://github.com/esploro-group/sigc/issues/9)) | `sigc run --synthetic` |
 | Rigor statistics: PSR, DSR, Bonferroni haircut, Holm and BHY adjustments, sign-flip permutation test, minimum track record length, PBO | `crates/sig_runtime/src/rigor.rs` |
 | An MCP server, so an agent can check, explain and backtest strategies without a shell | `sigc mcp`, `crates/sig_mcp` |
-| **Research sessions**: a trial ledger, session-level deflation and a sealed holdout | `start_session`, `run_backtest(session_id)`, `session_report`, `unseal_holdout` in `crates/sig_mcp/src/session.rs` |
+| **Research sessions**: a trial ledger, session-level deflation and a sealed holdout | `start_session`, `run_backtest(session_id)`, `list_sessions`, `session_report`, `unseal_holdout` in `crates/sig_mcp/src/session.rs` |
 | Provenance on every MCP backtest result | `provenance` in the `run_backtest` output |
 | Agent-facing docs | [`llms.txt`](../llms.txt), the README's [For AI agents](../README.md#for-ai-agents) section, the MCP server's instructions |
 | A Claude Code and Codex plugin: the MCP server plus skills for research, writing `.sig` and reviewing results | `.claude-plugin/`, `.mcp.json`, `skills/`; [setup](../documentation/docs/integrations/agent-harnesses.md) |

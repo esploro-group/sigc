@@ -12,6 +12,7 @@
 //! | `list_examples` | List the bundled strategy library |
 //! | `get_example` | Return the source of one example strategy |
 //! | `start_session` | Open a research session with a trial ledger and an optional sealed holdout |
+//! | `list_sessions` | List the research sessions in the ledger, newest first |
 //! | `session_report` | Trial count, Sharpe variance and deflated Sharpe of a session |
 //! | `unseal_holdout` | Evaluate one strategy on the sealed holdout, once |
 //!
@@ -296,6 +297,22 @@ session until unseal_holdout.",
         })
         .await
         {
+            Ok(Ok(out)) => json_result(&out),
+            Ok(Err(e)) | Err(e) => error_result(e),
+        }
+    }
+
+    #[tool(
+        name = "list_sessions",
+        description = "List the research sessions in the ledger, newest first: id, name, \
+hypothesis, start time, trial count and holdout state (none, sealed or unsealed). Use it to \
+find a session to continue or report after a restart. Ledger files that cannot be read are \
+listed under skipped.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_sessions(&self) -> CallToolResult {
+        let ledger = self.ledger.clone();
+        match off_runtime(move || ledger.list()).await {
             Ok(Ok(out)) => json_result(&out),
             Ok(Err(e)) | Err(e) => error_result(e),
         }

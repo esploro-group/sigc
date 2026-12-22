@@ -159,6 +159,7 @@ Then: *"Research whether 5-day losers outperform on the sample data."* Setup for
 | `language_reference` | The language reference, so the model writes valid syntax |
 | `list_examples` / `get_example` | Browse and fetch the strategy library |
 | `start_session` / `session_report` / `unseal_holdout` | Open a research session with a trial ledger and an optional sealed holdout; report the trial count and the deflated Sharpe ratio; test the final strategy on the holdout, once |
+| `list_sessions` | List the sessions in the ledger, newest first, with trial counts and holdout state |
 
 Claude Code:
 

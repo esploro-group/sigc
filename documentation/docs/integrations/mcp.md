@@ -19,6 +19,7 @@ listener. The only files it writes are research-session ledgers (see below).
 | `list_examples` | `category` (optional) | The bundled strategy library |
 | `get_example` | `name` | Source of one example strategy |
 | `start_session` | `name`, `hypothesis`, `holdout_start`, `holdout_end` (all optional) | A `session_id`. Every `run_backtest` that passes it is recorded and counted; rows from `holdout_start` on are hidden from them |
+| `list_sessions` | none | Every session in the ledger directory, newest first: id, name, hypothesis, start time, trial count and holdout state (`none`, `sealed` or `unsealed`). Ledger files that cannot be read are listed under `skipped`. A missing ledger directory gives an empty list |
 | `session_report` | `session_id` | Trial count, distinct strategies, variance of the trials' Sharpe ratios, and the best trial's probabilistic and deflated Sharpe ratios, deflated by the session's own trial count |
 | `unseal_holdout` | `session_id`, `source` or `path`, `dataset` | The final strategy's metrics on the holdout rows. Allowed once; the session is closed afterwards |
 
