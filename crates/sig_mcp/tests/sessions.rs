@@ -337,6 +337,28 @@ fn list_returns_every_session_newest_first() {
 }
 
 #[test]
+fn list_orders_sessions_with_the_same_start_time_by_id() {
+    let l = ledger("list-ties");
+    std::fs::create_dir_all(l.dir()).unwrap();
+    for id in ["s5-b", "s5-c", "s5-a", "s9-a"] {
+        let started_at = if id == "s9-a" { 9 } else { 5 };
+        std::fs::write(
+            l.dir().join(format!("{id}.jsonl")),
+            format!("{{\"event\":\"session_started\",\"session_id\":\"{id}\",\"started_at_unix\":{started_at},\"sigc_version\":\"0\"}}\n"),
+        )
+        .unwrap();
+    }
+    let ids: Vec<String> = l
+        .list()
+        .unwrap()
+        .sessions
+        .into_iter()
+        .map(|s| s.session_id)
+        .collect();
+    assert_eq!(ids, ["s9-a", "s5-c", "s5-b", "s5-a"]);
+}
+
+#[test]
 fn list_of_a_missing_ledger_dir_is_empty_and_creates_nothing() {
     let l = ledger("list-missing");
     let out = l.list().unwrap();
