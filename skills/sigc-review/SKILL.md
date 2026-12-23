@@ -9,7 +9,7 @@ A backtest number means little without knowing how many others were tried, on wh
 
 ## 1. Was the search counted?
 
-- Is there a `session_id`? Call `session_report` with it and read the counts yourself rather than trusting a summary. The ledger is `<ledger-dir>/<session_id>.jsonl` (default `.sigc/ledger/` in the project); each line is a `session_started`, `trial` or `holdout_unsealed` event.
+- Is there a `session_id`? Call `session_report` with it and read the counts yourself rather than trusting a summary. The ledger is `<ledger-dir>/<session_id>.jsonl` (default `.sigc/ledger/` in the project); each line is a `session_started`, `trial` or `holdout_unsealed` event. The ledger is hash-chained: a report that loads means no line was edited, inserted or removed, except possibly at the end. If the agent quoted a `ledger_head`, check it matches the report's; `ledger_chain: "unchained"` means edits cannot be detected.
 - No session means the number is one draw from an unknown search. Treat its `deflated_sharpe_ratio` as optimistic: outside a session it uses only the `trials` and `trial_sharpe_variance` the caller passed (default 1 and 0, which deflate nothing).
 - Several session ledgers for the same idea suggest the count was reset. Add their trials together.
 - Compare `trials` with `distinct_strategies`. Many trials of near-identical strategies overstate the burden a little (sigc assumes independent trials); that is the safe direction.

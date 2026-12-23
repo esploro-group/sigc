@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Research-session ledgers are hash-chained: every line carries `prev`, the blake3 hash of the line before it, and loading a session refuses a broken chain, so edited, inserted, deleted or reordered trials are detected. `session_report` returns `ledger_chain` and `ledger_head`, a hash to quote next to a result. Ledgers written before the chain load as `unchained` (#85)
+
 ### Fixed
 
 - The VS Code extension now bundles `vscode-languageclient` with esbuild, so the packaged `.vsix` activates and its commands and language-server client load. The `.vsix` is built and checked in CI instead of being committed (#8)

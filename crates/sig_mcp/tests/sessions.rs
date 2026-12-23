@@ -366,3 +366,231 @@ fn list_of_a_missing_ledger_dir_is_empty_and_creates_nothing() {
     assert!(out.skipped.is_empty());
     assert!(!l.dir().exists());
 }
+
+// --- Hash chain (#85) ---
+
+/// A real ledger (a session with a holdout, three trials and an unseal),
+/// committed so the canonical line format and its hashes cannot drift.
+const FIXTURE_ID: &str = "s1798022655-a1b9164d";
+const FIXTURE_HEAD: &str = "5593aac387ad98bc1e3b5f1eee71d2f1bb94ea10e9f0883fbb487e6c35f3d99b";
+
+fn fixture_text() -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/{FIXTURE_ID}.jsonl")),
+    )
+    .unwrap()
+}
+
+/// A ledger dir holding the fixture's lines, transformed by `edit`.
+fn tampered(name: &str, edit: impl FnOnce(&mut Vec<String>)) -> Ledger {
+    let l = ledger(name);
+    std::fs::create_dir_all(l.dir()).unwrap();
+    let mut lines: Vec<String> = fixture_text().lines().map(String::from).collect();
+    edit(&mut lines);
+    let mut text = lines.join("\n");
+    text.push('\n');
+    std::fs::write(l.dir().join(format!("{FIXTURE_ID}.jsonl")), text).unwrap();
+    l
+}
+
+fn load_err(l: &Ledger) -> String {
+    let path = l.dir().join(format!("{FIXTURE_ID}.jsonl"));
+    let before = std::fs::read(&path).unwrap();
+    let err = l.load(FIXTURE_ID).unwrap_err();
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        before,
+        "verifying must not modify the ledger"
+    );
+    err
+}
+
+fn strip_prev(line: &str) -> String {
+    let mut v: Value = serde_json::from_str(line).unwrap();
+    v.as_object_mut().unwrap().remove("prev").unwrap();
+    serde_json::to_string(&v).unwrap()
+}
+
+#[test]
+fn the_chain_format_is_pinned_by_a_fixture() {
+    use sig_mcp::session::{chain_genesis, ledger_line, line_hash, Event};
+
+    assert_eq!(
+        chain_genesis(),
+        "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+        "the first line's prev is blake3 of the empty string"
+    );
+    // The chain hashes the bytes of each line as written; a reader never
+    // re-serialises. That matters: serde_json does not parse every f64
+    // back to the same bits, so re-serialising a trial line can change it.
+    let text = fixture_text();
+    let mut expected_prev = chain_genesis();
+    for (i, line) in text.lines().enumerate() {
+        let mut v: Value = serde_json::from_str(line).unwrap();
+        let prev = v.as_object_mut().unwrap().remove("prev").unwrap();
+        assert_eq!(prev, expected_prev.as_str());
+        // `prev` is always the first key, followed by the event tag.
+        assert!(line.starts_with(&format!("{{\"prev\":\"{expected_prev}\",\"event\":")));
+        let event: Event = serde_json::from_value(v).unwrap();
+        if i == 0 {
+            // The start line has no floats, so the writer's exact output
+            // is pinned here.
+            assert_eq!(ledger_line(&event, Some(&expected_prev)).unwrap(), line);
+        }
+        expected_prev = line_hash(line);
+    }
+    assert_eq!(expected_prev, FIXTURE_HEAD);
+
+    let l = Ledger::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"));
+    let session = l.load(FIXTURE_ID).unwrap();
+    assert!(session.chain.chained);
+    assert_eq!(session.chain.head, FIXTURE_HEAD);
+    assert_eq!(session.trials.len(), 3);
+    let report = l.report(FIXTURE_ID).unwrap();
+    assert_eq!(report.ledger_chain, "chained");
+    assert_eq!(report.ledger_head.as_deref(), Some(FIXTURE_HEAD));
+}
+
+#[test]
+fn new_ledgers_are_chained_and_report_their_head() {
+    let l = ledger("chain-new");
+    let ws = Workspace::new(repo());
+    let id = l.start(None, None, None, None).unwrap().session_id;
+    assert_eq!(
+        l.report(&id).unwrap().ledger_head.unwrap(),
+        sig_mcp::session::line_hash(
+            std::fs::read_to_string(l.dir().join(format!("{id}.jsonl")))
+                .unwrap()
+                .trim_end()
+        )
+    );
+    for body in ["  emit ret(prices, n)", "  emit ret(prices, 10)"] {
+        l.backtest(&id, &ws, &strategy(body, None), Dataset::Sample, 1)
+            .unwrap();
+    }
+    let text = std::fs::read_to_string(l.dir().join(format!("{id}.jsonl"))).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut prev = sig_mcp::session::chain_genesis();
+    for (line, v) in lines.iter().zip(ledger_lines(&l, &id)) {
+        assert_eq!(v["prev"], prev.as_str());
+        prev = sig_mcp::session::line_hash(line);
+    }
+    let report = l.report(&id).unwrap();
+    assert_eq!(report.ledger_chain, "chained");
+    assert_eq!(report.ledger_head.as_deref(), Some(prev.as_str()));
+    assert!(report.note.contains("ledger_head"));
+    assert_eq!(l.list().unwrap().sessions[0].ledger_chain, "chained");
+}
+
+#[test]
+fn editing_a_line_breaks_the_chain() {
+    let l = tampered("chain-edit", |lines| {
+        // Lower trial 2's Sharpe ratio. The JSON stays valid.
+        let mut v: Value = serde_json::from_str(&lines[2]).unwrap();
+        v["stats"]["sharpe"] = Value::from(-0.5);
+        lines[2] = serde_json::to_string(&v).unwrap();
+    });
+    let err = load_err(&l);
+    assert!(err.contains(":4: ledger hash chain broken"), "{err}");
+    assert!(l.report(FIXTURE_ID).is_err());
+}
+
+#[test]
+fn deleting_a_line_breaks_the_chain() {
+    let l = tampered("chain-delete", |lines| {
+        lines.remove(2);
+    });
+    let err = load_err(&l);
+    assert!(err.contains(":3: ledger hash chain broken"), "{err}");
+
+    // Deleting the first line is caught too: the new first line's prev is
+    // not the genesis hash.
+    let l = tampered("chain-delete-first", |lines| {
+        lines.remove(0);
+    });
+    let err = load_err(&l);
+    assert!(err.contains(":1: ledger hash chain broken"), "{err}");
+    assert!(err.contains("deleted from the start"), "{err}");
+}
+
+#[test]
+fn reordering_lines_breaks_the_chain() {
+    let l = tampered("chain-reorder", |lines| lines.swap(1, 2));
+    let err = load_err(&l);
+    assert!(err.contains(":2: ledger hash chain broken"), "{err}");
+}
+
+#[test]
+fn inserting_a_line_breaks_the_chain() {
+    let l = tampered("chain-insert", |lines| {
+        let copy = lines[2].clone();
+        lines.insert(3, copy);
+    });
+    let err = load_err(&l);
+    assert!(err.contains(":4: ledger hash chain broken"), "{err}");
+}
+
+#[test]
+fn stripping_prev_from_some_lines_breaks_the_chain() {
+    let l = tampered("chain-mixed", |lines| lines[3] = strip_prev(&lines[3]));
+    let err = load_err(&l);
+    assert!(err.contains(":4:"), "{err}");
+    assert!(err.contains("mixed"), "{err}");
+}
+
+#[test]
+fn a_broken_ledger_is_listed_as_skipped() {
+    let l = tampered("chain-list", |lines| lines.swap(1, 2));
+    let out = l.list().unwrap();
+    assert!(out.sessions.is_empty());
+    assert_eq!(out.skipped.len(), 1);
+    assert!(out.skipped[0].error.contains("hash chain broken"));
+}
+
+#[test]
+fn cutting_lines_from_the_end_is_caught_only_by_the_head() {
+    // A known limit of any hash chain: the shorter ledger is still a valid
+    // chain. Only a head hash quoted elsewhere reveals the cut.
+    let l = tampered("chain-truncate", |lines| {
+        lines.truncate(3);
+    });
+    let session = l.load(FIXTURE_ID).unwrap();
+    assert!(session.chain.chained);
+    assert_eq!(session.trials.len(), 2);
+    assert_ne!(session.chain.head, FIXTURE_HEAD);
+}
+
+#[test]
+fn old_unchained_ledgers_load_and_stay_unchained() {
+    let ws = Workspace::new(repo());
+    let l = tampered("chain-legacy", |lines| {
+        // Drop the unseal so the session is still open, and remove every
+        // prev, as a ledger written before the chain looks.
+        lines.pop();
+        for line in lines.iter_mut() {
+            *line = strip_prev(line);
+        }
+    });
+    let session = l.load(FIXTURE_ID).unwrap();
+    assert!(!session.chain.chained);
+    assert_eq!(session.trials.len(), 3);
+    let report = l.report(FIXTURE_ID).unwrap();
+    assert_eq!(report.ledger_chain, "unchained");
+    assert_eq!(report.ledger_head, None);
+    assert!(report.note.contains("predates the hash chain"));
+    assert_eq!(l.list().unwrap().sessions[0].ledger_chain, "unchained");
+
+    // Appending keeps it unchained rather than mixing the two forms.
+    l.backtest(
+        FIXTURE_ID,
+        &ws,
+        &strategy("  emit ret(prices, 7)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+    let lines = ledger_lines(&l, FIXTURE_ID);
+    assert_eq!(lines.len(), 5);
+    assert!(lines.iter().all(|v| v.get("prev").is_none()));
+    assert_eq!(l.report(FIXTURE_ID).unwrap().trials, 4);
+}
