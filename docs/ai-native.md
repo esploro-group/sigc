@@ -101,6 +101,49 @@ to the strategy it produced. Each line is one event:
 | `data.blake3`, `data.method` | blake3 of the data file's bytes (`file`), or of the panel's column names and values when there is no local file (`content`) |
 | `start_date`, `end_date` | The date range applied to the data |
 
+### The hash chain
+
+Every line also carries `prev`: the blake3 hash, as lowercase hex, of the exact bytes of the line
+before it, without its trailing newline. The first line's `prev` is the hash of the empty string
+(`af1349b9…3262`). `prev` is always the first key:
+
+```json
+{"prev":"af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262","event":"session_started",...}
+{"prev":"<blake3 of line 1>","event":"trial","trial":1,...}
+```
+
+The hash covers the bytes as written, so checking a ledger never re-serialises it, and any change
+to a line, even whitespace or the last digit of a float, changes its hash. A committed fixture
+(`crates/sig_mcp/tests/fixtures/`) pins the format.
+
+Every load (`run_backtest`, `session_report`, `list_sessions`, `unseal_holdout`) verifies the chain
+first and never writes while doing so. A broken chain is an error that names the first bad line;
+the session is refused, and `list_sessions` lists it under `skipped`. `session_report` returns
+`ledger_chain` (`chained` or `unchained`) and `ledger_head`, the hash of the last line. Because each
+line commits to the one before it, the head commits to the whole ledger: quote it next to a result
+("session s…, 37 trials, head 5593aac3").
+
+What the chain detects, and what it does not:
+
+| Change to the file | Detected |
+|---|---|
+| Editing any line except the last | Yes |
+| Deleting a line, including the first | Yes |
+| Inserting a line, or moving one | Yes |
+| Mixing lines with and without `prev` | Yes |
+| Cutting lines off the end | Only against a head quoted or stored elsewhere |
+| Editing the last line | Only against a head quoted or stored elsewhere |
+| Rewriting the whole file with a fresh, valid chain | Only against a head quoted or stored elsewhere |
+
+A chain makes a ledger tamper-evident relative to its head, nothing more. Anchoring the head (in a
+git commit, a signature, or a message to the person you report to) is what turns it into a
+commitment; built-in anchoring is a possible follow-up.
+
+Ledgers written before the chain existed have no `prev` on any line. They still load, are reported
+as `ledger_chain: "unchained"` with no `ledger_head`, and lines appended to them stay unchained, so
+a file never mixes the two forms. Edits to an unchained ledger cannot be detected; start a new
+session to get a chained one.
+
 ### Deflation
 
 `session_report` takes the per-period Sharpe ratio of every trial, their sample variance `V` and
@@ -145,8 +188,10 @@ holdout rows, nothing is evaluated and the holdout stays sealed.
 A session is a record, not a sandbox. An agent can run backtests outside a session, start a new
 session to get a fresh count, or edit the ledger file. sigc makes these visible rather than
 impossible: sessions are listed ([#87](https://github.com/esploro-group/sigc/issues/87)), every
-result outside a session says it was not counted, and a hash-chained ledger
-([#85](https://github.com/esploro-group/sigc/issues/85)) will make edits detectable. When you
+result outside a session says it was not counted, and the ledger is hash-chained
+([#85](https://github.com/esploro-group/sigc/issues/85)), so edits, insertions and deletions are
+detected and `session_report` gives a head hash to quote; cutting trials off the end shows only
+against a head recorded elsewhere. When you
 read a result an agent reports, ask for the session id and read the report yourself.
 
 ## Agent-facing documentation
@@ -191,7 +236,7 @@ Agents with a shell should not scrape coloured text.
 | Issue | |
 |---|---|
 | [#84](https://github.com/esploro-group/sigc/issues/84) | `sigc reproduce`: rerun a result from its provenance and say which input changed |
-| [#85](https://github.com/esploro-group/sigc/issues/85) | Hash-chain the session ledger so edits and deletions are detectable |
+| [#85](https://github.com/esploro-group/sigc/issues/85) | Hash-chain the session ledger so edits and deletions are detectable (done: see [The hash chain](#the-hash-chain)) |
 | [#52](https://github.com/esploro-group/sigc/issues/52) | Tamper-evident audit log for the CLI, daemon and MCP server |
 
 ### MCP resources and prompts

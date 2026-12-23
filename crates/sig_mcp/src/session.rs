@@ -14,6 +14,18 @@
 //! with one event per line (`session_started`, `trial`, `holdout_unsealed`).
 //! It is append-only: the state of a session is whatever its file says, so
 //! sessions survive server restarts and can be audited or committed.
+//!
+//! The ledger is hash-chained. Every line carries `prev`, the blake3 hash
+//! (hex) of the exact bytes of the line before it, without its newline; the
+//! first line's `prev` is the hash of the empty string. Loading a session
+//! verifies the chain and refuses a ledger whose chain is broken, so editing,
+//! inserting, deleting or reordering any line but the last is detected. Cutting
+//! lines off the end, or editing the last line, leaves a valid chain: only a
+//! head hash recorded elsewhere (quoted next to a result, committed to git)
+//! catches that. `session_report` returns the head hash, the blake3 of the
+//! last line. Ledgers written before the chain existed have no `prev` fields;
+//! they still load, are reported as `unchained`, and stay unchained when
+//! appended to.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -141,6 +153,61 @@ pub struct UnsealRecord {
     pub result: HoldoutMetrics,
 }
 
+/// The blake3 hash, as lowercase hex, that chains ledger lines.
+pub fn line_hash(line: &str) -> String {
+    blake3::hash(line.as_bytes()).to_hex().to_string()
+}
+
+/// The `prev` of a ledger's first line: the hash of the empty string.
+pub fn chain_genesis() -> String {
+    line_hash("")
+}
+
+/// A ledger line as written: `prev` first, then the event's own fields.
+#[derive(Serialize)]
+struct ChainedLine<'a> {
+    prev: &'a str,
+    #[serde(flatten)]
+    event: &'a Event,
+}
+
+/// Serialise one ledger line (without its newline). `prev` is `None` only
+/// when appending to a ledger written before the chain existed.
+pub fn ledger_line(event: &Event, prev: Option<&str>) -> Result<String, String> {
+    match prev {
+        Some(prev) => serde_json::to_string(&ChainedLine { prev, event }),
+        None => serde_json::to_string(event),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Whether a ledger is hash-chained, and its head.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChainState {
+    /// `true` when every line carries `prev`; `false` for a ledger written
+    /// before the chain existed.
+    pub chained: bool,
+    /// blake3 of the last line: the value the next line's `prev` must hold.
+    pub head: String,
+}
+
+impl ChainState {
+    /// The `prev` for the next appended line: the head, or `None` for an
+    /// unchained ledger, which stays unchained.
+    pub fn prev(&self) -> Option<&str> {
+        self.chained.then_some(self.head.as_str())
+    }
+
+    /// `chained` or `unchained`, as reports show it.
+    pub fn label(&self) -> &'static str {
+        if self.chained {
+            "chained"
+        } else {
+            "unchained"
+        }
+    }
+}
+
 /// One line of a session ledger.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "event", rename_all = "snake_case")]
@@ -170,6 +237,8 @@ pub struct Session {
     pub holdout: Option<HoldoutSpec>,
     pub trials: Vec<TrialRecord>,
     pub unsealed: Option<UnsealRecord>,
+    /// The ledger's hash chain, verified when the session was loaded.
+    pub chain: ChainState,
 }
 
 /// Returned by `start_session`.
@@ -242,6 +311,12 @@ pub struct SessionReport {
     pub holdout: Option<HoldoutSpec>,
     pub holdout_state: String,
     pub holdout_result: Option<UnsealRecord>,
+    /// `chained`, or `unchained` for a ledger written before the hash
+    /// chain existed.
+    pub ledger_chain: String,
+    /// blake3 of the ledger's last line, which commits to every line before
+    /// it. Quote it with the result; `None` for an unchained ledger.
+    pub ledger_head: Option<String>,
     pub note: String,
 }
 
@@ -253,6 +328,8 @@ pub struct SessionSummary {
     pub started_at_unix: u64,
     pub trials: usize,
     pub holdout_state: String,
+    /// `chained` or `unchained`.
+    pub ledger_chain: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -370,9 +447,11 @@ impl Ledger {
         Ok(self.dir.join(format!("{id}.jsonl")))
     }
 
-    fn append(&self, id: &str, event: &Event) -> Result<(), String> {
+    /// Append one event. `prev` is the current head for a chained ledger,
+    /// the genesis hash for a new one, and `None` for an unchained ledger.
+    fn append(&self, id: &str, event: &Event, prev: Option<&str>) -> Result<(), String> {
         let path = self.path(id)?;
-        let mut line = serde_json::to_string(event).map_err(|e| e.to_string())?;
+        let mut line = ledger_line(event, prev)?;
         line.push('\n');
         let mut f = std::fs::OpenOptions::new()
             .create(true)
@@ -384,7 +463,8 @@ impl Ledger {
             .map_err(|e| format!("cannot write ledger '{}': {e}", path.display()))
     }
 
-    /// Rebuild a session from its ledger file.
+    /// Rebuild a session from its ledger file, verifying its hash chain.
+    /// Read-only: a broken chain is an error, never repaired.
     pub fn load(&self, id: &str) -> Result<Session, String> {
         let path = self.path(id)?;
         let text = std::fs::read_to_string(&path).map_err(|_| {
@@ -394,12 +474,56 @@ impl Ledger {
             )
         })?;
         let mut session: Option<Session> = None;
+        // `None` until the first line says whether the ledger is chained.
+        let mut chained: Option<bool> = None;
+        let mut head = chain_genesis();
         for (i, line) in text.lines().enumerate() {
             if line.trim().is_empty() {
                 continue;
             }
-            let event: Event = serde_json::from_str(line)
-                .map_err(|e| format!("{}:{}: corrupt ledger line: {e}", path.display(), i + 1))?;
+            let at = || format!("{}:{}", path.display(), i + 1);
+            let mut value: serde_json::Value = serde_json::from_str(line)
+                .map_err(|e| format!("{}: corrupt ledger line: {e}", at()))?;
+            let prev = match value.as_object_mut().and_then(|o| o.remove("prev")) {
+                None => None,
+                Some(serde_json::Value::String(p)) => Some(p),
+                Some(_) => {
+                    return Err(format!(
+                        "{}: corrupt ledger line: `prev` is not a string",
+                        at()
+                    ))
+                }
+            };
+            match (chained, prev) {
+                (None, None) => chained = Some(false),
+                (Some(false), None) => {}
+                (None | Some(true), Some(p)) => {
+                    if p != head {
+                        let what = if chained.is_none() {
+                            "the first line's `prev` is not the hash of the empty string, so \
+                             lines were deleted from the start"
+                        } else {
+                            "`prev` does not match the hash of the line before it, so a line \
+                             was edited, inserted, deleted or moved"
+                        };
+                        return Err(format!(
+                            "{}: ledger hash chain broken: {what}. The ledger cannot be trusted.",
+                            at()
+                        ));
+                    }
+                    chained = Some(true);
+                }
+                (Some(true), None) | (Some(false), Some(_)) => {
+                    return Err(format!(
+                        "{}: ledger hash chain broken: chained and unchained lines are mixed. \
+                         The ledger cannot be trusted.",
+                        at()
+                    ))
+                }
+            }
+            head = line_hash(line);
+            let event: Event = serde_json::from_value(value)
+                .map_err(|e| format!("{}: corrupt ledger line: {e}", at()))?;
             match (event, session.as_mut()) {
                 (
                     Event::SessionStarted {
@@ -420,6 +544,10 @@ impl Ledger {
                         holdout,
                         trials: Vec::new(),
                         unsealed: None,
+                        chain: ChainState {
+                            chained: false,
+                            head: String::new(),
+                        },
                     })
                 }
                 (Event::Trial(t), Some(s)) => s.trials.push(t),
@@ -433,7 +561,12 @@ impl Ledger {
                 }
             }
         }
-        session.ok_or_else(|| format!("{}: empty ledger", path.display()))
+        let mut session = session.ok_or_else(|| format!("{}: empty ledger", path.display()))?;
+        session.chain = ChainState {
+            chained: chained == Some(true),
+            head,
+        };
+        Ok(session)
     }
 
     pub fn list(&self) -> Result<SessionList, String> {
@@ -465,6 +598,7 @@ impl Ledger {
             match self.load(id) {
                 Ok(session) => out.sessions.push(SessionSummary {
                     holdout_state: holdout_state(&session).to_string(),
+                    ledger_chain: session.chain.label().to_string(),
                     trials: session.trials.len(),
                     session_id: session.id,
                     name: session.name,
@@ -536,6 +670,7 @@ impl Ledger {
                 hypothesis,
                 holdout: holdout.clone(),
             },
+            Some(&chain_genesis()),
         )?;
         let note = match &holdout {
             Some(h) => format!(
@@ -633,7 +768,7 @@ impl Ledger {
             metrics: core::metrics_out(&report.metrics),
             stats,
         };
-        self.append(id, &Event::Trial(record))?;
+        self.append(id, &Event::Trial(record), session.chain.prev())?;
 
         let mut sharpes: Vec<f64> = session.trials.iter().map(|t| t.stats.sharpe).collect();
         sharpes.push(stats.sharpe);
@@ -724,11 +859,22 @@ impl Ledger {
             holdout: session.holdout.clone(),
             holdout_state,
             holdout_result: session.unsealed.clone(),
-            note: "The deflated Sharpe ratio uses every trial recorded in this session and the \
-                   variance of their per-period Sharpe ratios. Quote it, with the trial count, \
-                   instead of the best raw Sharpe. Trials run outside the session are not \
-                   counted."
-                .into(),
+            ledger_chain: session.chain.label().to_string(),
+            ledger_head: session.chain.chained.then(|| session.chain.head.clone()),
+            note: if session.chain.chained {
+                "The deflated Sharpe ratio uses every trial recorded in this session and the \
+                 variance of their per-period Sharpe ratios. Quote it, with the trial count and \
+                 ledger_head, instead of the best raw Sharpe. ledger_head commits to every line \
+                 of the ledger; anyone holding it can tell if trials are later removed or edited. \
+                 Trials run outside the session are not counted."
+            } else {
+                "The deflated Sharpe ratio uses every trial recorded in this session and the \
+                 variance of their per-period Sharpe ratios. Quote it, with the trial count, \
+                 instead of the best raw Sharpe. Trials run outside the session are not \
+                 counted. This ledger predates the hash chain, so edits to it cannot be \
+                 detected; start a new session for a chained ledger."
+            }
+            .into(),
         })
     }
 
@@ -837,7 +983,11 @@ impl Ledger {
             holdout,
             result,
         };
-        self.append(id, &Event::HoldoutUnsealed(record.clone()))?;
+        self.append(
+            id,
+            &Event::HoldoutUnsealed(record.clone()),
+            session.chain.prev(),
+        )?;
         drop(_guard);
         let research = self.report(id)?;
         Ok(UnsealOutput {

@@ -20,7 +20,7 @@ listener. The only files it writes are research-session ledgers (see below).
 | `get_example` | `name` | Source of one example strategy |
 | `start_session` | `name`, `hypothesis`, `holdout_start`, `holdout_end` (all optional) | A `session_id`. Every `run_backtest` that passes it is recorded and counted; rows from `holdout_start` on are hidden from them |
 | `list_sessions` | none | Every session in the ledger directory, newest first: id, name, hypothesis, start time, trial count and holdout state (`none`, `sealed` or `unsealed`). Ledger files that cannot be read are listed under `skipped`. A missing ledger directory gives an empty list |
-| `session_report` | `session_id` | Trial count, distinct strategies, variance of the trials' Sharpe ratios, and the best trial's probabilistic and deflated Sharpe ratios, deflated by the session's own trial count |
+| `session_report` | `session_id` | Trial count, distinct strategies, variance of the trials' Sharpe ratios, and the best trial's probabilistic and deflated Sharpe ratios, deflated by the session's own trial count. Also `ledger_chain` and `ledger_head`, the hash of the ledger's last line, to quote with the result |
 | `unseal_holdout` | `session_id`, `source` or `path`, `dataset` | The final strategy's metrics on the holdout rows. Allowed once; the session is closed afterwards |
 
 `run_backtest` also takes `session_id`. Every result carries a `provenance`
@@ -36,7 +36,11 @@ next to the strategy. The directory is `--ledger-dir`, else
 `$SIGC_LEDGER_DIR`, else `<root>/.sigc/ledger`. Inside a session with a
 holdout, a strategy whose `backtest from .. to ..` range reaches the holdout
 is refused, and a strategy without a range runs on the rows before it. Refused
-runs are not trials. See [the AI-native design](https://github.com/esploro-group/sigc/blob/main/docs/ai-native.md).
+runs are not trials. The ledger is hash-chained: each line's `prev` is the
+blake3 hash of the line before it, so an edited, inserted, deleted or moved
+line is detected and the session refused. Lines cut from the end are caught
+only by comparing with a `ledger_head` quoted earlier. Ledgers from before the
+chain load as `unchained`. See [the AI-native design](https://github.com/esploro-group/sigc/blob/main/docs/ai-native.md).
 
 **Datasets.** `sample` is the bundled illustrative file
 `docs/examples/data/sample_prices.csv` (5 tickers, 105 trading days in 2024).

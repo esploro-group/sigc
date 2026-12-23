@@ -335,7 +335,9 @@ listed under skipped.",
         description = "Summarise a research session: number of trials, distinct strategies, \
 variance of the trials' Sharpe ratios, the Sharpe expected from luck alone, and the best \
 trial's probabilistic and deflated Sharpe ratios (deflated by this session's trial count). \
-Also shows whether the holdout is sealed and, once unsealed, its result.",
+Also shows whether the holdout is sealed and, once unsealed, its result, and ledger_head: the \
+hash of the ledger's last line, which commits to every trial; quote it with the result. A ledger \
+whose hash chain is broken (a line edited, inserted, deleted or moved) is refused.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn session_report(&self, Parameters(args): Parameters<SessionArgs>) -> CallToolResult {
