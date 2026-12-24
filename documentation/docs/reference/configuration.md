@@ -1,326 +1,107 @@
 # Configuration Reference
 
-Complete reference for sigc configuration options.
+sigc reads one configuration file, in TOML, and then applies
+[environment variables](environment-variables.md) on top. Every key is
+optional; anything left out keeps its default.
 
-## Configuration File
+## Which file is read
 
-sigc uses YAML configuration files:
+The first of these, and only that one:
 
-```yaml
-# config.yaml
-data:
-  source: "prices.parquet"
-  format: parquet
+1. the path given with `--config <PATH>`,
+2. the path in `SIGC_CONFIG`,
+3. `./sigc.toml` in the working directory,
+4. `sigc/config.toml` in the platform configuration directory
+   (`~/.config/sigc/config.toml` on Linux).
 
-performance:
-  parallel:
-    enabled: true
-    workers: 8
+A file named by `--config` or `SIGC_CONFIG` must exist; sigc stops with an
+error otherwise. A file that does not parse is also an error. With no file,
+the defaults below are used.
 
-daemon:
-  enabled: true
-  schedule:
-    - cron: "0 16 * * 1-5"
-      action: compute_weights
-```
+## Seeing the effective configuration
 
-## Data Configuration
-
-### Source Options
-
-```yaml
-data:
-  # Local file
-  source: "path/to/data.parquet"
-
-  # S3
-  source: "s3://bucket/path/data.parquet"
-
-  # PostgreSQL
-  source: "postgres://user:pass@host:5432/db"
-
-  # Yahoo Finance
-  source: "yahoo://AAPL,GOOGL,MSFT"
-
-  format: parquet  # csv, parquet, arrow, sql
-```
-
-### Column Mapping
-
-```yaml
-data:
-  columns:
-    date: Date
-    ticker: Symbol
-    close: Numeric as prices
-    volume: Numeric as volume
-    sector: Category as sectors
-```
-
-### Filters
-
-```yaml
-data:
-  filter:
-    - column: market_cap
-      op: ">"
-      value: 1000000000
-    - column: country
-      value: "US"
-```
-
-## Performance Configuration
-
-### Parallelism
-
-```yaml
-performance:
-  parallel:
-    enabled: true
-    workers: auto  # or specific number
-    min_batch_size: 100
-```
-
-### Memory
-
-```yaml
-performance:
-  memory:
-    max_memory_gb: 16
-    target_memory_gb: 12
-
-  memory_map:
-    enabled: true
-    max_mapped_size_gb: 50
-```
-
-### Incremental
-
-```yaml
-performance:
-  incremental:
-    enabled: true
-    checkpoint_dir: "./checkpoints"
-    checkpoint_interval: 1d
-```
-
-## Daemon Configuration
-
-### Basic Daemon
-
-```yaml
-daemon:
-  enabled: true
-  pid_file: "/var/run/sigc/strategy.pid"
-  log_file: "/var/log/sigc/strategy.log"
-```
-
-### Schedule
-
-```yaml
-daemon:
-  schedule:
-    - cron: "30 15 * * 1-5"
-      action: compute_weights
-      timezone: "America/New_York"
-
-    - cron: "55 15 * * 1-5"
-      action: execute_trades
-```
-
-### Actions
-
-| Action | Description |
-|--------|-------------|
-| `compute_weights` | Calculate target weights |
-| `execute_trades` | Send orders to broker |
-| `reconcile` | Check positions match |
-| `report` | Generate report |
-
-## Risk Configuration
-
-### Limits
-
-```yaml
-risk:
-  limits:
-    max_position: 0.03
-    max_sector: 0.20
-    gross_exposure: 2.0
-    net_exposure: [-0.1, 0.1]
-    max_turnover: 0.25
-```
-
-### Loss Limits
-
-```yaml
-risk:
-  loss_limits:
-    daily:
-      warning: 0.02
-      hard: 0.03
-    drawdown:
-      warning: 0.10
-      hard: 0.15
-```
-
-## Safety Configuration
-
-### Pre-Trade Checks
-
-```yaml
-safety:
-  pre_trade_checks:
-    enabled: true
-    checks:
-      - price_reasonableness
-      - size_limit
-      - liquidity
-```
-
-### Circuit Breakers
-
-```yaml
-safety:
-  circuit_breakers:
-    - name: daily_loss
-      condition: daily_pnl < -0.03
-      action: halt_trading
-```
-
-## Broker Configuration
-
-### Alpaca
-
-```yaml
-broker:
-  name: alpaca
-  paper: true
-
-  credentials:
-    api_key: ${ALPACA_API_KEY}
-    api_secret: ${ALPACA_API_SECRET}
-
-  settings:
-    base_url: "https://paper-api.alpaca.markets"
-```
-
-### Order Settings
-
-```yaml
-execution:
-  order_type: limit
-  limit_offset_bps: 5
-  timeout_seconds: 30
-  max_retries: 3
-```
-
-## Alerting Configuration
-
-### Channels
-
-```yaml
-alerting:
-  slack:
-    webhook: ${SLACK_WEBHOOK}
-    channel: "#trading"
-
-  pagerduty:
-    service_key: ${PAGERDUTY_KEY}
-
-  email:
-    smtp_host: "smtp.gmail.com"
-    smtp_port: 587
-    from: "alerts@example.com"
-    to: ["team@example.com"]
-```
-
-### Rules
-
-```yaml
-alerting:
-  rules:
-    - name: "Large Loss"
-      condition: daily_loss > 0.02
-      severity: warning
-      channels: [slack]
-
-    - name: "Circuit Breaker"
-      condition: daily_loss > 0.03
-      severity: critical
-      channels: [slack, pagerduty]
-```
-
-## Monitoring Configuration
-
-### Prometheus
-
-```yaml
-monitoring:
-  prometheus:
-    enabled: true
-    port: 9090
-
-  metrics:
-    - portfolio_value
-    - daily_return
-    - position_count
-```
-
-### Health Checks
-
-```yaml
-monitoring:
-  health_checks:
-    interval: 60s
-    checks:
-      - daemon_alive
-      - broker_connected
-      - data_fresh
-```
-
-## Logging Configuration
-
-```yaml
-logging:
-  level: info  # debug, info, warn, error
-  format: json
-  output: /var/log/sigc/
-  rotation:
-    max_size_mb: 100
-    max_files: 10
-  retention: 30d
-```
-
-## Environment Variables
-
-Configuration can reference environment variables:
-
-```yaml
-broker:
-  credentials:
-    api_key: ${ALPACA_API_KEY}
-```
-
-Set in environment:
 ```bash
-export ALPACA_API_KEY="your_key"
+sigc config show
+sigc --config deploy/sigc.toml config show
 ```
 
-## Configuration Precedence
+prints every key, its value and where the value came from (`default`,
+`file <path>` or `env <VARIABLE>`). Secrets are shown as `"[redacted]"`.
 
-1. CLI arguments (highest)
+## Keys
+
+The CLI acts on the keys marked **CLI**. The others are read into
+`sig_runtime::RuntimeConfig` and shown by `sigc config show`, for code that
+uses `sig_runtime` as a library; no CLI command uses them yet.
+
+```toml
+[logging]
+level = "info"          # CLI: log filter when RUST_LOG is unset (env SIGC_LOG_LEVEL)
+audit_path = "audit.jsonl"  # env SIGC_AUDIT_LOG
+json = false
+# file = "sigc.log"
+
+[execution]
+num_threads = 0         # CLI: Rayon pool size, 0 = one per CPU (env SIGC_THREADS)
+chunk_size = 100
+use_simd = true
+simd_threshold = 64
+
+[cache]
+directory = "/var/cache/sigc"   # CLI: compiled-IR cache (env SIGC_CACHE_DIR)
+enabled = true
+max_size_mb = 1024
+ttl_seconds = 86400
+
+[database]
+host = "localhost"      # env SIGC_DB_HOST, alias PGHOST
+port = 5432             # env SIGC_DB_PORT, alias PGPORT
+database = "sigc"       # env SIGC_DB_NAME, alias PGDATABASE
+user = "postgres"       # env SIGC_DB_USER, alias PGUSER
+# password: give it with SIGC_DB_PASSWORD_FILE (or SIGC_DB_PASSWORD), not here
+max_connections = 10
+min_connections = 1
+connect_timeout = "30s"
+query_timeout = "300s"
+
+[data]
+data_dir = "data"
+date_column = "date"
+price_columns = ["open", "high", "low", "close"]
+volume_column = "volume"
+adjust_corporate_actions = true
+validate_quality = true
+max_missing_pct = 5.0
+
+[alerts]
+# slack_webhook: give it with SLACK_WEBHOOK_URL_FILE (or SLACK_WEBHOOK_URL)
+# slack_channel = "#alerts"
+# email_server = "smtp.example.com"
+email_recipients = []
+on_backtest_complete = false
+on_error = false
+```
+
+Durations take a number with `s`, `m` or `h` (`"30s"`, `"5m"`), or a bare
+number of seconds.
+
+## Secrets
+
+`database.password` and `alerts.slack_webhook` are secrets. A file may set
+them, but it is better to keep them out of configuration files and give them
+through `<NAME>_FILE` (for example `SIGC_DB_PASSWORD_FILE=/run/secrets/db`),
+the convention used by Docker and Kubernetes secrets. Secrets never appear in
+`Debug` output, logs or `sigc config show`, and `RuntimeConfig::save` does
+not write them. See [Secrets from files](environment-variables.md#secrets-from-files).
+
+## Precedence
+
+Highest first:
+
+1. Command-line flags (`--verbose` over `logging.level`, for example)
 2. Environment variables
-3. Configuration file
-4. Default values (lowest)
-
-## Validation
-
-Validate configuration:
-
-```bash
-sigc config validate --config config.yaml
-```
+3. The configuration file
+4. Built-in defaults
 
 ## See Also
 

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Research-session ledgers are hash-chained: every line carries `prev`, the blake3 hash of the line before it, and loading a session refuses a broken chain, so edited, inserted, deleted or reordered trials are detected. `session_report` returns `ledger_chain` and `ledger_head`, a hash to quote next to a result. Ledgers written before the chain load as `unchained` (#85)
+- The CLI loads its configuration once at start-up: `--config`, then `SIGC_CONFIG`, then `./sigc.toml`, then `~/.config/sigc/config.toml`, then environment overrides. `sigc config show` prints each effective value and where it came from. Every secret sigc reads (`SIGC_DB_PASSWORD`, `PGPASSWORD`, `SLACK_WEBHOOK_URL`, `SIGC_TOKEN`, `STOOQ_APIKEY`) also accepts `<NAME>_FILE`; a set but unreadable file is an error. Secrets are redacted in `Debug` output, logs and `config show`. `SIGC_DB_*` is the one way to give Postgres credentials, with the `PG*` variables as aliases. The environment-variable reference now lists only variables the code reads, checked by a test (#55)
 
 ### Fixed
 

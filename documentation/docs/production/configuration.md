@@ -4,25 +4,23 @@ Complete configuration reference for sigc.
 
 ## Configuration Files
 
+!!! note
+    The configuration file sigc reads today is TOML, with the keys listed in
+    the [Configuration Reference](../reference/configuration.md). sigc does not
+    read the YAML settings shown further down this page. Run
+    `sigc config show` to see what sigc actually uses.
+
 ### Location Priority
 
-1. Command line: `--config path/to/config.yaml`
+1. Command line: `--config path/to/sigc.toml`
 2. Environment: `$SIGC_CONFIG`
-3. Current directory: `./sigc.yaml`
-4. Home directory: `~/.sigc/config.yaml`
-5. System: `/etc/sigc/config.yaml`
+3. Current directory: `./sigc.toml`
+4. Configuration directory: `~/.config/sigc/config.toml`
 
-### Format
-
-YAML format with environment variable substitution:
-
-```yaml
-# Variables from environment
-api_key: ${ALPACA_API_KEY}
-
-# With default value
-region: ${AWS_REGION:-us-east-1}
-```
+Environment variables override the file. Secrets such as the database
+password can come from a file through `<NAME>_FILE` (for example
+`SIGC_DB_PASSWORD_FILE=/run/secrets/db_password`); see
+[Environment Variables](../reference/environment-variables.md).
 
 ## Full Configuration Reference
 
@@ -296,25 +294,17 @@ audit:
 
 ## Environment Variables
 
-### Required
-
-| Variable | Description |
-|----------|-------------|
-| `SIGC_RPC_TOKEN` | RPC authentication token |
-| `ALPACA_API_KEY` | Alpaca API key |
-| `ALPACA_API_SECRET` | Alpaca API secret |
-
-### Optional
-
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SIGC_CONFIG` | Config file path | `./sigc.yaml` |
-| `SIGC_LOG_LEVEL` | Log level | `info` |
-| `SIGC_DATA_DIR` | Data directory | `/var/lib/sigc` |
-| `SIGC_CACHE_DIR` | Cache directory | `/var/cache/sigc` |
-| `AWS_ACCESS_KEY_ID` | AWS access key | - |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret | - |
-| `AWS_REGION` | AWS region | `us-east-1` |
+| `SIGC_CONFIG` | Configuration file (TOML) | `./sigc.toml` if present |
+| `SIGC_LOG_LEVEL` | Log filter | `info` |
+| `SIGC_CACHE_DIR` | Cache directory | `~/.cache/sigc` |
+| `SIGC_DB_PASSWORD_FILE` | File holding the Postgres password | - |
+| `SIGC_TOKEN_FILE` | File holding the token for `sigc request` | - |
+
+The full list is in [Environment Variables](../reference/environment-variables.md).
+S3 credentials follow the standard AWS chain (environment, web identity,
+container credentials, instance metadata).
 
 ## Configuration Profiles
 

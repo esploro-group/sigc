@@ -109,10 +109,9 @@ schedule:
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `ALPACA_API_KEY` | For trading | Alpaca API key |
-| `ALPACA_API_SECRET` | For trading | Alpaca API secret |
-| `SIGC_CONFIG` | No | Config file path |
+| `SIGC_CONFIG` | No | Configuration file (TOML) |
 | `SIGC_LOG_LEVEL` | No | Log level (debug, info, warn, error) |
+| `SIGC_DB_PASSWORD_FILE` | No | File holding the Postgres password |
 
 [All Variables →](environment-variables.md)
 

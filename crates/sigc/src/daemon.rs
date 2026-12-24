@@ -75,6 +75,8 @@ pub struct DaemonConfig {
     pub data_policy: DataPolicy,
     /// Directory relative data paths resolve against.
     pub base_dir: PathBuf,
+    /// Compiled-IR cache directory (`cache.directory` in the configuration).
+    pub cache_dir: PathBuf,
 }
 
 /// RPC response message
@@ -180,11 +182,9 @@ impl Daemon {
         );
 
         // Daemon owns the cache exclusively
-        let cache_dir = dirs::cache_dir()
-            .unwrap_or_else(|| std::path::PathBuf::from("."))
-            .join("sigc");
+        let cache_dir = &config.cache_dir;
 
-        let cache = match sig_cache::Cache::open(&cache_dir) {
+        let cache = match sig_cache::Cache::open(cache_dir) {
             Ok(c) => {
                 tracing::info!("Cache opened successfully (daemon owns it)");
                 Some(c)

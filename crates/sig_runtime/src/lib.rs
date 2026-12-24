@@ -35,6 +35,7 @@ pub mod rigor;
 pub mod risk_models;
 pub mod safety;
 pub mod scheduler;
+pub mod secret;
 pub mod simd_kernels;
 pub mod universe;
 pub mod viz;
@@ -53,8 +54,8 @@ pub use audit::{audit_log, init_audit_logger, AuditEntry, AuditEvent, AuditLogge
 pub use backtest::Backtester;
 pub use benchmark::BenchmarkAnalyzer;
 pub use config::{
-    AlertConfig, BacktestConfig, CacheConfig, DataConfig, DatabaseConfig, ExecutionConfig,
-    LoggingConfig, RuntimeConfig, StrategyParams,
+    AlertConfig, BacktestConfig, CacheConfig, ConfigSource, DataConfig, DatabaseConfig,
+    ExecutionConfig, LoadedConfig, LoggingConfig, RuntimeConfig, StrategyParams,
 };
 pub use connectors::{CloudConnector, Connector, ConnectorEnv, ConnectorRegistry, SqlConnector};
 pub use connectors_async::{
@@ -129,6 +130,7 @@ pub use scheduler::{
     CronScheduler, Job, JobResult, JobScheduler, JobStatus, MemoryScheduler, Schedule,
     SchedulerRegistry,
 };
+pub use secret::{process_env, secret_from_env, EnvLookup, EnvSecret, Secret};
 pub use simd_kernels::{
     batch_rolling_mean, batch_rolling_std, cumsum_simd, ema_simd, rolling_mean_simd,
     rolling_std_simd, KernelConfig, KernelDispatcher,

@@ -256,15 +256,18 @@ impl PostgresResultStore {
         }
     }
 
-    /// Create from environment variables
-    pub fn from_env() -> Option<Self> {
-        let host = std::env::var("PGHOST").ok()?;
-        let port: u16 = std::env::var("PGPORT").ok()?.parse().ok()?;
-        let database = std::env::var("PGDATABASE").ok()?;
-        let user = std::env::var("PGUSER").ok()?;
-        let password = std::env::var("PGPASSWORD").ok()?;
-
-        Some(Self::new(&host, port, &database, &user, &password))
+    /// Create from the environment: `SIGC_DB_*` (or the `PG*` aliases), see
+    /// [`crate::DatabaseConfig::from_env`]. `Ok(None)` when no host is set.
+    pub fn from_env() -> Result<Option<Self>> {
+        Ok(crate::DatabaseConfig::from_env()?.map(|db| {
+            Self::new(
+                &db.host,
+                db.port,
+                &db.database,
+                &db.user,
+                db.password.expose(),
+            )
+        }))
     }
 
     fn connection_string(&self) -> String {

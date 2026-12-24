@@ -321,22 +321,15 @@ data:
 
 ## Environment Variables
 
-### Required
-
-| Variable | Description |
-|----------|-------------|
-| `ALPACA_API_KEY` | Alpaca API key |
-| `ALPACA_API_SECRET` | Alpaca API secret |
-
-### Optional
-
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SIGC_CONFIG` | Config file path | `/etc/esploro-group/sigc.yaml` |
-| `SIGC_LOG_LEVEL` | Log level | `info` |
-| `SIGC_RPC_TOKEN` | RPC auth token | - |
-| `AWS_ACCESS_KEY_ID` | AWS access key | - |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret | - |
+| `SIGC_CONFIG` | Configuration file (TOML) | - |
+| `SIGC_LOG_LEVEL` | Log filter | `info` |
+| `SIGC_DB_PASSWORD_FILE` | File holding the Postgres password, e.g. a Docker secret under `/run/secrets/` | - |
+| `SIGC_TOKEN_FILE` | File holding the token for `sigc request` | - |
+
+See [Environment Variables](../reference/environment-variables.md) for the
+full list.
 
 ## Volume Mounts
 
