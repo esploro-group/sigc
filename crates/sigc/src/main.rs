@@ -108,7 +108,7 @@ enum Commands {
         /// Input .sig file
         input: PathBuf,
 
-        /// Output report file (json or csv)
+        /// Output report file: a path ending in .json or .csv (lower case)
         #[arg(short, long)]
         output: Option<PathBuf>,
 
@@ -552,6 +552,25 @@ fn main() -> Result<()> {
             trial_sharpe_variance,
             synthetic,
         }) => {
+            if let Some(path) = &output {
+                match path.extension().and_then(|s| s.to_str()) {
+                    Some("json" | "csv") => {}
+                    Some(ext) => {
+                        print_error(&format!(
+                            "unsupported report format '{ext}' (use .json or .csv)"
+                        ));
+                        std::process::exit(1);
+                    }
+                    None => {
+                        print_error(&format!(
+                            "report path '{}' has no extension (use .json or .csv)",
+                            path.display()
+                        ));
+                        std::process::exit(1);
+                    }
+                }
+            }
+
             print_info(&format!("Running: {}", input.display()));
 
             let source = match std::fs::read_to_string(&input) {
@@ -790,9 +809,7 @@ fn main() -> Result<()> {
                         std::fs::write(&output_path, csv)?;
                         print_success(&format!("Report exported to: {}", output_path.display()));
                     }
-                    _ => {
-                        print_warning(&format!("Unknown output format: {}", ext));
-                    }
+                    _ => unreachable!("report extension is checked before the run"),
                 }
             }
         }

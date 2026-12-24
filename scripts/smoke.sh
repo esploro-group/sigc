@@ -36,5 +36,11 @@ python3 -c 'import json,sys; m=json.load(open(sys.argv[1]))["metrics"]; assert "
 "$SIGC" run examples/realdata.sig --output "$tmp/report.csv" >/dev/null 2>&1
 head -1 "$tmp/report.csv" | grep -q "metric,value" && pass "run examples/realdata.sig -> CSV report"
 
+if "$SIGC" run examples/quickstart.sig --output "$tmp/report.txt" >"$tmp/badext.txt" 2>&1; then
+  fail "run --output report.txt must exit non-zero"
+fi
+grep -q "unsupported report format" "$tmp/badext.txt" && [ ! -e "$tmp/report.txt" ] \
+  && pass "run --output report.txt is rejected" || { cat "$tmp/badext.txt"; fail "expected an unsupported format error"; }
+
 python3 scripts/mcp_smoke.py "$SIGC"
 echo "smoke test passed"
