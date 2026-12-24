@@ -84,6 +84,11 @@ struct Cli {
     /// Enable verbose output
     #[arg(short, long, global = true)]
     verbose: bool,
+
+    /// Configuration file (TOML). Defaults to $SIGC_CONFIG, then ./sigc.toml,
+    /// then ~/.config/sigc/config.toml. Environment variables override it.
+    #[arg(long, global = true, value_name = "PATH")]
+    config: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -140,7 +145,8 @@ enum Commands {
         #[arg(long, default_value = "yahoo", value_parser = ["yahoo", "stooq"])]
         source: String,
 
-        /// Stooq API key (or set STOOQ_APIKEY). Ignored for Yahoo.
+        /// Stooq API key (or set STOOQ_APIKEY or STOOQ_APIKEY_FILE). Ignored
+        /// for Yahoo.
         #[arg(long)]
         apikey: Option<String>,
 
@@ -213,6 +219,12 @@ enum Commands {
         action: CacheAction,
     },
 
+    /// Inspect the configuration
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+
     /// Run the Model Context Protocol (MCP) server on stdio, for AI assistants
     /// such as Claude Code, Claude Desktop, Cursor and VS Code
     #[cfg(feature = "mcp")]
@@ -237,6 +249,32 @@ enum CacheAction {
     Verify,
     /// Clear all cached artifacts
     Clear,
+}
+
+#[derive(Subcommand)]
+enum ConfigAction {
+    /// Print the effective configuration and where each value came from.
+    /// Secrets are redacted.
+    Show,
+}
+
+/// Print `sigc config show`: every key, its value and its source.
+fn print_config(loaded: &sig_runtime::LoadedConfig) -> Result<()> {
+    match &loaded.file {
+        Some(path) => println!("# Configuration file: {}", path.to_string_lossy()),
+        None => println!("# Configuration file: none (built-in defaults)"),
+    }
+    let entries = loaded.entries()?;
+    let width = entries
+        .iter()
+        .map(|(k, v, _)| k.len() + v.len() + 3)
+        .max()
+        .unwrap_or(0);
+    for (key, value, source) in entries {
+        let line = format!("{key} = {value}");
+        println!("{line:<width$}  # {}", source.describe());
+    }
+    Ok(())
 }
 
 #[derive(Subcommand)]
@@ -278,6 +316,7 @@ fn unexpected_response(response: daemon::Response) -> Result<()> {
 fn daemon_config(
     token_file: Option<&std::path::Path>,
     allow_data: &[String],
+    cache_dir: PathBuf,
 ) -> Result<daemon::DaemonConfig> {
     let base_dir = std::env::current_dir()?;
     let tokens = token_file.map(access::TokenStore::from_file).transpose()?;
@@ -294,6 +333,7 @@ fn daemon_config(
         tokens,
         data_policy,
         base_dir,
+        cache_dir,
     })
 }
 
@@ -316,12 +356,32 @@ fn main() -> Result<()> {
         return runtime.block_on(sig_mcp::serve_stdio(root, ledger_dir.clone()));
     }
 
-    // Initialize tracing
+    // Load the configuration once: --config, then SIGC_CONFIG, then the
+    // default paths, then environment overrides. A file that was named but
+    // cannot be read, or a secret file that cannot be read, stops here.
+    let loaded = sig_runtime::RuntimeConfig::resolve(cli.config.as_deref())?;
+    let config = &loaded.config;
+
+    // execution.num_threads (SIGC_THREADS) sizes the Rayon pool, unless
+    // RAYON_NUM_THREADS is set. No threads have started yet.
+    if config.execution.num_threads > 0 && std::env::var_os("RAYON_NUM_THREADS").is_none() {
+        std::env::set_var(
+            "RAYON_NUM_THREADS",
+            config.execution.num_threads.to_string(),
+        );
+    }
+
+    // Initialize tracing: --verbose, then RUST_LOG, then logging.level
+    // (SIGC_LOG_LEVEL), which defaults to `info`.
     let filter = if cli.verbose {
         EnvFilter::new("debug")
     } else {
-        // Default stays `info`; RUST_LOG (e.g. RUST_LOG=warn) overrides it.
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))
+        match EnvFilter::try_from_default_env() {
+            Ok(f) => f,
+            Err(_) => EnvFilter::try_new(&config.logging.level).map_err(|e| {
+                anyhow::anyhow!("invalid logging.level {:?}: {e}", config.logging.level)
+            })?,
+        }
     };
 
     tracing_subscriber::registry()
@@ -330,6 +390,19 @@ fn main() -> Result<()> {
         .init();
 
     tracing::info!("sigc v{}", env!("CARGO_PKG_VERSION"));
+    match &loaded.file {
+        Some(path) => tracing::debug!("Configuration file: {}", path.to_string_lossy()),
+        None => tracing::debug!("No configuration file; using defaults"),
+    }
+    // Secrets are redacted by their Debug impl.
+    tracing::debug!("Configuration: {:?}", config);
+
+    if let Some(Commands::Config { action }) = &cli.command {
+        match action {
+            ConfigAction::Show => print_config(&loaded)?,
+        }
+        return Ok(());
+    }
 
     // Handle Request commands without cache (they connect to daemon via async)
     if let Some(Commands::Request {
@@ -420,9 +493,7 @@ fn main() -> Result<()> {
 
     // Initialize cache for other commands (only in standalone mode)
     // In brokerless architecture, cache should only be opened when daemon is NOT running
-    let cache_dir = dirs::cache_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("sigc");
+    let cache_dir = config.cache.directory.clone();
 
     // Try to open cache with retry/timeout to avoid lock conflicts
     let cache = match try_open_cache_with_retry(&cache_dir, 3) {
@@ -752,7 +823,13 @@ fn main() -> Result<()> {
             ));
             let fetched = match source.as_str() {
                 "stooq" => {
-                    let key = apikey.or_else(|| std::env::var("STOOQ_APIKEY").ok());
+                    let key = match apikey {
+                        Some(k) => Some(k),
+                        None => {
+                            sig_runtime::secret_from_env("STOOQ_APIKEY", &sig_runtime::process_env)?
+                                .map(|s| s.value.expose().to_string())
+                        }
+                    };
                     if key.is_none() {
                         print_warning("Stooq requires an API key; set --apikey or STOOQ_APIKEY");
                     }
@@ -793,7 +870,7 @@ fn main() -> Result<()> {
             allow_data,
         }) => {
             tracing::info!("Starting daemon on {}", listen);
-            let config = daemon_config(token_file.as_deref(), &allow_data)?;
+            let config = daemon_config(token_file.as_deref(), &allow_data, cache_dir.clone())?;
             let runtime = tokio::runtime::Runtime::new()?;
             runtime.block_on(async {
                 let mut daemon = if let Some(pool_size) = workers {
@@ -806,7 +883,7 @@ fn main() -> Result<()> {
             })?;
         }
 
-        Some(Commands::Request { .. }) => {
+        Some(Commands::Request { .. }) | Some(Commands::Config { .. }) => {
             // Already handled above
             unreachable!()
         }

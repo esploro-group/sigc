@@ -218,10 +218,24 @@ impl TokenStore {
     }
 }
 
-/// Read the client token: `--token-file` first, then `SIGC_TOKEN`. A token
-/// file holds the token as the first word of its first non-comment line.
+/// Read the client token: `--token-file` first, then the file named by
+/// `SIGC_TOKEN_FILE`, then `SIGC_TOKEN`. A token file holds the token as the
+/// first word of its first non-comment line. Setting both `SIGC_TOKEN` and
+/// `SIGC_TOKEN_FILE` is an error.
 pub fn client_token(token_file: Option<&Path>) -> Result<Option<String>> {
-    if let Some(path) = token_file {
+    client_token_with(token_file, &sig_runtime::process_env)
+}
+
+fn client_token_with(
+    token_file: Option<&Path>,
+    env: sig_runtime::EnvLookup,
+) -> Result<Option<String>> {
+    let env_file = env("SIGC_TOKEN_FILE").map(PathBuf::from);
+    if token_file.is_none() && env_file.is_some() && env("SIGC_TOKEN").is_some() {
+        bail!("both SIGC_TOKEN and SIGC_TOKEN_FILE are set; set only one of them");
+    }
+    if let Some(path) = token_file.map(Path::to_path_buf).or(env_file) {
+        let path = path.as_path();
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("reading token file {}", path.display()))?;
         let token = text
@@ -232,8 +246,8 @@ pub fn client_token(token_file: Option<&Path>) -> Result<Option<String>> {
             .with_context(|| format!("token file {} is empty", path.display()))?;
         return Ok(Some(token.to_string()));
     }
-    match std::env::var("SIGC_TOKEN") {
-        Ok(t) if !t.trim().is_empty() => Ok(Some(t.trim().to_string())),
+    match env("SIGC_TOKEN") {
+        Some(t) if !t.trim().is_empty() => Ok(Some(t.trim().to_string())),
         _ => Ok(None),
     }
 }
@@ -375,6 +389,52 @@ mod tests {
 
     const RUN: &str = "run-token-0123456789";
     const ADMIN: &str = "admin-token-0123456789";
+
+    fn env_of(vars: &[(&str, String)]) -> impl Fn(&str) -> Option<String> {
+        let vars: Vec<(String, String)> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect();
+        move |name| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+    }
+
+    #[test]
+    fn client_token_from_env_file_and_value() {
+        let dir = std::env::temp_dir().join(format!("sigc-token-env-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("token");
+        std::fs::write(&file, format!("{RUN}\n")).unwrap();
+        let file_s = file.to_string_lossy().into_owned();
+
+        let env = env_of(&[("SIGC_TOKEN_FILE", file_s.clone())]);
+        assert_eq!(client_token_with(None, &env).unwrap().as_deref(), Some(RUN));
+
+        let env = env_of(&[("SIGC_TOKEN", ADMIN.to_string())]);
+        assert_eq!(
+            client_token_with(None, &env).unwrap().as_deref(),
+            Some(ADMIN)
+        );
+
+        let both = env_of(&[
+            ("SIGC_TOKEN", ADMIN.to_string()),
+            ("SIGC_TOKEN_FILE", file_s),
+        ]);
+        let err = client_token_with(None, &both).unwrap_err().to_string();
+        assert!(err.contains("both SIGC_TOKEN and SIGC_TOKEN_FILE"), "{err}");
+        assert!(!err.contains(ADMIN));
+        // --token-file still wins over both.
+        assert_eq!(
+            client_token_with(Some(&file), &both).unwrap().as_deref(),
+            Some(RUN)
+        );
+
+        let missing = env_of(&[(
+            "SIGC_TOKEN_FILE",
+            dir.join("missing").to_string_lossy().into_owned(),
+        )]);
+        assert!(client_token_with(None, &missing).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn store() -> TokenStore {
         TokenStore::parse_lines(&format!("# comment\n{RUN} run\n\n{ADMIN} admin\n")).unwrap()

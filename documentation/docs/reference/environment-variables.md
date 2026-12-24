@@ -1,212 +1,103 @@
 # Environment Variables Reference
 
-Environment variables for configuring sigc.
+These are the environment variables sigc reads, and no others. A test
+(`crates/sigc/tests/env_docs.rs`) fails if this table lists a variable the
+code does not read, or if the code reads one that is missing here.
 
-## Core Variables
+Most of them override a key in the [configuration file](configuration.md).
+Run `sigc config show` to see the value sigc ends up with for each key and
+where it came from.
 
-### SIGC_HOME
+## All variables
 
-sigc home directory for configuration and cache.
+| Variable | Configuration key | Used by | Description |
+|----------|-------------------|---------|-------------|
+| `SIGC_CONFIG` | | CLI | Path of the TOML configuration file. Used when `--config` is not given. The file must exist. |
+| `SIGC_LOG_LEVEL` | `logging.level` | CLI | Log filter when `RUST_LOG` is unset and `--verbose` is not given, e.g. `warn` or `sigc=debug`. Default `info`. |
+| `RUST_LOG` | | CLI | Log filter; overrides `logging.level`. |
+| `SIGC_THREADS` | `execution.num_threads` | CLI | Size of the Rayon thread pool (`0` = one per CPU). Ignored when `RAYON_NUM_THREADS` is set. |
+| `RAYON_NUM_THREADS` | | CLI, daemon | Rayon thread pool size. The daemon also uses it as the number of threads per worker. |
+| `SIGC_CACHE_DIR` | `cache.directory` | CLI, daemon | Compiled-IR cache directory. Default: `sigc` under the platform cache directory (`~/.cache/sigc` on Linux). |
+| `SIGC_AUDIT_LOG` | `logging.audit_path` | library | Audit log path. Read into the configuration; no CLI command writes an audit log yet. |
+| `SIGC_DB_HOST` | `database.host` | library | Postgres host. |
+| `SIGC_DB_PORT` | `database.port` | library | Postgres port. |
+| `SIGC_DB_NAME` | `database.database` | library | Postgres database name. |
+| `SIGC_DB_USER` | `database.user` | library | Postgres user. |
+| `SIGC_DB_PASSWORD`, `SIGC_DB_PASSWORD_FILE` | `database.password` | library | Postgres password, or a file holding it. Secret. |
+| `PGHOST` | `database.host` | library | Alias of `SIGC_DB_HOST`, used only when that is unset. |
+| `PGPORT` | `database.port` | library | Alias of `SIGC_DB_PORT`. |
+| `PGDATABASE` | `database.database` | library | Alias of `SIGC_DB_NAME`. |
+| `PGUSER` | `database.user` | library | Alias of `SIGC_DB_USER`. |
+| `PGPASSWORD`, `PGPASSWORD_FILE` | `database.password` | library | Alias of `SIGC_DB_PASSWORD` / `SIGC_DB_PASSWORD_FILE`. Secret. |
+| `SLACK_WEBHOOK_URL`, `SLACK_WEBHOOK_URL_FILE` | `alerts.slack_webhook` | library | Slack incoming-webhook URL, or a file holding it. Secret. |
+| `SIGC_TOKEN`, `SIGC_TOKEN_FILE` | | `sigc request` | Bearer token sent to the daemon, or a file holding it, when `--token-file` is not given. Secret. |
+| `STOOQ_APIKEY`, `STOOQ_APIKEY_FILE` | | `sigc fetch` | Stooq API key, or a file holding it, when `--apikey` is not given. Secret. |
+| `SIGC_LOG` | | `sigc mcp` | Log filter for the MCP server, which logs to stderr. Default `warn`. |
+| `SIGC_LEDGER_DIR` | | `sigc mcp` | Directory for research-session ledgers when `--ledger-dir` is not given. |
+| `AWS_REGION` | | library | Region for `ConnectorEnv::s3_from_env`. Default `us-east-1`. |
+| `AWS_ACCESS_KEY_ID` | | library | Access key for `ConnectorEnv::s3_from_env`. |
+| `AWS_SECRET_ACCESS_KEY` | | library | Secret key for `ConnectorEnv::s3_from_env`. Secret. |
 
-```bash
-export SIGC_HOME="/home/user/.sigc"
-```
+"Library" means the variable is read by `sig_runtime` (for example
+`DatabaseConfig::from_env`, `SlackAlertSink::from_env`,
+`PostgresResultStore::from_env`) and shows in `sigc config show`, but no CLI
+command uses it yet.
 
-Default: `~/.sigc`
+## Secrets from files
 
-### SIGC_CONFIG
-
-Path to default configuration file.
-
-```bash
-export SIGC_CONFIG="/path/to/config.yaml"
-```
-
-### SIGC_LOG_LEVEL
-
-Logging verbosity.
-
-```bash
-export SIGC_LOG_LEVEL="debug"  # debug, info, warn, error
-```
-
-Default: `info`
-
-## Data Variables
-
-### SIGC_DATA_DIR
-
-Default directory for data files.
-
-```bash
-export SIGC_DATA_DIR="/data/sigc"
-```
-
-### AWS Credentials
-
-For S3 data access:
-
-```bash
-export AWS_ACCESS_KEY_ID="your_access_key"
-export AWS_SECRET_ACCESS_KEY="your_secret_key"
-export AWS_REGION="us-east-1"
-```
-
-### Database
-
-For PostgreSQL connections:
+Every secret above can be given as a file instead, the convention used by
+Docker and Kubernetes secrets: set `<NAME>_FILE` to the path of a file whose
+contents are the value.
 
 ```bash
-export SIGC_DB_HOST="localhost"
-export SIGC_DB_PORT="5432"
-export SIGC_DB_USER="sigc"
-export SIGC_DB_PASSWORD="password"
-export SIGC_DB_NAME="trading"
+# Kubernetes or Docker mounts the secret as a file:
+export SIGC_DB_PASSWORD_FILE=/run/secrets/sigc_db_password
+sigc config show   # database.password = "[redacted]"  # env SIGC_DB_PASSWORD_FILE
 ```
 
-## Broker Variables
+- Trailing newlines (`\n` or `\r\n`) are removed, so a file written by
+  `echo` works. Other whitespace is kept.
+- Setting both `<NAME>` and `<NAME>_FILE` is an error.
+- If `<NAME>_FILE` is set but the file cannot be read, or is empty, sigc
+  stops with an error. It never falls back to another source.
+- An empty variable counts as unset.
 
-### Alpaca
+Secrets never appear in `Debug` output, logs or `sigc config show`, and
+`RuntimeConfig::save` does not write them.
 
-```bash
-export ALPACA_API_KEY="your_api_key"
-export ALPACA_API_SECRET="your_api_secret"
-export ALPACA_BASE_URL="https://api.alpaca.markets"
-```
+sigc does not fetch secrets from a secret manager itself. Let the platform
+put them in a file (a Kubernetes Secret volume, the Secrets Store CSI driver,
+the Vault agent) and point `<NAME>_FILE` at it.
 
-For paper trading:
-```bash
-export ALPACA_BASE_URL="https://paper-api.alpaca.markets"
-```
+## Postgres credentials
 
-## Alerting Variables
+There is one set of settings: `[database]` in the configuration file and the
+`SIGC_DB_*` variables. The standard libpq variables (`PGHOST`, `PGPORT`,
+`PGDATABASE`, `PGUSER`, `PGPASSWORD`) are aliases: each is used only when its
+`SIGC_DB_*` counterpart is unset. `DatabaseConfig::from_env`,
+`ConnectorEnv::postgres_from_env`, `AsyncConnectorConfig::from_env` and
+`PostgresResultStore::from_env` all read the same variables, and return
+nothing unless `SIGC_DB_HOST` or `PGHOST` is set.
 
-### Slack
+## S3 and other object stores
 
-```bash
-export SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..."
-```
-
-### PagerDuty
-
-```bash
-export PAGERDUTY_SERVICE_KEY="your_service_key"
-```
-
-### Email
-
-```bash
-export SMTP_HOST="smtp.gmail.com"
-export SMTP_PORT="587"
-export SMTP_USER="alerts@example.com"
-export SMTP_PASSWORD="app_password"
-```
-
-## Performance Variables
-
-### SIGC_WORKERS
-
-Number of parallel workers.
-
-```bash
-export SIGC_WORKERS="8"
-```
-
-Default: Number of CPU cores
-
-### SIGC_MAX_MEMORY
-
-Maximum memory usage in GB.
-
-```bash
-export SIGC_MAX_MEMORY="16"
-```
-
-### RUST_LOG
-
-Detailed Rust logging for debugging.
-
-```bash
-export RUST_LOG="sigc=debug,sig_runtime=trace"
-```
-
-## Daemon Variables
-
-### SIGC_PID_FILE
-
-PID file location for daemon.
-
-```bash
-export SIGC_PID_FILE="/var/run/sigc/strategy.pid"
-```
-
-### SIGC_LOG_FILE
-
-Log file location for daemon.
-
-```bash
-export SIGC_LOG_FILE="/var/log/sigc/strategy.log"
-```
-
-## Development Variables
-
-### SIGC_DEV_MODE
-
-Enable development mode with extra checks.
-
-```bash
-export SIGC_DEV_MODE="1"
-```
-
-### SIGC_PROFILE
-
-Enable profiling.
-
-```bash
-export SIGC_PROFILE="1"
-```
-
-## Using in Configuration
-
-Reference environment variables in config files:
-
-```yaml
-broker:
-  credentials:
-    api_key: ${ALPACA_API_KEY}
-    api_secret: ${ALPACA_API_SECRET}
-```
-
-## Loading from File
-
-Create a `.env` file:
-
-```bash
-# .env
-ALPACA_API_KEY=your_key
-ALPACA_API_SECRET=your_secret
-SIGC_LOG_LEVEL=debug
-```
-
-Load before running:
-```bash
-source .env
-sigc run strategy.sig
-```
+Reading `s3://` data goes through the `object_store` crate's
+`AmazonS3Builder::from_env`, which follows the standard AWS credential chain:
+the `AWS_*` variables, web identity tokens (`AWS_WEB_IDENTITY_TOKEN_FILE` with
+`AWS_ROLE_ARN`), ECS container credentials and EC2 instance metadata. sigc
+does not re-implement this; prefer an IAM role to keys in the environment.
+See the `object_store` documentation for the full list.
 
 ## Precedence
 
-1. CLI arguments
-2. Environment variables
-3. Configuration file values
-4. Default values
+For keys in the configuration file, highest first:
 
-## Security Notes
+1. Environment variables (for the database, `SIGC_DB_*` before `PG*`)
+2. The configuration file
+3. Built-in defaults
 
-- Never commit secrets to version control
-- Use secret managers in production
-- Rotate credentials regularly
-- Use separate credentials for paper vs live
+Command-line flags such as `--verbose`, `--token-file` and `--apikey` win
+over both.
 
 ## See Also
 

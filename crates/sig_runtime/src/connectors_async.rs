@@ -14,8 +14,8 @@ pub struct AsyncPgConnector {
     name: String,
 }
 
-/// Configuration for async connector
-#[derive(Debug, Clone)]
+/// Configuration for async connector. `Debug` redacts the password.
+#[derive(Clone)]
 pub struct AsyncConnectorConfig {
     pub host: String,
     pub port: u16,
@@ -46,6 +46,23 @@ impl Default for AsyncConnectorConfig {
     }
 }
 
+impl std::fmt::Debug for AsyncConnectorConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AsyncConnectorConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("database", &self.database)
+            .field("user", &self.user)
+            .field("password", &crate::secret::REDACTED)
+            .field("max_connections", &self.max_connections)
+            .field("min_connections", &self.min_connections)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("idle_timeout", &self.idle_timeout)
+            .field("query_timeout", &self.query_timeout)
+            .finish()
+    }
+}
+
 impl AsyncConnectorConfig {
     pub fn new(host: &str, port: u16, database: &str, user: &str, password: &str) -> Self {
         AsyncConnectorConfig {
@@ -58,16 +75,23 @@ impl AsyncConnectorConfig {
         }
     }
 
-    /// Create from environment variables
-    pub fn from_env() -> Option<Self> {
-        Some(AsyncConnectorConfig {
-            host: std::env::var("PGHOST").ok()?,
-            port: std::env::var("PGPORT").ok()?.parse().ok()?,
-            database: std::env::var("PGDATABASE").ok()?,
-            user: std::env::var("PGUSER").ok()?,
-            password: std::env::var("PGPASSWORD").ok()?,
-            ..Default::default()
-        })
+    /// Create from the environment: `SIGC_DB_*` (or the `PG*` aliases), see
+    /// [`crate::DatabaseConfig::from_env`]. `Ok(None)` when no host is set.
+    pub fn from_env() -> Result<Option<Self>> {
+        Ok(
+            crate::DatabaseConfig::from_env()?.map(|db| AsyncConnectorConfig {
+                host: db.host,
+                port: db.port,
+                database: db.database,
+                user: db.user,
+                password: db.password.expose().to_string(),
+                max_connections: db.max_connections,
+                min_connections: db.min_connections,
+                connect_timeout: db.connect_timeout,
+                query_timeout: db.query_timeout,
+                ..Default::default()
+            }),
+        )
     }
 
     pub fn with_max_connections(mut self, n: u32) -> Self {
@@ -106,10 +130,11 @@ impl AsyncPgConnector {
         })
     }
 
-    /// Create from environment variables
+    /// Create from the environment (`SIGC_DB_*`, or the `PG*` aliases).
     pub async fn from_env() -> Result<Self> {
-        let config = AsyncConnectorConfig::from_env()
-            .ok_or_else(|| SigcError::Runtime("Missing PostgreSQL environment variables".into()))?;
+        let config = AsyncConnectorConfig::from_env()?.ok_or_else(|| {
+            SigcError::Runtime("No Postgres host set (SIGC_DB_HOST or PGHOST)".into())
+        })?;
         Self::new(config).await
     }
 

@@ -1,170 +1,327 @@
 //! Unified configuration system for sigc runtime
 //!
 //! Provides a single configuration structure for all runtime components.
+//!
+//! # Where configuration comes from
+//!
+//! [`RuntimeConfig::resolve`] reads one TOML file, the first of:
+//!
+//! 1. the path given to `sigc --config`,
+//! 2. the path in `SIGC_CONFIG`,
+//! 3. `./sigc.toml`,
+//! 4. `<config dir>/sigc/config.toml` (`~/.config/sigc/config.toml` on Linux),
+//!
+//! and then applies environment variables on top (see [`ENV_OVERRIDES`]).
+//! A path given by `--config` or `SIGC_CONFIG` must exist.
+//!
+//! # Secrets
+//!
+//! `database.password` and `alerts.slack_webhook` are [`Secret`]s: they
+//! never appear in `Debug` output, are never written by
+//! [`RuntimeConfig::save`], and each can be given as a file through a
+//! `*_FILE` variable (see [`crate::secret::secret_from_env`]).
+//!
+//! # Postgres
+//!
+//! The one place Postgres credentials come from is `[database]` plus the
+//! `SIGC_DB_*` variables. The standard libpq variables (`PGHOST`, `PGPORT`,
+//! `PGDATABASE`, `PGUSER`, `PGPASSWORD`) are accepted as aliases: each is
+//! used only when its `SIGC_DB_*` counterpart is unset.
 
+use crate::secret::{process_env, secret_from_env, EnvLookup, Secret, REDACTED};
 use serde::{Deserialize, Serialize};
 use sig_types::{Result, SigcError};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// Environment variable that names the configuration file.
+pub const CONFIG_ENV: &str = "SIGC_CONFIG";
+
+/// The environment variables that override configuration keys, in the order
+/// they are tried: `(key, variables, is_secret)`. The first variable that is
+/// set wins. Secret variables also accept `<NAME>_FILE`.
+pub const ENV_OVERRIDES: &[(&str, &[&str], bool)] = &[
+    ("database.host", &["SIGC_DB_HOST", "PGHOST"], false),
+    ("database.port", &["SIGC_DB_PORT", "PGPORT"], false),
+    ("database.database", &["SIGC_DB_NAME", "PGDATABASE"], false),
+    ("database.user", &["SIGC_DB_USER", "PGUSER"], false),
+    (
+        "database.password",
+        &["SIGC_DB_PASSWORD", "PGPASSWORD"],
+        true,
+    ),
+    ("execution.num_threads", &["SIGC_THREADS"], false),
+    ("alerts.slack_webhook", &["SLACK_WEBHOOK_URL"], true),
+    ("logging.level", &["SIGC_LOG_LEVEL"], false),
+    ("logging.audit_path", &["SIGC_AUDIT_LOG"], false),
+    ("cache.directory", &["SIGC_CACHE_DIR"], false),
+];
+
+/// Configuration keys whose values are secrets.
+const SECRET_KEYS: &[&str] = &["database.password", "alerts.slack_webhook"];
+
 /// Main runtime configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct RuntimeConfig {
     /// Database configuration
-    #[serde(default)]
     pub database: DatabaseConfig,
 
     /// Execution configuration
-    #[serde(default)]
     pub execution: ExecutionConfig,
 
     /// Data configuration
-    #[serde(default)]
     pub data: DataConfig,
 
     /// Alerting configuration
-    #[serde(default)]
     pub alerts: AlertConfig,
 
     /// Logging configuration
-    #[serde(default)]
     pub logging: LoggingConfig,
 
     /// Cache configuration
-    #[serde(default)]
     pub cache: CacheConfig,
 }
 
-impl Default for RuntimeConfig {
-    fn default() -> Self {
-        RuntimeConfig {
-            database: DatabaseConfig::default(),
-            execution: ExecutionConfig::default(),
-            data: DataConfig::default(),
-            alerts: AlertConfig::default(),
-            logging: LoggingConfig::default(),
-            cache: CacheConfig::default(),
+/// Where a configuration value came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigSource {
+    /// Built-in default.
+    Default,
+    /// The configuration file.
+    File(PathBuf),
+    /// An environment variable (for secrets, possibly `<NAME>_FILE`).
+    Env(String),
+}
+
+impl ConfigSource {
+    /// A short description: `default`, `file <path>` or `env <VARIABLE>`.
+    pub fn describe(&self) -> String {
+        match self {
+            ConfigSource::Default => "default".to_string(),
+            ConfigSource::File(p) => format!("file {}", p.to_string_lossy()),
+            ConfigSource::Env(v) => format!("env {v}"),
         }
     }
+}
+
+/// A resolved configuration and where each value came from.
+#[derive(Debug, Clone)]
+pub struct LoadedConfig {
+    pub config: RuntimeConfig,
+    /// The configuration file that was read, if any.
+    pub file: Option<PathBuf>,
+    /// Dotted keys present in the file.
+    file_keys: BTreeSet<String>,
+    /// Dotted keys set from the environment, and the variable used.
+    env_keys: BTreeMap<String, String>,
+}
+
+impl LoadedConfig {
+    /// Where the value of a dotted key (such as `database.host`) came from.
+    pub fn source(&self, key: &str) -> ConfigSource {
+        if let Some(var) = self.env_keys.get(key) {
+            ConfigSource::Env(var.clone())
+        } else if let (Some(file), true) = (&self.file, self.file_keys.contains(key)) {
+            ConfigSource::File(file.clone())
+        } else {
+            ConfigSource::Default
+        }
+    }
+
+    /// Every configuration key with its value rendered as TOML and its
+    /// source, sorted by key. Secrets are shown as `"[redacted]"` when set.
+    pub fn entries(&self) -> Result<Vec<(String, String, ConfigSource)>> {
+        let value = toml::Value::try_from(&self.config)
+            .map_err(|e| SigcError::Runtime(format!("Failed to serialize config: {}", e)))?;
+        let mut leaves = BTreeMap::new();
+        flatten("", &value, &mut leaves);
+        for key in SECRET_KEYS {
+            let set = match *key {
+                "database.password" => !self.config.database.password.is_empty(),
+                "alerts.slack_webhook" => self.config.alerts.slack_webhook.is_some(),
+                _ => false,
+            };
+            let shown = if set {
+                format!("\"{REDACTED}\"")
+            } else {
+                "\"\"".to_string()
+            };
+            leaves.insert(key.to_string(), shown);
+        }
+        Ok(leaves
+            .into_iter()
+            .map(|(k, v)| {
+                let source = self.source(&k);
+                (k, v, source)
+            })
+            .collect())
+    }
+}
+
+/// Collect the leaves of a TOML value as `dotted.key -> rendered value`.
+fn flatten(prefix: &str, value: &toml::Value, out: &mut BTreeMap<String, String>) {
+    match value {
+        toml::Value::Table(t) => {
+            for (k, v) in t {
+                let key = if prefix.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{prefix}.{k}")
+                };
+                flatten(&key, v, out);
+            }
+        }
+        other => {
+            out.insert(prefix.to_string(), other.to_string());
+        }
+    }
+}
+
+/// The default configuration files, in the order they are tried.
+pub fn default_config_paths() -> Vec<PathBuf> {
+    let mut paths = vec![PathBuf::from("sigc.toml")];
+    if let Some(dir) = dirs::config_dir() {
+        paths.push(dir.join("sigc").join("config.toml"));
+    }
+    paths
 }
 
 impl RuntimeConfig {
     /// Load configuration from a TOML file
     pub fn from_file<P: AsRef<Path>>(path: P) -> Result<Self> {
-        let content = std::fs::read_to_string(path.as_ref())
-            .map_err(|e| SigcError::Runtime(format!("Failed to read config: {}", e)))?;
-
-        toml::from_str(&content)
-            .map_err(|e| SigcError::Runtime(format!("Failed to parse config: {}", e)))
+        Self::read_file(path.as_ref()).map(|(config, _)| config)
     }
 
-    /// Load from default locations
+    /// Read and parse a TOML file, also returning the dotted keys it sets.
+    fn read_file(path: &Path) -> Result<(Self, BTreeSet<String>)> {
+        let content = std::fs::read_to_string(path).map_err(|e| {
+            SigcError::Runtime(format!(
+                "Failed to read config {}: {}",
+                path.to_string_lossy(),
+                e
+            ))
+        })?;
+        let parse_err = |e: toml::de::Error| {
+            SigcError::Runtime(format!(
+                "Failed to parse config {}: {}",
+                path.to_string_lossy(),
+                e
+            ))
+        };
+        let value: toml::Value = toml::from_str(&content).map_err(parse_err)?;
+        let config: Self = toml::from_str(&content).map_err(parse_err)?;
+        let mut leaves = BTreeMap::new();
+        flatten("", &value, &mut leaves);
+        Ok((config, leaves.into_keys().collect()))
+    }
+
+    /// Resolve the configuration the way the `sigc` CLI does: the file given
+    /// as `explicit` (`--config`), else `SIGC_CONFIG`, else the first of
+    /// [`default_config_paths`] that exists, then environment overrides.
+    pub fn resolve(explicit: Option<&Path>) -> Result<LoadedConfig> {
+        Self::resolve_with(explicit, &process_env, &default_config_paths())
+    }
+
+    /// [`RuntimeConfig::resolve`] with the environment and default paths
+    /// given explicitly.
+    pub fn resolve_with(
+        explicit: Option<&Path>,
+        env: EnvLookup,
+        default_paths: &[PathBuf],
+    ) -> Result<LoadedConfig> {
+        let file = match explicit {
+            Some(p) => Some(p.to_path_buf()),
+            None => match env(CONFIG_ENV).filter(|v| !v.is_empty()) {
+                Some(p) => Some(PathBuf::from(p)),
+                None => default_paths.iter().find(|p| p.is_file()).cloned(),
+            },
+        };
+        let (mut config, file_keys) = match &file {
+            Some(path) => Self::read_file(path)?,
+            None => (Self::default(), BTreeSet::new()),
+        };
+        let env_keys = config.apply_env(env)?;
+        Ok(LoadedConfig {
+            config,
+            file,
+            file_keys,
+            env_keys,
+        })
+    }
+
+    /// Load from `SIGC_CONFIG` or the default locations, with environment
+    /// overrides applied.
     pub fn load() -> Result<Self> {
-        // Try in order: ./sigc.toml, ~/.config/sigc/config.toml
-        let paths = vec![
-            PathBuf::from("sigc.toml"),
-            dirs::config_dir()
-                .map(|p| p.join("sigc/config.toml"))
-                .unwrap_or_default(),
-        ];
+        Self::resolve(None).map(|l| l.config)
+    }
 
-        for path in paths {
-            if path.exists() {
-                return Self::from_file(path);
+    /// The defaults with environment overrides applied.
+    pub fn from_env() -> Result<Self> {
+        Self::default().with_env()
+    }
+
+    /// Apply environment overrides on top of this configuration (env takes
+    /// precedence).
+    pub fn with_env(mut self) -> Result<Self> {
+        self.apply_env(&process_env)?;
+        Ok(self)
+    }
+
+    /// Apply every variable in [`ENV_OVERRIDES`] that is set. Returns the
+    /// keys that were set and the variable each came from. A value that does
+    /// not parse, or a secret file that cannot be read, is an error.
+    pub fn apply_env(&mut self, env: EnvLookup) -> Result<BTreeMap<String, String>> {
+        let mut set = BTreeMap::new();
+        for (key, vars, secret) in ENV_OVERRIDES {
+            if *secret {
+                let mut found = None;
+                for var in *vars {
+                    if let Some(s) = secret_from_env(var, env)? {
+                        found = Some(s);
+                        break;
+                    }
+                }
+                let Some(s) = found else { continue };
+                match *key {
+                    "database.password" => self.database.password = s.value,
+                    "alerts.slack_webhook" => self.alerts.slack_webhook = Some(s.value),
+                    _ => unreachable!("unknown secret key {key}"),
+                }
+                set.insert(key.to_string(), s.var);
+                continue;
             }
+            let Some((var, value)) = vars
+                .iter()
+                .find_map(|v| env(v).filter(|x| !x.is_empty()).map(|x| (*v, x)))
+            else {
+                continue;
+            };
+            let bad = |what: &str| SigcError::Runtime(format!("{var}={value:?} is not {what}"));
+            match *key {
+                "database.host" => self.database.host = value.clone(),
+                "database.port" => {
+                    self.database.port = value.parse().map_err(|_| bad("a port number"))?
+                }
+                "database.database" => self.database.database = value.clone(),
+                "database.user" => self.database.user = value.clone(),
+                "execution.num_threads" => {
+                    self.execution.num_threads =
+                        value.parse().map_err(|_| bad("a number of threads"))?
+                }
+                "logging.level" => self.logging.level = value.clone(),
+                "logging.audit_path" => self.logging.audit_path = Some(value.clone()),
+                "cache.directory" => self.cache.directory = PathBuf::from(&value),
+                _ => unreachable!("unknown key {key}"),
+            }
+            set.insert(key.to_string(), var.to_string());
         }
-
-        Ok(Self::default())
+        Ok(set)
     }
 
-    /// Load from environment variables
-    pub fn from_env() -> Self {
-        let mut config = Self::default();
-
-        // Database
-        if let Ok(host) = std::env::var("SIGC_DB_HOST") {
-            config.database.host = host;
-        }
-        if let Ok(port) = std::env::var("SIGC_DB_PORT") {
-            config.database.port = port.parse().unwrap_or(5432);
-        }
-        if let Ok(name) = std::env::var("SIGC_DB_NAME") {
-            config.database.database = name;
-        }
-        if let Ok(user) = std::env::var("SIGC_DB_USER") {
-            config.database.user = user;
-        }
-        if let Ok(pass) = std::env::var("SIGC_DB_PASSWORD") {
-            config.database.password = pass;
-        }
-
-        // Execution
-        if let Ok(threads) = std::env::var("SIGC_THREADS") {
-            config.execution.num_threads = threads.parse().unwrap_or(0);
-        }
-
-        // Alerts
-        if let Ok(url) = std::env::var("SLACK_WEBHOOK_URL") {
-            config.alerts.slack_webhook = Some(url);
-        }
-
-        // Logging
-        if let Ok(level) = std::env::var("SIGC_LOG_LEVEL") {
-            config.logging.level = level;
-        }
-        if let Ok(path) = std::env::var("SIGC_AUDIT_LOG") {
-            config.logging.audit_path = Some(path);
-        }
-
-        // Cache
-        if let Ok(dir) = std::env::var("SIGC_CACHE_DIR") {
-            config.cache.directory = PathBuf::from(dir);
-        }
-
-        config
-    }
-
-    /// Merge with environment variables (env takes precedence)
-    pub fn with_env(mut self) -> Self {
-        let env_config = Self::from_env();
-
-        // Only override if env var was set (non-default values)
-        if env_config.database.host != "localhost" {
-            self.database.host = env_config.database.host;
-        }
-        if env_config.database.port != 5432 {
-            self.database.port = env_config.database.port;
-        }
-        if !env_config.database.database.is_empty() && env_config.database.database != "sigc" {
-            self.database.database = env_config.database.database;
-        }
-        if !env_config.database.user.is_empty() && env_config.database.user != "postgres" {
-            self.database.user = env_config.database.user;
-        }
-        if !env_config.database.password.is_empty() {
-            self.database.password = env_config.database.password;
-        }
-
-        if env_config.execution.num_threads != 0 {
-            self.execution.num_threads = env_config.execution.num_threads;
-        }
-
-        if env_config.alerts.slack_webhook.is_some() {
-            self.alerts.slack_webhook = env_config.alerts.slack_webhook;
-        }
-
-        if env_config.logging.level != "info" {
-            self.logging.level = env_config.logging.level;
-        }
-        if env_config.logging.audit_path.is_some() {
-            self.logging.audit_path = env_config.logging.audit_path;
-        }
-
-        self
-    }
-
-    /// Save configuration to a TOML file
+    /// Save configuration to a TOML file. Secrets are not written: give them
+    /// through the environment or a `*_FILE` variable instead.
     pub fn save<P: AsRef<Path>>(&self, path: P) -> Result<()> {
         let content = toml::to_string_pretty(self)
             .map_err(|e| SigcError::Runtime(format!("Failed to serialize config: {}", e)))?;
@@ -176,19 +333,37 @@ impl RuntimeConfig {
 
 /// Database configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DatabaseConfig {
     pub host: String,
     pub port: u16,
     pub database: String,
     pub user: String,
-    #[serde(default)]
-    pub password: String,
+    /// Never serialized and redacted in `Debug`.
+    #[serde(skip_serializing)]
+    pub password: Secret,
     pub max_connections: u32,
     pub min_connections: u32,
     #[serde(with = "humantime_serde")]
     pub connect_timeout: Duration,
     #[serde(with = "humantime_serde")]
     pub query_timeout: Duration,
+}
+
+impl DatabaseConfig {
+    /// Postgres settings from the environment only (`SIGC_DB_*`, or the
+    /// `PG*` aliases), on top of the defaults. `Ok(None)` when no host is set
+    /// (neither `SIGC_DB_HOST` nor `PGHOST`).
+    pub fn from_env() -> Result<Option<Self>> {
+        Self::from_env_with(&process_env)
+    }
+
+    /// [`DatabaseConfig::from_env`] with the environment given explicitly.
+    pub fn from_env_with(env: EnvLookup) -> Result<Option<Self>> {
+        let mut config = RuntimeConfig::default();
+        let set = config.apply_env(env)?;
+        Ok(set.contains_key("database.host").then_some(config.database))
+    }
 }
 
 impl Default for DatabaseConfig {
@@ -198,7 +373,7 @@ impl Default for DatabaseConfig {
             port: 5432,
             database: "sigc".to_string(),
             user: "postgres".to_string(),
-            password: String::new(),
+            password: Secret::default(),
             max_connections: 10,
             min_connections: 1,
             connect_timeout: Duration::from_secs(30),
@@ -209,6 +384,7 @@ impl Default for DatabaseConfig {
 
 /// Execution configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ExecutionConfig {
     /// Number of threads (0 = auto)
     pub num_threads: usize,
@@ -233,6 +409,7 @@ impl Default for ExecutionConfig {
 
 /// Data configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DataConfig {
     /// Default data directory
     pub data_dir: PathBuf,
@@ -271,9 +448,11 @@ impl Default for DataConfig {
 
 /// Alert configuration
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct AlertConfig {
-    /// Slack webhook URL
-    pub slack_webhook: Option<String>,
+    /// Slack webhook URL. A secret: never serialized and redacted in `Debug`.
+    #[serde(skip_serializing)]
+    pub slack_webhook: Option<Secret>,
     /// Slack channel
     pub slack_channel: Option<String>,
     /// Email server
@@ -288,6 +467,7 @@ pub struct AlertConfig {
 
 /// Logging configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LoggingConfig {
     /// Log level
     pub level: String,
@@ -312,6 +492,7 @@ impl Default for LoggingConfig {
 
 /// Cache configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CacheConfig {
     /// Cache directory
     pub directory: PathBuf,
@@ -435,6 +616,23 @@ mod humantime_serde {
 mod tests {
     use super::*;
 
+    const FAKE_PASSWORD: &str = "fake-db-password-for-tests";
+    const FAKE_WEBHOOK: &str = "https://hooks.example.invalid/fake-webhook-for-tests";
+
+    fn lookup(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    fn write(dir: &tempfile::TempDir, name: &str, contents: &str) -> PathBuf {
+        let path = dir.path().join(name);
+        std::fs::write(&path, contents).unwrap();
+        path
+    }
+
     #[test]
     fn test_default_config() {
         let config = RuntimeConfig::default();
@@ -461,10 +659,212 @@ mod tests {
     }
 
     #[test]
-    fn test_from_env() {
-        std::env::set_var("SIGC_LOG_LEVEL", "debug");
-        let config = RuntimeConfig::from_env();
-        assert_eq!(config.logging.level, "debug");
-        std::env::remove_var("SIGC_LOG_LEVEL");
+    fn config_env_overrides_defaults() {
+        let env = lookup(&[("SIGC_LOG_LEVEL", "debug"), ("SIGC_THREADS", "3")]);
+        let loaded = RuntimeConfig::resolve_with(None, &env, &[]).unwrap();
+        assert_eq!(loaded.config.logging.level, "debug");
+        assert_eq!(loaded.config.execution.num_threads, 3);
+        assert_eq!(
+            loaded.source("logging.level"),
+            ConfigSource::Env("SIGC_LOG_LEVEL".into())
+        );
+        assert_eq!(loaded.source("database.host"), ConfigSource::Default);
+        assert!(loaded.file.is_none());
+    }
+
+    #[test]
+    fn config_partial_tables_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(&dir, "c.toml", "[database]\nhost = \"db.internal\"\n");
+        let config = RuntimeConfig::from_file(&path).unwrap();
+        assert_eq!(config.database.host, "db.internal");
+        assert_eq!(config.database.port, 5432);
+    }
+
+    #[test]
+    fn config_precedence_explicit_then_env_var_then_default_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let explicit = write(&dir, "explicit.toml", "[logging]\nlevel = \"error\"\n");
+        let from_env = write(&dir, "env.toml", "[logging]\nlevel = \"warn\"\n");
+        let default = write(&dir, "default.toml", "[logging]\nlevel = \"trace\"\n");
+        let missing = dir.path().join("missing.toml");
+        let defaults = vec![missing.clone(), default.clone()];
+        let env_path = from_env.to_string_lossy().into_owned();
+        let env = lookup(&[("SIGC_CONFIG", &env_path)]);
+
+        // --config wins over SIGC_CONFIG.
+        let l = RuntimeConfig::resolve_with(Some(&explicit), &env, &defaults).unwrap();
+        assert_eq!(l.config.logging.level, "error");
+        assert_eq!(l.file.as_deref(), Some(explicit.as_path()));
+        assert_eq!(l.source("logging.level"), ConfigSource::File(explicit));
+
+        // SIGC_CONFIG wins over the default paths.
+        let l = RuntimeConfig::resolve_with(None, &env, &defaults).unwrap();
+        assert_eq!(l.config.logging.level, "warn");
+
+        // The first default path that exists is used.
+        let l = RuntimeConfig::resolve_with(None, &lookup(&[]), &defaults).unwrap();
+        assert_eq!(l.config.logging.level, "trace");
+        assert_eq!(l.file.as_deref(), Some(default.as_path()));
+
+        // Nothing found: defaults.
+        let l = RuntimeConfig::resolve_with(None, &lookup(&[]), &[missing]).unwrap();
+        assert_eq!(l.config.logging.level, "info");
+        assert!(l.file.is_none());
+    }
+
+    #[test]
+    fn config_env_overrides_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            &dir,
+            "c.toml",
+            "[database]\nhost = \"from-file\"\nport = 6000\n",
+        );
+        let env = lookup(&[("SIGC_DB_HOST", "from-env")]);
+        let l = RuntimeConfig::resolve_with(Some(&path), &env, &[]).unwrap();
+        assert_eq!(l.config.database.host, "from-env");
+        assert_eq!(l.config.database.port, 6000);
+        assert_eq!(
+            l.source("database.host"),
+            ConfigSource::Env("SIGC_DB_HOST".into())
+        );
+        assert_eq!(l.source("database.port"), ConfigSource::File(path));
+        assert_eq!(l.source("database.user"), ConfigSource::Default);
+    }
+
+    #[test]
+    fn config_named_file_must_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("nope.toml");
+        assert!(RuntimeConfig::resolve_with(Some(&missing), &lookup(&[]), &[]).is_err());
+        let m = missing.to_string_lossy().into_owned();
+        assert!(RuntimeConfig::resolve_with(None, &lookup(&[("SIGC_CONFIG", &m)]), &[]).is_err());
+    }
+
+    #[test]
+    fn config_bad_number_is_an_error() {
+        let env = lookup(&[("SIGC_DB_PORT", "not-a-port")]);
+        let err = RuntimeConfig::resolve_with(None, &env, &[])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("SIGC_DB_PORT"), "{err}");
+    }
+
+    #[test]
+    fn config_password_from_file_and_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = write(&dir, "pw", &format!("{FAKE_PASSWORD}\n"));
+        let file = file.to_string_lossy().into_owned();
+
+        // File only.
+        let env = lookup(&[("SIGC_DB_PASSWORD_FILE", &file)]);
+        let l = RuntimeConfig::resolve_with(None, &env, &[]).unwrap();
+        assert_eq!(l.config.database.password.expose(), FAKE_PASSWORD);
+        assert_eq!(
+            l.source("database.password"),
+            ConfigSource::Env("SIGC_DB_PASSWORD_FILE".into())
+        );
+
+        // Env only.
+        let env = lookup(&[("SIGC_DB_PASSWORD", FAKE_PASSWORD)]);
+        let l = RuntimeConfig::resolve_with(None, &env, &[]).unwrap();
+        assert_eq!(l.config.database.password.expose(), FAKE_PASSWORD);
+
+        // Both: error.
+        let env = lookup(&[
+            ("SIGC_DB_PASSWORD", FAKE_PASSWORD),
+            ("SIGC_DB_PASSWORD_FILE", &file),
+        ]);
+        assert!(RuntimeConfig::resolve_with(None, &env, &[]).is_err());
+
+        // Missing file: error, even though PGPASSWORD is set.
+        let missing = dir.path().join("missing").to_string_lossy().into_owned();
+        let env = lookup(&[
+            ("SIGC_DB_PASSWORD_FILE", &missing),
+            ("PGPASSWORD", FAKE_PASSWORD),
+        ]);
+        assert!(RuntimeConfig::resolve_with(None, &env, &[]).is_err());
+    }
+
+    #[test]
+    fn config_pg_variables_are_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = write(&dir, "pw", FAKE_PASSWORD);
+        let file = file.to_string_lossy().into_owned();
+        let env = lookup(&[
+            ("PGHOST", "pg-host"),
+            ("PGPORT", "6543"),
+            ("PGPASSWORD_FILE", &file),
+        ]);
+        let db = DatabaseConfig::from_env_with(&env).unwrap().unwrap();
+        assert_eq!(db.host, "pg-host");
+        assert_eq!(db.port, 6543);
+        assert_eq!(db.password.expose(), FAKE_PASSWORD);
+
+        // SIGC_DB_* wins over PG*.
+        let env = lookup(&[
+            ("PGHOST", "pg-host"),
+            ("SIGC_DB_HOST", "sigc-host"),
+            ("PGPASSWORD", "fake-pg-password"),
+            ("SIGC_DB_PASSWORD", FAKE_PASSWORD),
+        ]);
+        let db = DatabaseConfig::from_env_with(&env).unwrap().unwrap();
+        assert_eq!(db.host, "sigc-host");
+        assert_eq!(db.password.expose(), FAKE_PASSWORD);
+
+        // No host: no database configured from the environment.
+        let env = lookup(&[("PGPASSWORD", FAKE_PASSWORD)]);
+        assert!(DatabaseConfig::from_env_with(&env).unwrap().is_none());
+    }
+
+    #[test]
+    fn config_secrets_never_printed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            &dir,
+            "c.toml",
+            &format!("[database]\npassword = \"{FAKE_PASSWORD}\"\n"),
+        );
+        let env = lookup(&[("SLACK_WEBHOOK_URL", FAKE_WEBHOOK)]);
+        let l = RuntimeConfig::resolve_with(Some(&path), &env, &[]).unwrap();
+        assert_eq!(l.config.database.password.expose(), FAKE_PASSWORD);
+        assert_eq!(
+            l.config.alerts.slack_webhook.as_ref().unwrap().expose(),
+            FAKE_WEBHOOK
+        );
+
+        let debug = format!("{:?} {:#?} {:?}", l.config, l.config, l);
+        let toml = toml::to_string(&l.config).unwrap();
+        let entries = format!("{:?}", l.entries().unwrap());
+        for shown in [&debug, &toml, &entries] {
+            assert!(!shown.contains(FAKE_PASSWORD), "{shown}");
+            assert!(!shown.contains(FAKE_WEBHOOK), "{shown}");
+        }
+        assert!(debug.contains(REDACTED));
+        assert!(entries.contains(REDACTED));
+
+        let saved = dir.path().join("saved.toml");
+        l.config.save(&saved).unwrap();
+        let saved = std::fs::read_to_string(saved).unwrap();
+        assert!(!saved.contains(FAKE_PASSWORD), "{saved}");
+    }
+
+    #[test]
+    fn config_entries_list_sources() {
+        let env = lookup(&[("SIGC_CACHE_DIR", "/tmp/sigc-cache-test")]);
+        let l = RuntimeConfig::resolve_with(None, &env, &[]).unwrap();
+        let entries = l.entries().unwrap();
+        let cache = entries
+            .iter()
+            .find(|(k, _, _)| k == "cache.directory")
+            .unwrap();
+        assert_eq!(cache.1, "\"/tmp/sigc-cache-test\"");
+        assert_eq!(cache.2, ConfigSource::Env("SIGC_CACHE_DIR".into()));
+        let pw = entries
+            .iter()
+            .find(|(k, _, _)| k == "database.password")
+            .unwrap();
+        assert_eq!(pw.1, "\"\"");
     }
 }

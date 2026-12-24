@@ -307,24 +307,26 @@ sigc reconcile [OPTIONS]
 
 | Variable | Description |
 |----------|-------------|
-| `SIGC_CONFIG` | Default config file |
-| `SIGC_LOG_LEVEL` | Log level (debug, info, warn, error) |
-| `SIGC_LOG_FORMAT` | Log format (text, json) |
-| `SIGC_DATA_DIR` | Data directory |
-| `SIGC_CACHE_DIR` | Cache directory |
-| `SIGC_RPC_TOKEN` | RPC authentication token |
-| `ALPACA_API_KEY` | Alpaca API key |
-| `ALPACA_API_SECRET` | Alpaca API secret |
+| `SIGC_CONFIG` | Configuration file, when `--config` is not given |
+| `SIGC_LOG_LEVEL` | Log filter when `RUST_LOG` is unset (default `info`) |
+| `SIGC_CACHE_DIR` | Compiled-IR cache directory |
+| `SIGC_TOKEN`, `SIGC_TOKEN_FILE` | Token for `sigc request`, or a file holding it |
+
+The full list, including secrets that can be read from files, is in
+[Environment Variables](environment-variables.md).
 
 ## Configuration File
 
-Default locations (in order):
+sigc reads one TOML file, the first of:
 
-1. `--config` flag
+1. `--config <PATH>`
 2. `$SIGC_CONFIG`
-3. `./sigc.yaml`
-4. `~/.sigc/config.yaml`
-5. `/etc/sigc/config.yaml`
+3. `./sigc.toml`
+4. `~/.config/sigc/config.toml` (the platform configuration directory)
+
+Environment variables override it. `sigc config show` prints the effective
+configuration and where each value came from, with secrets redacted. See the
+[Configuration Reference](configuration.md).
 
 ## Shell Completion
 

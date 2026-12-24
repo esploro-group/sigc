@@ -6,8 +6,8 @@ use polars::prelude::*;
 use sig_types::{Result, SigcError};
 use std::collections::HashMap;
 
-/// Connector configuration
-#[derive(Debug, Clone)]
+/// Connector configuration. `Debug` redacts passwords and keys.
+#[derive(Clone)]
 pub enum ConnectorConfig {
     /// PostgreSQL connection
     Postgres {
@@ -45,6 +45,76 @@ pub enum ConnectorConfig {
         account: String,
         access_key: Option<String>,
     },
+}
+
+impl std::fmt::Debug for ConnectorConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let redact = |s: &Option<String>| s.as_ref().map(|_| crate::secret::REDACTED);
+        match self {
+            ConnectorConfig::Postgres {
+                host,
+                port,
+                database,
+                user,
+                ..
+            } => f
+                .debug_struct("Postgres")
+                .field("host", host)
+                .field("port", port)
+                .field("database", database)
+                .field("user", user)
+                .field("password", &crate::secret::REDACTED)
+                .finish(),
+            ConnectorConfig::Snowflake {
+                account,
+                warehouse,
+                database,
+                schema,
+                user,
+                ..
+            } => f
+                .debug_struct("Snowflake")
+                .field("account", account)
+                .field("warehouse", warehouse)
+                .field("database", database)
+                .field("schema", schema)
+                .field("user", user)
+                .field("password", &crate::secret::REDACTED)
+                .finish(),
+            ConnectorConfig::S3 {
+                bucket,
+                region,
+                access_key,
+                secret_key,
+            } => f
+                .debug_struct("S3")
+                .field("bucket", bucket)
+                .field("region", region)
+                .field("access_key", access_key)
+                .field("secret_key", &redact(secret_key))
+                .finish(),
+            ConnectorConfig::Gcs {
+                bucket,
+                project,
+                credentials_path,
+            } => f
+                .debug_struct("Gcs")
+                .field("bucket", bucket)
+                .field("project", project)
+                .field("credentials_path", credentials_path)
+                .finish(),
+            ConnectorConfig::Azure {
+                container,
+                account,
+                access_key,
+            } => f
+                .debug_struct("Azure")
+                .field("container", container)
+                .field("account", account)
+                .field("access_key", &redact(access_key))
+                .finish(),
+        }
+    }
 }
 
 /// Data connector trait
@@ -530,17 +600,19 @@ impl ConnectorEnv {
         }
     }
 
-    /// Create Postgres connector from environment
-    pub fn postgres_from_env() -> Option<SqlConnector> {
-        let host = std::env::var("PGHOST").ok()?;
-        let port: u16 = std::env::var("PGPORT").ok()?.parse().ok()?;
-        let database = std::env::var("PGDATABASE").ok()?;
-        let user = std::env::var("PGUSER").ok()?;
-        let password = std::env::var("PGPASSWORD").ok()?;
-
-        Some(SqlConnector::postgres(
-            &host, port, &database, &user, &password,
-        ))
+    /// Create a Postgres connector from the environment: `SIGC_DB_*` (or
+    /// the `PG*` aliases), see [`crate::DatabaseConfig::from_env`]. `Ok(None)`
+    /// when no host is set.
+    pub fn postgres_from_env() -> Result<Option<SqlConnector>> {
+        Ok(crate::DatabaseConfig::from_env()?.map(|db| {
+            SqlConnector::postgres(
+                &db.host,
+                db.port,
+                &db.database,
+                &db.user,
+                db.password.expose(),
+            )
+        }))
     }
 }
 
@@ -554,6 +626,20 @@ mod tests {
         let conn_str = connector.connection_string();
         assert!(conn_str.contains("postgresql://"));
         assert!(conn_str.contains("localhost:5432"));
+    }
+
+    #[test]
+    fn test_connector_config_debug_redacts_password() {
+        let config = ConnectorConfig::Postgres {
+            host: "localhost".into(),
+            port: 5432,
+            database: "db".into(),
+            user: "user".into(),
+            password: "fake-password-for-tests".into(),
+        };
+        let shown = format!("{config:?}");
+        assert!(!shown.contains("fake-password-for-tests"), "{shown}");
+        assert!(shown.contains("localhost"));
     }
 
     #[test]

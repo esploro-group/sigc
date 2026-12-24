@@ -150,11 +150,13 @@ impl SlackAlertSink {
         }
     }
 
-    /// Create from environment variable SLACK_WEBHOOK_URL
-    pub fn from_env() -> Option<Self> {
-        std::env::var("SLACK_WEBHOOK_URL")
-            .ok()
-            .map(|url| Self::new(&url))
+    /// Create from `SLACK_WEBHOOK_URL`, or the file named by
+    /// `SLACK_WEBHOOK_URL_FILE`. A file that cannot be read is an error.
+    pub fn from_env() -> Result<Option<Self>> {
+        Ok(
+            crate::secret::secret_from_env("SLACK_WEBHOOK_URL", &crate::secret::process_env)?
+                .map(|s| Self::new(s.value.expose())),
+        )
     }
 
     /// Set the channel to post to
