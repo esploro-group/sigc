@@ -33,23 +33,39 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(rel).unwrap_or_else(|e| panic!("read {rel}: {e}"))
 }
 
-#[test]
-fn leaky_future_return_is_rejected() {
-    let err = compile_err(&read("../../examples/leaky/future_return.sig"))
-        .expect("future_return.sig must fail to compile");
+fn assert_look_ahead(file: &str, bars: i64) {
+    let source = read(&format!("../../examples/leaky/{file}"));
+    let err = compile_err(&source).unwrap_or_else(|| panic!("{file} must fail to compile"));
+    assert!(err.contains("look-ahead"), "{file}: {err}");
     assert!(
-        err.contains("look-ahead"),
-        "expected a look-ahead-bias error, got: {err}"
+        err.contains(&format!("reads {bars} bar")),
+        "{file}: expected a {bars}-bar horizon, got: {err}"
     );
 }
 
 #[test]
+fn leaky_future_return_is_rejected() {
+    assert_look_ahead("future_return.sig", 1);
+}
+
+#[test]
 fn leaky_lead_peek_is_rejected() {
-    let err = compile_err(&read("../../examples/leaky/lead_peek.sig"))
-        .expect("lead_peek.sig must fail to compile");
-    assert!(err.contains("look-ahead"), "got: {err}");
-    // It peeks five bars ahead — the message should say so.
-    assert!(err.contains('5'), "expected the 5-bar horizon in: {err}");
+    assert_look_ahead("lead_peek.sig", 5);
+}
+
+#[test]
+fn leaky_return_in_function_is_rejected() {
+    assert_look_ahead("leak_in_function.sig", 1);
+}
+
+#[test]
+fn leaky_negative_delta_is_rejected() {
+    assert_look_ahead("negative_delta.sig", 2);
+}
+
+#[test]
+fn leaky_smoothed_lead_is_rejected() {
+    assert_look_ahead("smoothed_lead.sig", 1);
 }
 
 #[test]
