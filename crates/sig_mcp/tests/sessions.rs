@@ -594,3 +594,118 @@ fn old_unchained_ledgers_load_and_stay_unchained() {
     assert!(lines.iter().all(|v| v.get("prev").is_none()));
     assert_eq!(l.report(FIXTURE_ID).unwrap().trials, 4);
 }
+
+#[test]
+fn annual_basis_survives_restart_and_conflicts_leave_the_holdout_sealed() {
+    let l = ledger("basis");
+    let ws = Workspace::new(repo());
+    let base = strategy("  emit ret(prices, n)", None);
+    let declared = |n: &str| {
+        StrategyInput::Source(
+            source_of(&base).replace("n = 5", &format!("n = 5\n  periods_per_year = {n}")),
+        )
+    };
+    assert!(l
+        .start_with_periods(None, None, None, None, Some(0))
+        .is_err());
+    for n in ["0", "1.5"] {
+        assert!(sig_mcp::core::backtest(&ws, &declared(n), Dataset::Sample, 1, 0.).is_err());
+    }
+    let standalone =
+        sig_mcp::core::backtest(&ws, &declared("365"), Dataset::Sample, 1, 0.).unwrap();
+    assert_eq!(standalone.provenance.periods_per_year, 365);
+    let id = l
+        .start_with_periods(None, None, Some("2024-05-01".into()), None, Some(365))
+        .unwrap()
+        .session_id;
+    let l = Ledger::new(l.dir().to_owned());
+    let first = l.backtest(&id, &ws, &base, Dataset::Sample, 1).unwrap();
+    assert_eq!(first.provenance.periods_per_year, 365);
+    let same = l
+        .backtest(&id, &ws, &declared("365"), Dataset::Sample, 1)
+        .unwrap();
+    assert_eq!(same.metrics.sharpe_ratio, first.metrics.sharpe_ratio);
+    let read = || std::fs::read(l.dir().join(format!("{id}.jsonl"))).unwrap();
+    let before = read();
+    for (strategy, request) in [(&base, Some(252)), (&declared("252"), None)] {
+        assert!(l
+            .backtest_with_periods(&id, &ws, strategy, Dataset::Sample, 1, request)
+            .unwrap_err()
+            .contains("conflicting"));
+        assert_eq!(read(), before);
+        assert!(l
+            .unseal_with_periods(&id, &ws, strategy, Dataset::Sample, request)
+            .unwrap_err()
+            .contains("conflicting"));
+        assert_eq!(read(), before);
+        assert_eq!(l.report(&id).unwrap().holdout_state, "sealed");
+    }
+    let out = l.unseal(&id, &ws, &base, Dataset::Sample).unwrap();
+    assert_eq!(out.record.provenance.periods_per_year, 365);
+    let h = out.record.result;
+    assert!((h.sharpe_ratio - h.stats.sharpe * 365f64.sqrt()).abs() < 1e-12);
+    assert!(l.unseal(&id, &ws, &base, Dataset::Sample).is_err());
+    assert_eq!(l.report(&id).unwrap().periods_per_year, 365);
+    assert_eq!(l.list().unwrap().sessions[0].periods_per_year, 365);
+    let old = Ledger::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"));
+    assert_eq!(old.report(FIXTURE_ID).unwrap().periods_per_year, 252);
+}
+
+#[test]
+fn mixed_basis_ledger_cannot_be_extended() {
+    let l = ledger("mixed");
+    let ws = Workspace::new(repo());
+    let id = l
+        .start_with_periods(None, None, Some("2024-05-01".into()), None, Some(365))
+        .unwrap()
+        .session_id;
+    let input = strategy("  emit ret(prices, n)", None);
+    l.backtest(&id, &ws, &input, Dataset::Sample, 1).unwrap();
+    let path = l.dir().join(format!("{id}.jsonl"));
+    let original = std::fs::read_to_string(&path).unwrap();
+    let (prefix, trial) = original.split_once('\n').unwrap();
+    let mixed = format!(
+        "{prefix}\n{}",
+        trial.replace("\"periods_per_year\":365", "\"periods_per_year\":252")
+    );
+    assert_ne!(original, mixed);
+    std::fs::write(&path, &mixed).unwrap();
+    assert!(l
+        .unseal(&id, &ws, &input, Dataset::Sample)
+        .unwrap_err()
+        .contains("conflicting"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), mixed);
+}
+
+#[test]
+fn two_servers_cannot_both_unseal() {
+    let l = ledger("race365");
+    let id = l
+        .start_with_periods(None, None, Some("2024-05-01".into()), None, Some(365))
+        .unwrap()
+        .session_id;
+    assert_eq!(ledger_lines(&l, &id)[0]["event"], "session_started_v2");
+    let gate = std::sync::Barrier::new(2);
+    let race = || {
+        let other = Ledger::new(l.dir().to_owned());
+        gate.wait();
+        other.unseal(
+            &id,
+            &Workspace::new(repo()),
+            &strategy("  emit ret(prices, n)", None),
+            Dataset::Sample,
+        )
+    };
+    std::thread::scope(|scope| {
+        let a = scope.spawn(race);
+        let b = scope.spawn(race);
+        let results = [a.join().unwrap(), b.join().unwrap()];
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert!(results
+            .into_iter()
+            .find_map(Result::err)
+            .unwrap()
+            .contains("already unsealed"));
+    });
+    assert_eq!(ledger_lines(&l, &id).len(), 2);
+}

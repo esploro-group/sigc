@@ -13,6 +13,7 @@ readme = "README.md"
 rust-version = "1.88"
 
 [dependencies]
+fs2 = "0.4.3"
 sig_types.workspace = true
 sig_compiler.workspace = true
 sig_runtime.workspace = true

@@ -9,7 +9,11 @@ The equivalent parameter for the MCP `run_backtest` tool is `periods_per_year`.
 Use 252 (default) for equity trading days, 365 for daily observations in a 24/7 market, or 8760 for hourly observations in a 365-day year. Supply a positive integer. These are numeric choices, not named calendars. This setting does not add, drop or resample bars.
 
 The CLI records the value in JSON and CSV. MCP records it in provenance.
-Sessions still require 252, including the sealed holdout. Historical VaR and CVaR remain per observation.
+A strategy may declare `periods_per_year = 365` in its `params:` block.
+Pass `periods_per_year` to `start_session` to set a session's basis before the first trial.
+Omission at start and older ledgers default to 252. Trials and holdout evaluation inherit the stored value.
+An explicit declaration or tool argument must agree with the stored basis. Conflicts leave the ledger and seal untouched. Historical VaR and CVaR remain per observation.
+Non-default sessions use a `session_started_v2` header so older readers reject them. Use updated writers on local storage with file locking. Existing 252 ledgers retain their format. A trial or holdout with a mismatched basis is rejected on load.
 For a non-default basis the run fails if annualised return is unrepresentable. At 252, existing behaviour is preserved, so inspect any null annualised return in JSON before using it.
 In the daily examples below, substitute the selected frequency for the annualisation factor 252.
 

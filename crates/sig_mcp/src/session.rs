@@ -131,7 +131,7 @@ pub struct HoldoutMetrics {
     pub first_date: String,
     pub last_date: String,
     pub total_return: f64,
-    /// Per-period Sharpe ratio x sqrt(252).
+    /// Per-period Sharpe ratio x sqrt(periods_per_year).
     pub sharpe_ratio: f64,
     pub max_drawdown: f64,
     /// P[true Sharpe > 0] on the holdout returns.
@@ -223,6 +223,18 @@ pub enum Event {
         #[serde(default)]
         holdout: Option<HoldoutSpec>,
     },
+    SessionStartedV2 {
+        periods_per_year: u32,
+        session_id: String,
+        started_at_unix: u64,
+        sigc_version: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        hypothesis: Option<String>,
+        #[serde(default)]
+        holdout: Option<HoldoutSpec>,
+    },
     Trial(TrialRecord),
     HoldoutUnsealed(UnsealRecord),
 }
@@ -230,6 +242,7 @@ pub enum Event {
 /// A session, as rebuilt from its ledger.
 #[derive(Debug, Clone)]
 pub struct Session {
+    pub periods_per_year: u32,
     pub id: String,
     pub started_at_unix: u64,
     pub name: Option<String>,
@@ -244,6 +257,7 @@ pub struct Session {
 /// Returned by `start_session`.
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionStarted {
+    pub periods_per_year: u32,
     pub session_id: String,
     pub ledger: String,
     pub holdout: Option<HoldoutSpec>,
@@ -253,6 +267,7 @@ pub struct SessionStarted {
 /// The `session` block of a `run_backtest` result.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct TrialSummary {
+    pub periods_per_year: u32,
     pub session_id: String,
     /// This run's trial number.
     pub trial: usize,
@@ -293,6 +308,7 @@ pub struct BestTrial {
 /// Returned by `session_report`.
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionReport {
+    pub periods_per_year: u32,
     pub session_id: String,
     pub name: Option<String>,
     pub hypothesis: Option<String>,
@@ -322,6 +338,7 @@ pub struct SessionReport {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionSummary {
+    pub periods_per_year: u32,
     pub session_id: String,
     pub name: Option<String>,
     pub hypothesis: Option<String>,
@@ -348,6 +365,7 @@ pub struct SessionList {
 /// Returned by `unseal_holdout`.
 #[derive(Debug, Clone, Serialize)]
 pub struct UnsealOutput {
+    pub periods_per_year: u32,
     pub session_id: String,
     pub record: UnsealRecord,
     /// The session's deflated Sharpe ratio for its best research trial, for
@@ -447,6 +465,19 @@ impl Ledger {
         Ok(self.dir.join(format!("{id}.jsonl")))
     }
 
+    // Serialize the entire read/check/append transaction across server instances.
+    // Dropping the handle also releases the OS lock on an early return.
+    fn lock_session(&self, id: &str) -> Result<std::fs::File, String> {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(self.path(id)?)
+            .map_err(|e| format!("cannot open session '{id}': {e}"))?;
+        fs2::FileExt::lock_exclusive(&file)
+            .map_err(|e| format!("cannot lock session '{id}': {e}"))?;
+        Ok(file)
+    }
+
     /// Append one event. `prev` is the current head for a chained ledger,
     /// the genesis hash for a new one, and `None` for an unchained ledger.
     fn append(&self, id: &str, event: &Event, prev: Option<&str>) -> Result<(), String> {
@@ -524,6 +555,34 @@ impl Ledger {
             head = line_hash(line);
             let event: Event = serde_json::from_value(value)
                 .map_err(|e| format!("{}: corrupt ledger line: {e}", at()))?;
+            // Non-default headers must be rejected by pre-frequency readers.
+            let (event, periods_per_year) = match event {
+                Event::SessionStartedV2 {
+                    periods_per_year,
+                    session_id,
+                    started_at_unix,
+                    sigc_version,
+                    name,
+                    hypothesis,
+                    holdout,
+                } => {
+                    if periods_per_year == 0 {
+                        return Err("invalid ledger periods_per_year".into());
+                    }
+                    (
+                        Event::SessionStarted {
+                            session_id,
+                            started_at_unix,
+                            sigc_version,
+                            name,
+                            hypothesis,
+                            holdout,
+                        },
+                        periods_per_year,
+                    )
+                }
+                other => (other, core::default_periods()),
+            };
             match (event, session.as_mut()) {
                 (
                     Event::SessionStarted {
@@ -537,6 +596,7 @@ impl Ledger {
                     None,
                 ) => {
                     session = Some(Session {
+                        periods_per_year,
                         id: session_id,
                         started_at_unix,
                         name,
@@ -549,6 +609,16 @@ impl Ledger {
                             head: String::new(),
                         },
                     })
+                }
+                (Event::Trial(t), Some(s))
+                    if t.provenance.periods_per_year != s.periods_per_year =>
+                {
+                    return Err(format!("{}: conflicting periods_per_year in trial", at()));
+                }
+                (Event::HoldoutUnsealed(u), Some(s))
+                    if u.provenance.periods_per_year != s.periods_per_year =>
+                {
+                    return Err(format!("{}: conflicting periods_per_year in holdout", at()));
                 }
                 (Event::Trial(t), Some(s)) => s.trials.push(t),
                 (Event::HoldoutUnsealed(u), Some(s)) => s.unsealed = Some(u),
@@ -597,6 +667,7 @@ impl Ledger {
             };
             match self.load(id) {
                 Ok(session) => out.sessions.push(SessionSummary {
+                    periods_per_year: session.periods_per_year,
                     holdout_state: holdout_state(&session).to_string(),
                     ledger_chain: session.chain.label().to_string(),
                     trials: session.trials.len(),
@@ -628,6 +699,20 @@ impl Ledger {
         holdout_start: Option<String>,
         holdout_end: Option<String>,
     ) -> Result<SessionStarted, String> {
+        self.start_with_periods(name, hypothesis, holdout_start, holdout_end, None)
+    }
+    pub fn start_with_periods(
+        &self,
+        name: Option<String>,
+        hypothesis: Option<String>,
+        holdout_start: Option<String>,
+        holdout_end: Option<String>,
+        requested: Option<u32>,
+    ) -> Result<SessionStarted, String> {
+        let periods_per_year = requested.unwrap_or_else(core::default_periods);
+        if periods_per_year == 0 {
+            return Err("periods_per_year must be positive".into());
+        }
         let holdout = match (holdout_start, holdout_end) {
             (None, None) => None,
             (None, Some(_)) => return Err("holdout_end needs holdout_start".into()),
@@ -660,18 +745,30 @@ impl Ledger {
         if self.path(&id)?.exists() {
             return Err("session id collision; try again".into());
         }
-        self.append(
-            &id,
-            &Event::SessionStarted {
-                session_id: id.clone(),
-                started_at_unix: now.as_secs(),
-                sigc_version: env!("CARGO_PKG_VERSION").to_string(),
+        let session_id = id.clone();
+        let started_at_unix = now.as_secs();
+        let sigc_version = env!("CARGO_PKG_VERSION").to_string();
+        let header = if periods_per_year == core::default_periods() {
+            Event::SessionStarted {
+                session_id,
+                started_at_unix,
+                sigc_version,
                 name,
                 hypothesis,
                 holdout: holdout.clone(),
-            },
-            Some(&chain_genesis()),
-        )?;
+            }
+        } else {
+            Event::SessionStartedV2 {
+                periods_per_year,
+                session_id,
+                started_at_unix,
+                sigc_version,
+                name,
+                hypothesis,
+                holdout: holdout.clone(),
+            }
+        };
+        self.append(&id, &header, Some(&chain_genesis()))?;
         let note = match &holdout {
             Some(h) => format!(
                 "Pass session_id to run_backtest. Every backtest in this session is recorded \
@@ -687,6 +784,7 @@ impl Ledger {
                 .to_string(),
         };
         Ok(SessionStarted {
+            periods_per_year,
             ledger: self.path(&id)?.display().to_string(),
             session_id: id,
             holdout,
@@ -703,7 +801,19 @@ impl Ledger {
         dataset: Dataset,
         trials_floor: usize,
     ) -> Result<BacktestOutput, String> {
+        self.backtest_with_periods(id, ws, input, dataset, trials_floor, None)
+    }
+    pub fn backtest_with_periods(
+        &self,
+        id: &str,
+        ws: &Workspace,
+        input: &StrategyInput,
+        dataset: Dataset,
+        trials_floor: usize,
+        requested: Option<u32>,
+    ) -> Result<BacktestOutput, String> {
         let _guard = self.lock.lock().map_err(|_| "ledger lock poisoned")?;
+        let _file_guard = self.lock_session(id)?;
         let session = self.load(id)?;
         if session.unsealed.is_some() {
             return Err(format!(
@@ -712,7 +822,11 @@ impl Ledger {
             ));
         }
 
-        let mut prep = core::prepare(ws, input, dataset, true)?;
+        let basis = session.periods_per_year;
+        if requested.is_some_and(|n| n != basis) {
+            return Err("conflicting periods_per_year for session".into());
+        }
+        let mut prep = core::prepare(ws, input, dataset, true, Some(basis))?;
         let mut excluded = 0;
         let mut last_research_date = None;
         if let Some(h) = &session.holdout {
@@ -754,7 +868,7 @@ impl Ledger {
             }
         }
 
-        let report = core::execute(&prep.plan, prep.prices.clone())?;
+        let report = core::execute_at(&prep.plan, prep.prices.clone(), basis)?;
         let stats: StatsRecord =
             sig_runtime::ReturnStats::from_returns(&report.returns_series).into();
         let trial = session.trials.len() + 1;
@@ -783,9 +897,15 @@ impl Ledger {
             dataset: info,
             periods: report.returns_series.len(),
             metrics: core::metrics_out(&report.metrics),
-            rigor: core::rigor_out(&report.returns_series, trial.max(trials_floor), variance),
+            rigor: core::rigor_at(
+                &report.returns_series,
+                trial.max(trials_floor),
+                variance,
+                basis,
+            ),
             provenance: prep.provenance,
             session: Some(TrialSummary {
+                periods_per_year: session.periods_per_year,
                 session_id: id.to_string(),
                 trial,
                 trials_in_session: trial,
@@ -834,6 +954,7 @@ impl Ledger {
         hashes.dedup();
         let holdout_state = holdout_state(&session).to_string();
         Ok(SessionReport {
+            periods_per_year: session.periods_per_year,
             session_id: session.id.clone(),
             name: session.name.clone(),
             hypothesis: session.hypothesis.clone(),
@@ -887,7 +1008,18 @@ impl Ledger {
         input: &StrategyInput,
         dataset: Dataset,
     ) -> Result<UnsealOutput, String> {
+        self.unseal_with_periods(id, ws, input, dataset, None)
+    }
+    pub fn unseal_with_periods(
+        &self,
+        id: &str,
+        ws: &Workspace,
+        input: &StrategyInput,
+        dataset: Dataset,
+        requested: Option<u32>,
+    ) -> Result<UnsealOutput, String> {
         let _guard = self.lock.lock().map_err(|_| "ledger lock poisoned")?;
+        let _file_guard = self.lock_session(id)?;
         let session = self.load(id)?;
         let Some(holdout) = session.holdout.clone() else {
             return Err(format!("session '{id}' has no holdout to unseal"));
@@ -902,7 +1034,11 @@ impl Ledger {
 
         // Warm-up uses research rows; only holdout rows are scored. The
         // strategy's own date range is not applied here.
-        let mut prep = core::prepare(ws, input, dataset, false)?;
+        let basis = session.periods_per_year;
+        if requested.is_some_and(|n| n != basis) {
+            return Err("conflicting periods_per_year for session".into());
+        }
+        let mut prep = core::prepare(ws, input, dataset, false, Some(basis))?;
         let dates = iso_dates(&prep.prices)?;
         let end = holdout.end.as_deref();
         let keep: Vec<bool> = dates
@@ -931,7 +1067,7 @@ impl Ledger {
             ));
         }
 
-        let report = core::execute(&prep.plan, prep.prices)?;
+        let report = core::execute_at(&prep.plan, prep.prices, basis)?;
         let returns: Vec<f64> = report
             .returns_series
             .iter()
@@ -960,7 +1096,7 @@ impl Ledger {
                 .unwrap_or_default(),
             last_date: held_dates.last().map(|d| d.to_string()).unwrap_or_default(),
             total_return: equity - 1.0,
-            sharpe_ratio: stats.sharpe * 252f64.sqrt(),
+            sharpe_ratio: stats.sharpe * f64::from(basis).sqrt(),
             max_drawdown: max_dd,
             probabilistic_sharpe_ratio: sig_runtime::probabilistic_sharpe_ratio(&stats, 0.0),
             stats: stats.into(),
@@ -991,6 +1127,7 @@ impl Ledger {
         drop(_guard);
         let research = self.report(id)?;
         Ok(UnsealOutput {
+            periods_per_year: session.periods_per_year,
             session_id: id.to_string(),
             record,
             research_best_deflated_sharpe_ratio: research

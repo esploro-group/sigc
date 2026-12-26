@@ -113,8 +113,8 @@ enum Commands {
         output: Option<PathBuf>,
 
         /// Observations per year (252 equity daily, 365 daily, 8760 hourly for 24/7 markets).
-        #[arg(long, default_value = "252")]
-        periods_per_year: std::num::NonZeroU32,
+        #[arg(long)]
+        periods_per_year: Option<std::num::NonZeroU32>,
         /// Number of strategy/parameter configurations searched to reach this
         /// one. Used to deflate the Sharpe ratio for multiple testing (1 = no
         /// search). See the "Statistical Rigor" section in the output.
@@ -590,6 +590,13 @@ fn main() -> Result<()> {
                 }
             };
 
+            let periods_per_year =
+                sig_types::resolve_periods(&ir, periods_per_year.map(|n| n.get()))
+                    .map(|n| std::num::NonZeroU32::new(n).unwrap())
+                    .unwrap_or_else(|e| {
+                        print_error(&e);
+                        std::process::exit(1)
+                    });
             let mut runtime =
                 sig_runtime::Runtime::with_cache(cache).with_periods_per_year(periods_per_year);
             print_info(&format!("Periods per year: {periods_per_year}"));
