@@ -12,6 +12,9 @@ an emitted signal is rejected if `peek > 0`.
 |------|---------|-----|
 | `future_return.sig` | **compile error** | `ret(px, periods=-1)` reads `px[t+1]` (peek = 1) |
 | `lead_peek.sig` | **compile error** | `lag(px, periods=-5)` reads `px[t+5]` (peek = 5) |
+| `leak_in_function.sig` | **compile error** | `next_ret(px)` reads `px[t+1]` inside the function (peek = 1) |
+| `negative_delta.sig` | **compile error** | `delta(px, periods=-2)` reads `px[t+2]` before ranking (peek = 2) |
+| `smoothed_lead.sig` | **compile error** | the trailing mean includes `fwd[t]`, which is `px[t+1]` (peek = 1) |
 | `safe_momentum.sig` | compiles | only backward-looking ops (peek = 0) |
 
 Try them:
