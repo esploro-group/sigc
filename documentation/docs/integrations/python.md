@@ -65,6 +65,65 @@ pysigc.min_track_record_length(returns, benchmark_sr=0.0, confidence=0.95)
 pysigc.pbo_cscv(matrix, n_splits=8)    # probability of backtest overfitting
 ```
 
+## CrewAI guardrail
+
+CrewAI support is optional. With the source-install environment activated,
+build with the `crewai` extra. CrewAI 1.15.54 requires Python 3.10–3.13;
+the source-install example above uses Python 3.12.
+
+```bash
+maturin develop -m crates/pysigc/Cargo.toml --extras crewai
+```
+
+The guardrail only requires a task output with a `.raw` string, so it can be
+tested without installing CrewAI:
+
+```python
+from pathlib import Path
+from types import SimpleNamespace
+
+from pysigc.crewai import sigc_guardrail
+
+source = Path("examples/quickstart.sig").read_text(encoding="utf-8").rstrip()
+output = SimpleNamespace(raw=f"```sig\n{source}\n```")
+passed, value = sigc_guardrail()(output)
+```
+
+When using CrewAI, attach the guardrail to a task with your configured `agent`:
+
+```python
+from crewai import Task
+
+task = Task(
+    description="Write a trading signal in a fenced ```sig block.",
+    expected_output="A point-in-time-safe sigc signal.",
+    agent=agent,
+    guardrail=sigc_guardrail(),
+)
+```
+
+Agent output may contain a fenced signal:
+
+````text
+```sig
+data:
+  prices: load csv from "docs/examples/data/sample_prices.csv"
+...
+```
+````
+
+The guardrail compiles the first `sig` block, or the complete unfenced output
+when no matching block exists. A valid signal returns `(True, source)`. Compiler
+errors return `(False, message)` with sigc's complete diagnostic and repair
+guidance, allowing CrewAI to retry the task. Empty output asks for one fenced
+`sig` block. Optional backtesting returns
+`(True, {"source": source, "metrics": metrics})`, where `metrics` is the dictionary
+from `BacktestResult.to_dict()`. An expected backtest error returns `(False, message)`:
+
+```python
+guardrail = sigc_guardrail(backtest=True)
+```
+
 ## Jupyter
 
 [`examples/notebooks/pysigc_quickstart.ipynb`](https://github.com/esploro-group/sigc/blob/main/examples/notebooks/pysigc_quickstart.ipynb)
