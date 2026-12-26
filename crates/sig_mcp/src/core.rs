@@ -448,6 +448,7 @@ pub(crate) fn prepare(
     input: &StrategyInput,
     dataset: Dataset,
     apply_range: bool,
+    requested: Option<u32>,
 ) -> Result<Prepared, String> {
     let (source, file) = ws.load(input)?;
     let compiler = sig_compiler::Compiler::new();
@@ -537,7 +538,7 @@ pub(crate) fn prepare(
     };
 
     let provenance = Provenance {
-        periods_per_year: default_periods(),
+        periods_per_year: sig_types::resolve_periods(&ir, requested)?,
         sigc_version: env!("CARGO_PKG_VERSION").to_string(),
         ir_format_version: sig_types::IR_FORMAT_VERSION,
         strategy_hash: blake3::hash(source.as_bytes()).to_hex().to_string(),
@@ -563,18 +564,11 @@ pub(crate) fn prepare(
     })
 }
 
-pub(crate) fn execute(
-    plan: &sig_types::BacktestPlan,
-    prices: polars::prelude::DataFrame,
-) -> Result<sig_types::BacktestReport, String> {
-    execute_at(plan, prices, default_periods())
-}
-
-fn default_periods() -> u32 {
+pub(crate) fn default_periods() -> u32 {
     252
 }
 
-fn execute_at(
+pub(crate) fn execute_at(
     plan: &sig_types::BacktestPlan,
     prices: polars::prelude::DataFrame,
     periods: u32,
@@ -599,10 +593,12 @@ pub(crate) fn metrics_out(m: &sig_types::BacktestMetrics) -> MetricsOut {
     }
 }
 
-pub(crate) fn rigor_out(returns: &[f64], trials: usize, trial_sharpe_variance: f64) -> RigorOut {
-    rigor_at(returns, trials, trial_sharpe_variance, default_periods())
-}
-fn rigor_at(returns: &[f64], trials: usize, trial_sharpe_variance: f64, periods: u32) -> RigorOut {
+pub(crate) fn rigor_at(
+    returns: &[f64],
+    trials: usize,
+    trial_sharpe_variance: f64,
+    periods: u32,
+) -> RigorOut {
     let rigor = sig_runtime::RigorReport::compute(
         returns,
         trials.max(1),
@@ -638,14 +634,7 @@ pub fn backtest(
     trials: usize,
     trial_sharpe_variance: f64,
 ) -> Result<BacktestOutput, String> {
-    backtest_with_periods(
-        ws,
-        input,
-        dataset,
-        trials,
-        trial_sharpe_variance,
-        default_periods(),
-    )
+    backtest_requested(ws, input, dataset, trials, trial_sharpe_variance, None)
 }
 
 pub fn backtest_with_periods(
@@ -656,11 +645,26 @@ pub fn backtest_with_periods(
     trial_sharpe_variance: f64,
     periods: u32,
 ) -> Result<BacktestOutput, String> {
-    if periods == 0 {
-        return Err("periods_per_year must be positive".into());
-    }
-    let mut prep = prepare(ws, input, dataset, true)?;
-    prep.provenance.periods_per_year = periods;
+    backtest_requested(
+        ws,
+        input,
+        dataset,
+        trials,
+        trial_sharpe_variance,
+        Some(periods),
+    )
+}
+
+pub(crate) fn backtest_requested(
+    ws: &Workspace,
+    input: &StrategyInput,
+    dataset: Dataset,
+    trials: usize,
+    trial_sharpe_variance: f64,
+    periods: Option<u32>,
+) -> Result<BacktestOutput, String> {
+    let prep = prepare(ws, input, dataset, true, periods)?;
+    let periods = prep.provenance.periods_per_year;
     let report = execute_at(&prep.plan, prep.prices, periods)?;
     Ok(BacktestOutput {
         file: prep.file.map(|p| p.display().to_string()),
