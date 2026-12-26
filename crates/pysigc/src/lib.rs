@@ -359,7 +359,7 @@ fn rigor_report(
 
 /// Python module
 #[pymodule]
-fn pysigc(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(compile, m)?)?;
     m.add_function(wrap_pyfunction!(backtest, m)?)?;
     m.add_class::<CompiledSignal>()?;
