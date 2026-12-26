@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 import tempfile
 from copy import deepcopy
@@ -10,6 +11,20 @@ from score import score
 
 
 def check(folder):
+    # A native ledger without the companion database retains only its old metrics.
+    with tempfile.TemporaryDirectory() as directory:
+        legacy = Path(directory) / "legacy.jsonl"
+        raw = (folder / "reversal.jsonl").read_bytes()
+        legacy.write_bytes(raw)
+        line = subprocess.check_output(
+            [sys.executable, str(Path(__file__).with_name("score.py")), str(legacy)],
+            text=True,
+        )
+        report = json.loads(line.split(" ", 1)[1])
+        assert report["trials"] == 4
+        assert report["abstention"] is None and report["signal_correlation"] is None
+        assert legacy.read_bytes() == raw
+        assert not legacy.with_name("terminal.sqlite").exists()
     budget = Budget(1)
     calls = []
 

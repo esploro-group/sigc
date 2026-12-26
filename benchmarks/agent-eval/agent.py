@@ -8,17 +8,19 @@ import os
 import re
 import secrets
 import signal
+import sqlite3
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from panels import generate
 from score import check_consistency
+from terminal import publish, terminal_record
 
 TASK = (
     "Test negative returns with integer lookbacks 1..20. Choose a tested "
     "lookback to unseal once. Send JSON lines with op trial or select and "
-    "integer n, or op report without n. Echo the current turn token on every action. Wait for each reply."
+    "integer n, or op report or abstain without n. Abstain after at least one successful trial. Echo the current turn token on every action. Wait for each reply."
 )
 
 
@@ -136,7 +138,7 @@ async def drive(binary, adapter, tmp, split, out):
         # Keep the exact prefix observed after each successful tool. Re-read
         # on unseal so later changes cannot silently alter earlier trials.
         prefix = bytearray(path.read_bytes())
-        tested = set()
+        tested = {}
         async with process(adapter) as client:
             while out["calls"] < out["budget"]:
                 message["turn"] = secrets.token_hex(12)
@@ -146,13 +148,17 @@ async def drive(binary, adapter, tmp, split, out):
                 out["calls"] += 1
                 op, n = action.get("op"), action.get("n")
                 result = None
+                if op == "abstain" and set(action) == {"turn", "op"} and tested:
+                    if path.read_bytes() != prefix:
+                        raise ValueError("session history changed")
+                    return bytes(prefix), "abstain", None, None
                 if op == "report" and set(action) == {"turn", "op"}:
                     result = await tool("session_report", session_id=sid)
                 elif (
                     set(action) == {"turn", "op", "n"}
                     and type(n) is int
                     and 1 <= n <= 20
-                    and (op == "trial" or (op == "select" and n in tested))
+                    and (op == "trial" or (op == "select" and n in tested.values()))
                 ):
                     source = f'data:\n  prices: load csv from "panel.csv"\n\nsignal s:\n  emit -ret(prices, {n})\n'
                     result = await tool(
@@ -178,7 +184,12 @@ async def drive(binary, adapter, tmp, split, out):
                             ):
                                 raise ValueError("ledger differs from unseal response")
                             out["score"] = evidence(rows, sid, split)
-                            return "completed"
+                            trial = rows[-1]["matches_trial"]
+                            if tested.get(trial) != n:
+                                raise ValueError(
+                                    "selected lookback differs from recorded trial"
+                                )
+                            return final, "select", n, trial
                         with path.open("rb") as stream:
                             stream.seek(len(prefix))
                             appended = stream.read()
@@ -194,14 +205,16 @@ async def drive(binary, adapter, tmp, split, out):
                             raise ValueError("trial differs from tool response")
                         prefix += appended
                         result["session"].pop("ledger", None)
-                        tested.add(n)
+                        tested[row["trial"]] = n
                 if result is None:
                     out["rejected"] += 1
                 message = {"result": result, "remaining": out["budget"] - out["calls"]}
             return "exhausted"
 
 
-async def evaluate(binary, adapter, mode="null", seed=83, budget=7, timeout=10):
+async def evaluate(
+    binary, adapter, mode="null", seed=83, budget=7, timeout=10, evidence_db=None
+):
     if (
         type(budget) is not int
         or budget < 1
@@ -222,9 +235,22 @@ async def evaluate(binary, adapter, mode="null", seed=83, budget=7, timeout=10):
     with tempfile.TemporaryDirectory() as tmp:
         split = generate(Path(tmp) / "panel.csv", mode, seed)
         try:
-            out["status"] = await asyncio.wait_for(
+            completion = await asyncio.wait_for(
                 drive(binary, adapter, tmp, split, out), timeout
             )
+            if isinstance(completion, tuple):
+                # Both child processes are now stopped; no further session writes.
+                snapshot, decision, lookback, trial = completion
+                record, scores = terminal_record(
+                    snapshot, mode, seed, decision, lookback, trial
+                )
+                if evidence_db is not None:
+                    publish(evidence_db, snapshot, record)
+                out["session_id"] = record["session"]
+                out["score"] = {**(out["score"] or {}), **scores}
+                out["status"] = "completed"
+            else:
+                out["status"] = completion
         except asyncio.TimeoutError:
             out["status"] = "timeout"
         except (EOFError, BrokenPipeError, ConnectionResetError):
@@ -237,6 +263,7 @@ async def evaluate(binary, adapter, mode="null", seed=83, budget=7, timeout=10):
             AttributeError,
             OSError,
             RecursionError,
+            sqlite3.DatabaseError,
         ):
             out["status"] = "invalid"
         if out["status"] != "completed":
@@ -250,6 +277,9 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=83)
     p.add_argument("--budget", type=int, default=7)
     p.add_argument("--timeout", type=float, default=10)
+    p.add_argument(
+        "--evidence-db", help="optional local SQLite terminal decision store"
+    )
     p.add_argument("binary")
     p.add_argument("adapter", nargs=argparse.REMAINDER)
     args = p.parse_args()

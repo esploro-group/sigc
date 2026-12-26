@@ -65,4 +65,26 @@ produce a null score. Inspect status even if the command exits successfully.
 Output records the runner version, panel mode, seed, limits, call counts and
 status. A completed score reports the one-based trial and annualised holdout
 Sharpe from the checked ledger. The scripted four-arm winner rule stays in
-score.py. No transcript or session ledger is retained by this command.
+score.py. By default the temporary ledger is discarded.
+
+### Terminal decisions on synthetic panels
+
+After a successful trial an adapter can end the run with
+`{"turn":"<current token>","op":"abstain"}`. An explicit abstention reports
+`abstention=true` and null correlation. An interrupted or exhausted run has
+no final decision. A selection reports the pooled Pearson correlation between
+the selected negative trailing return and the next-period return on the same
+asset, using held-out dates with an available next observation.
+
+Use `--evidence-db PATH` with agent.py to retain completed runs. run.py writes
+terminal.sqlite alongside its scripted JSONL outputs. Replay a decision with
+`python3 terminal.py PATH SESSION_ID`. score.py continues to accept old JSONL
+files and looks for the optional companion database beside each input.
+
+The benchmark owns a private MCP session with a single writer. A database
+transaction stores the frozen ledger bytes and the versioned decision together.
+Replaying uses the session, snapshot digest, selected trial, synthetic panel
+parameters and a digest of signal values keyed by date and asset. Identical
+closes are idempotent. Conflicting closes fail. These checks assume a trusted
+local harness and store; they do not attest to an external agent or protect a
+store rewritten by its owner. Only use this harness with the generated panels.
