@@ -17,6 +17,31 @@ maturin develop --release -m crates/pysigc/Cargo.toml
 python -c "import pysigc; print(pysigc.compile)"
 ```
 
+## Optional OpenBB commands
+
+For OpenBB, use CPython 3.10–3.12. In the activated environment above,
+run these commands from the repository root. The extra installs the router
+dependencies. Rebuild the OpenBB client so it discovers the commands.
+
+```bash
+maturin develop --release -m crates/pysigc/Cargo.toml --extras openbb
+openbb-build
+```
+
+Check the generated client with three p-values. This example uses local
+data and needs no market data provider.
+
+```python
+from openbb import obb
+
+rows = obb.sigc.holm_adjust(pvalues=[0.01, 0.04, 0.03]).results
+print([row["adjusted"] for row in rows])  # [0.03, 0.06, 0.06]
+```
+
+The other commands are `deflated_sharpe_ratio`, `probabilistic_sharpe_ratio`,
+`min_track_record_length`, `bhy_adjust` and `pbo_cscv`. Skip this section
+if you only need the Python bindings.
+
 ## Compile and backtest
 
 ```python

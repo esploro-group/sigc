@@ -14,34 +14,26 @@ The Python API (pysigc) enables:
 
 ## Installation
 
-### Install pysigc
-
-```bash
-pip install pysigc
-```
-
-### Verify Installation
-
-```python
-import pysigc
-print(pysigc.__version__)
-```
+[Build pysigc from source](../integrations/python.md#install-from-source).
+For `obb.sigc`, follow the [optional OpenBB steps](../integrations/python.md#optional-openbb-commands).
 
 ## Basic Usage
 
-### Run a Strategy
+Run from the repository root. Pass the strategy text to `backtest`.
 
 ```python
+from pathlib import Path
 import pysigc
 
-# Run a .sig file
-results = pysigc.run("momentum.sig")
-
-# Access metrics
-print(f"Sharpe Ratio: {results.sharpe_ratio:.2f}")
-print(f"Total Return: {results.total_return:.1%}")
-print(f"Max Drawdown: {results.max_drawdown:.1%}")
+source = Path("examples/quickstart.sig").read_text()
+metrics = pysigc.backtest(source).to_dict()
+print(metrics["sharpe_ratio"], metrics["total_return"])
 ```
+
+!!! warning "Examples below use a different API"
+    The remaining examples illustrate workflows. Calls such as `pysigc.run`
+    are unavailable in the current bindings. For runnable examples, use the
+    [Python integration guide](../integrations/python.md).
 
 ### Access Results as DataFrames
 
@@ -489,9 +481,8 @@ pysigc.generate_report(results, output="results/report.html")
 ### 1. Use Virtual Environments
 
 ```bash
-python -m venv sigc_env
-source sigc_env/bin/activate
-pip install pysigc pandas numpy matplotlib
+# In the environment where you built pysigc
+uv pip install pandas numpy matplotlib
 ```
 
 ### 2. Cache Expensive Computations

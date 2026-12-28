@@ -2456,6 +2456,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#optional-openbb-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+
+        Optional OpenBB commands
+
+    </span>
+  </a>
+
+</li>
+
+        <li class="md-nav__item">
   <a href="#compile-and-backtest" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2477,6 +2488,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#crewai-guardrail" class="md-nav__link">
+    <span class="md-ellipsis">
+
+        CrewAI guardrail
+
+    </span>
+  </a>
+
+</li>
+
         <li class="md-nav__item">
   <a href="#jupyter" class="md-nav__link">
     <span class="md-ellipsis">
@@ -2578,7 +2600,7 @@
   <span class="md-ellipsis">
     
   
-    Alpaca Broker
+    Alpaca (not supported)
   
 
     
@@ -5720,6 +5742,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#optional-openbb-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+
+        Optional OpenBB commands
+
+    </span>
+  </a>
+
+</li>
+
+        <li class="md-nav__item">
   <a href="#compile-and-backtest" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5741,6 +5774,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#crewai-guardrail" class="md-nav__link">
+    <span class="md-ellipsis">
+
+        CrewAI guardrail
+
+    </span>
+  </a>
+
+</li>
+
         <li class="md-nav__item">
   <a href="#jupyter" class="md-nav__link">
     <span class="md-ellipsis">
@@ -5844,46 +5888,106 @@ not support 3.13+ yet).</p>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>maturin<span class="w"> </span>develop<span class="w"> </span>--release<span class="w"> </span>-m<span class="w"> </span>crates/pysigc/Cargo.toml
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import pysigc; print(pysigc.compile)"</span>
 </span></code></pre></div>
+<h2 id="optional-openbb-commands">Optional OpenBB commands<a class="headerlink" href="#optional-openbb-commands" title="Permanent link">&para;</a></h2>
+<p>For OpenBB, use CPython 3.10–3.12. In the activated environment above,
+run these commands from the repository root. The extra installs the router
+dependencies. Rebuild the OpenBB client so it discovers the commands.</p>
+<div class="language-bash highlight"><span class="filename">Bash</span><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>maturin<span class="w"> </span>develop<span class="w"> </span>--release<span class="w"> </span>-m<span class="w"> </span>crates/pysigc/Cargo.toml<span class="w"> </span>--extras<span class="w"> </span>openbb
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>openbb-build
+</span></code></pre></div>
+<p>Check the generated client with three p-values. This example uses local
+data and needs no market data provider.</p>
+<div class="language-python highlight"><span class="filename">Python</span><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">openbb</span><span class="w"> </span><span class="kn">import</span> <span class="n">obb</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">rows</span> <span class="o">=</span> <span class="n">obb</span><span class="o">.</span><span class="n">sigc</span><span class="o">.</span><span class="n">holm_adjust</span><span class="p">(</span><span class="n">pvalues</span><span class="o">=</span><span class="p">[</span><span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.04</span><span class="p">,</span> <span class="mf">0.03</span><span class="p">])</span><span class="o">.</span><span class="n">results</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="nb">print</span><span class="p">([</span><span class="n">row</span><span class="p">[</span><span class="s2">"adjusted"</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">])</span>  <span class="c1"># [0.03, 0.06, 0.06]</span>
+</span></code></pre></div>
+<p>The other commands are <code>deflated_sharpe_ratio</code>, <code>probabilistic_sharpe_ratio</code>,
+<code>min_track_record_length</code>, <code>bhy_adjust</code> and <code>pbo_cscv</code>. Skip this section
+if you only need the Python bindings.</p>
 <h2 id="compile-and-backtest">Compile and backtest<a class="headerlink" href="#compile-and-backtest" title="Permanent link">&para;</a></h2>
-<div class="language-python highlight"><span class="filename">Python</span><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">pysigc</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">source</span> <span class="o">=</span> <span class="s2">"""</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="s2">data:</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="s2">  prices: load csv from "docs/examples/data/sample_prices.csv"</span>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>
-</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="s2">params:</span>
-</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="s2">  lookback = 10</span>
-</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>
-</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="s2">signal momentum:</span>
-</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="s2">  r = ret(prices, lookback)</span>
-</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="s2">  emit winsor(zscore(r), p=0.05)</span>
-</span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>
-</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="s2">portfolio main:</span>
-</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="s2">  weights = rank(momentum).long_short(top=0.2, bottom=0.2)</span>
-</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="s2">  backtest from 2024-01-01 to 2024-12-31</span>
-</span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="s2">"""</span>
-</span><span id="__span-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a>
-</span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="n">compiled</span> <span class="o">=</span> <span class="n">pysigc</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
-</span><span id="__span-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a><span class="nb">print</span><span class="p">(</span><span class="n">compiled</span><span class="p">)</span>              <span class="c1"># CompiledSignal(nodes=..., outputs=..., params=[('lookback', 10.0)])</span>
-</span><span id="__span-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="nb">print</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">data_sources</span><span class="p">)</span> <span class="c1"># [('prices', 'docs/examples/data/sample_prices.csv')]</span>
-</span><span id="__span-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a>
-</span><span id="__span-1-23"><a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a><span class="n">result</span> <span class="o">=</span> <span class="n">pysigc</span><span class="o">.</span><span class="n">backtest</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>   <span class="c1"># or compiled.backtest()</span>
-</span><span id="__span-1-24"><a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>            <span class="c1"># total_return, annualized_return, sharpe_ratio, max_drawdown, turnover</span>
-</span><span id="__span-1-25"><a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="n">returns</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">returns_series</span>    <span class="c1"># per-period portfolio returns (list[float])</span>
+<div class="language-python highlight"><span class="filename">Python</span><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">pysigc</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">source</span> <span class="o">=</span> <span class="s2">"""</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="s2">data:</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="s2">  prices: load csv from "docs/examples/data/sample_prices.csv"</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="s2">params:</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="s2">  lookback = 10</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="s2">signal momentum:</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="s2">  r = ret(prices, lookback)</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="s2">  emit winsor(zscore(r), p=0.05)</span>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>
+</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="s2">portfolio main:</span>
+</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="s2">  weights = rank(momentum).long_short(top=0.2, bottom=0.2)</span>
+</span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="s2">  backtest from 2024-01-01 to 2024-12-31</span>
+</span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a><span class="s2">"""</span>
+</span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a>
+</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="n">compiled</span> <span class="o">=</span> <span class="n">pysigc</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+</span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a><span class="nb">print</span><span class="p">(</span><span class="n">compiled</span><span class="p">)</span>              <span class="c1"># CompiledSignal(nodes=..., outputs=..., params=[('lookback', 10.0)])</span>
+</span><span id="__span-3-21"><a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a><span class="nb">print</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">data_sources</span><span class="p">)</span> <span class="c1"># [('prices', 'docs/examples/data/sample_prices.csv')]</span>
+</span><span id="__span-3-22"><a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a>
+</span><span id="__span-3-23"><a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="n">result</span> <span class="o">=</span> <span class="n">pysigc</span><span class="o">.</span><span class="n">backtest</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>   <span class="c1"># or compiled.backtest()</span>
+</span><span id="__span-3-24"><a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>            <span class="c1"># total_return, annualized_return, sharpe_ratio, max_drawdown, turnover</span>
+</span><span id="__span-3-25"><a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a><span class="n">returns</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">returns_series</span>    <span class="c1"># per-period portfolio returns (list[float])</span>
 </span></code></pre></div>
 <p>Relative data paths resolve against the Python process's working directory.
 If the data file cannot be found, the backtest raises an error that names
 the path.</p>
 <h2 id="statistical-rigor">Statistical rigor<a class="headerlink" href="#statistical-rigor" title="Permanent link">&para;</a></h2>
-<div class="language-python highlight"><span class="filename">Python</span><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">rigor</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">rigor</span><span class="p">(</span><span class="n">num_trials</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>   <span class="c1"># you tried 20 variants</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">rigor</span><span class="o">.</span><span class="n">psr</span><span class="p">,</span> <span class="n">rigor</span><span class="o">.</span><span class="n">deflated_sharpe</span><span class="p">,</span> <span class="n">rigor</span><span class="o">.</span><span class="n">permutation_pvalue</span><span class="p">)</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">probabilistic_sharpe_ratio</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">benchmark_sr</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">deflated_sharpe_ratio</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">num_trials</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">variance_of_trial_sr</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">bonferroni_haircut</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">num_tests</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">holm_adjust</span><span class="p">([</span><span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.04</span><span class="p">,</span> <span class="mf">0.03</span><span class="p">])</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">min_track_record_length</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">benchmark_sr</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">confidence</span><span class="o">=</span><span class="mf">0.95</span><span class="p">)</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">pbo_cscv</span><span class="p">(</span><span class="n">matrix</span><span class="p">,</span> <span class="n">n_splits</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>    <span class="c1"># probability of backtest overfitting</span>
+<div class="language-python highlight"><span class="filename">Python</span><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">rigor</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">rigor</span><span class="p">(</span><span class="n">num_trials</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>   <span class="c1"># you tried 20 variants</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">rigor</span><span class="o">.</span><span class="n">psr</span><span class="p">,</span> <span class="n">rigor</span><span class="o">.</span><span class="n">deflated_sharpe</span><span class="p">,</span> <span class="n">rigor</span><span class="o">.</span><span class="n">permutation_pvalue</span><span class="p">)</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">probabilistic_sharpe_ratio</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">benchmark_sr</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">deflated_sharpe_ratio</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">num_trials</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">variance_of_trial_sr</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">bonferroni_haircut</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">num_tests</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">holm_adjust</span><span class="p">([</span><span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.04</span><span class="p">,</span> <span class="mf">0.03</span><span class="p">])</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">min_track_record_length</span><span class="p">(</span><span class="n">returns</span><span class="p">,</span> <span class="n">benchmark_sr</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">confidence</span><span class="o">=</span><span class="mf">0.95</span><span class="p">)</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="n">pysigc</span><span class="o">.</span><span class="n">pbo_cscv</span><span class="p">(</span><span class="n">matrix</span><span class="p">,</span> <span class="n">n_splits</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>    <span class="c1"># probability of backtest overfitting</span>
+</span></code></pre></div>
+<h2 id="crewai-guardrail">CrewAI guardrail<a class="headerlink" href="#crewai-guardrail" title="Permanent link">&para;</a></h2>
+<p>CrewAI support is optional. With the source-install environment activated,
+build with the <code>crewai</code> extra. CrewAI 1.15.54 requires Python 3.10–3.13;
+the source-install example above uses Python 3.12.</p>
+<div class="language-bash highlight"><span class="filename">Bash</span><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>maturin<span class="w"> </span>develop<span class="w"> </span>-m<span class="w"> </span>crates/pysigc/Cargo.toml<span class="w"> </span>--extras<span class="w"> </span>crewai
+</span></code></pre></div>
+<p>The guardrail only requires a task output with a <code>.raw</code> string, so it can be
+tested without installing CrewAI:</p>
+<div class="language-python highlight"><span class="filename">Python</span><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">types</span><span class="w"> </span><span class="kn">import</span> <span class="n">SimpleNamespace</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pysigc.crewai</span><span class="w"> </span><span class="kn">import</span> <span class="n">sigc_guardrail</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="n">source</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"examples/quickstart.sig"</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span><span class="o">.</span><span class="n">rstrip</span><span class="p">()</span>
+</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="n">output</span> <span class="o">=</span> <span class="n">SimpleNamespace</span><span class="p">(</span><span class="n">raw</span><span class="o">=</span><span class="sa">f</span><span class="s2">"```sig</span><span class="se">\n</span><span class="si">{</span><span class="n">source</span><span class="si">}</span><span class="se">\n</span><span class="s2">```"</span><span class="p">)</span>
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="n">passed</span><span class="p">,</span> <span class="n">value</span> <span class="o">=</span> <span class="n">sigc_guardrail</span><span class="p">()(</span><span class="n">output</span><span class="p">)</span>
+</span></code></pre></div>
+<p>When using CrewAI, attach the guardrail to a task with your configured <code>agent</code>:</p>
+<div class="language-python highlight"><span class="filename">Python</span><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">crewai</span><span class="w"> </span><span class="kn">import</span> <span class="n">Task</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">task</span> <span class="o">=</span> <span class="n">Task</span><span class="p">(</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">description</span><span class="o">=</span><span class="s2">"Write a trading signal in a fenced ```sig block."</span><span class="p">,</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">expected_output</span><span class="o">=</span><span class="s2">"A point-in-time-safe sigc signal."</span><span class="p">,</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">agent</span><span class="o">=</span><span class="n">agent</span><span class="p">,</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">guardrail</span><span class="o">=</span><span class="n">sigc_guardrail</span><span class="p">(),</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="p">)</span>
+</span></code></pre></div>
+<p>Agent output may contain a fenced signal:</p>
+<div class="language-text highlight"><span class="filename">Text Only</span><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>```sig
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>data:
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>  prices: load csv from "docs/examples/data/sample_prices.csv"
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>...
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>```
+</span></code></pre></div>
+<p>The guardrail compiles the first <code>sig</code> block, or the complete unfenced output
+when no matching block exists. A valid signal returns <code>(True, source)</code>. Compiler
+errors return <code>(False, message)</code> with sigc's complete diagnostic and repair
+guidance, allowing CrewAI to retry the task. Empty output asks for one fenced
+<code>sig</code> block. Optional backtesting returns
+<code>(True, {"source": source, "metrics": metrics})</code>, where <code>metrics</code> is the dictionary
+from <code>BacktestResult.to_dict()</code>. An expected backtest error returns <code>(False, message)</code>:</p>
+<div class="language-python highlight"><span class="filename">Python</span><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">guardrail</span> <span class="o">=</span> <span class="n">sigc_guardrail</span><span class="p">(</span><span class="n">backtest</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
 <h2 id="jupyter">Jupyter<a class="headerlink" href="#jupyter" title="Permanent link">&para;</a></h2>
 <p><a href="https://github.com/esploro-group/sigc/blob/main/examples/notebooks/pysigc_quickstart.ipynb"><code>examples/notebooks/pysigc_quickstart.ipynb</code></a>
