@@ -22,5 +22,5 @@ crewai = ["crewai>=1.15,<2"]
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
-python-source = "."
+python-source = "python"
 module-name = "pysigc._native"
