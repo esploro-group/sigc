@@ -84,10 +84,7 @@ pub use incremental::{
     CumsumState, EmaState, IncrementalCompute, IncrementalProcessor, RollingMeanState,
     RollingStdState, RsiState,
 };
-pub use integrations::{
-    AlpacaAccount, AlpacaBroker, AlpacaOrder, AlpacaOrderResponse, AlpacaPosition,
-    IntegrationRegistry, MarketDataProvider, Quote, StreamingClient, YahooFinance,
-};
+pub use integrations::{IntegrationRegistry, MarketDataProvider, Quote, StreamingClient};
 pub use market_data::{
     build_price_panel, fetch_stooq, fetch_stooq_panel, fetch_yahoo, fetch_yahoo_panel,
     parse_ken_french, parse_stooq_csv, parse_yahoo_chart_json, write_parquet, yyyymmdd_to_unix,

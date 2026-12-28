@@ -90,10 +90,9 @@ A comprehensive educational resource for quantitative finance with sigc.
     - Improved error messages with diagnostics
 
 11. **[External Integrations](11-integrations.md)**
-    - Market data providers (Yahoo Finance)
-    - Broker APIs (Alpaca)
-    - WebSocket streaming
-    - Custom provider framework
+    - Daily prices from Yahoo Finance and Stooq (`sigc fetch`)
+    - Custom market-data provider trait
+    - What is not supported (no broker integration)
 
 ## How to Use This Guide
 

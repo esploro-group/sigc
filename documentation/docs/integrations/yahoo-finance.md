@@ -2,6 +2,21 @@
 
 Free historical market data from Yahoo Finance.
 
+!!! warning "What is actually supported"
+    The supported path is `sigc fetch --source yahoo`, which downloads real
+    daily prices into a Parquet file (and the Rust functions
+    `sig_runtime::fetch_yahoo` / `fetch_yahoo_panel`). Point your strategy's
+    `data:` section at that file:
+
+    ```bash
+    sigc fetch --source yahoo --symbols "AAPL,MSFT" --start 20200101 --end 20241231 --out data/prices.parquet
+    ```
+
+    A `source = "yahoo"` setting inside a `.sig` `data:` section, quotes,
+    intraday bars and the other options on this page are not implemented
+    yet. The old `sig_runtime::YahooFinance` type, which returned random
+    prices instead of calling Yahoo, was removed (issue #126).
+
 ## Overview
 
 Yahoo Finance provides:

@@ -1,459 +1,100 @@
 # Chapter 11: External Integrations
 
-This chapter covers integrating sigc with external data providers and brokerage APIs for live trading.
+This chapter covers what sigc can and cannot connect to today, and how to plug in your own market-data provider.
 
-## Market Data Providers
+## What is supported
 
-### Yahoo Finance
+| Need | Status | How |
+|------|--------|-----|
+| Daily prices from Yahoo Finance | Supported | `sigc fetch --source yahoo` (CLI) or `sig_runtime::fetch_yahoo` / `fetch_yahoo_panel` (Rust) |
+| Daily prices from Stooq | Supported (needs an API key) | `sigc fetch --source stooq --apikey ...` or `STOOQ_APIKEY` |
+| Intraday or real-time quotes | Not supported | No built-in provider; write your own (below) |
+| Broker connectivity (Alpaca or any other) | **Not supported** | sigc does not place, cancel or track orders |
 
-Free historical and real-time market data.
+Earlier versions of this chapter documented `YahooFinance` and `AlpacaBroker` types in `sig_runtime`. Those types made no network calls: `YahooFinance` returned random prices and `AlpacaBroker` returned made-up accounts, positions and "order submitted" responses. They have been removed (issue #126) so that nothing silently pretends to work. Code that used them will no longer compile.
 
-```rust
-use sig_runtime::{YahooFinance, MarketDataProvider};
+## Fetching daily prices
 
-let yahoo = YahooFinance::new();
+From the command line:
 
-// Get historical OHLCV data
-let df = yahoo.get_ohlcv(
-    "AAPL",
-    "2023-01-01",
-    "2023-12-31",
-    "1d"
-)?;
-
-// Get current quote
-let quote = yahoo.get_quote("AAPL")?;
-println!("Last: ${}, Bid: ${}, Ask: ${}",
-    quote.last, quote.bid, quote.ask);
-
-// Get multiple quotes
-let quotes = yahoo.get_quotes(&["AAPL", "MSFT", "GOOGL"])?;
+```bash
+sigc fetch --source yahoo --symbols "AAPL,MSFT,GOOGL" \
+  --start 20200101 --end 20241231 --out data/prices.parquet
 ```
 
-**Intervals:**
-- `1m`, `5m`, `15m`, `30m` - Intraday
-- `1h` - Hourly
-- `1d`, `daily` - Daily
-- `1wk`, `weekly` - Weekly
-- `1mo`, `monthly` - Monthly
-
-### Integration Registry
-
-Manage multiple data providers:
+From Rust:
 
 ```rust
-use sig_runtime::IntegrationRegistry;
+use sig_runtime::{fetch_yahoo, fetch_yahoo_panel};
 
-let mut registry = IntegrationRegistry::new();
+// One symbol: daily bars
+let bars = fetch_yahoo("AAPL", "20230101", "20231231")?;
 
-// Register providers
-registry.register_provider(YahooFinance::new());
-
-// Get provider by name
-let yahoo = registry.get_provider("yahoo_finance")
-    .expect("Provider not found");
-
-// List available providers
-let providers = registry.list_providers();
+// Several symbols: a wide price panel (one column per symbol)
+let symbols = vec!["AAPL".to_string(), "MSFT".to_string()];
+let panel = fetch_yahoo_panel(&symbols, "20230101", "20231231")?;
 ```
 
-## Broker Integrations
+These call Yahoo's public chart endpoint and return an error if the request fails or the response cannot be parsed. They never fall back to generated data.
 
-### Alpaca
+## Writing your own provider
 
-Paper and live trading with Alpaca Markets.
-
-#### Setup
+`sig_runtime` exposes a `MarketDataProvider` trait and an `IntegrationRegistry` so you can wire in a data source of your own. The registry starts empty: sigc registers no provider for you.
 
 ```rust
-use sig_runtime::AlpacaBroker;
-
-// Paper trading
-let alpaca = AlpacaBroker::paper(
-    "your_api_key",
-    "your_api_secret"
-);
-
-// Live trading (use with caution!)
-let alpaca = AlpacaBroker::live(
-    "your_api_key",
-    "your_api_secret"
-);
-```
-
-#### Account Information
-
-```rust
-// Get account
-let account = alpaca.get_account()?;
-println!("Cash: ${}", account.cash);
-println!("Portfolio Value: ${}", account.portfolio_value);
-println!("Buying Power: ${}", account.buying_power);
-
-// Get positions
-let positions = alpaca.get_positions()?;
-for pos in positions {
-    println!("{}: {} shares @ ${} (P&L: ${})",
-        pos.symbol, pos.qty, pos.avg_entry_price, pos.unrealized_pl);
-}
-```
-
-#### Order Management
-
-**Market Orders:**
-
-```rust
-use sig_runtime::AlpacaOrder;
-
-// Buy 100 shares at market
-let order = AlpacaOrder::market_buy("AAPL", 100.0);
-let response = alpaca.submit_order(&order)?;
-println!("Order ID: {}, Status: {}", response.id, response.status);
-
-// Sell 50 shares at market
-let order = AlpacaOrder::market_sell("MSFT", 50.0);
-alpaca.submit_order(&order)?;
-```
-
-**Limit Orders:**
-
-```rust
-// Buy 100 shares at limit price $150
-let order = AlpacaOrder::limit_buy("AAPL", 100.0, 150.0);
-let response = alpaca.submit_order(&order)?;
-
-// Sell 50 shares at limit price $350
-let order = AlpacaOrder::limit_sell("MSFT", 50.0, 350.0);
-alpaca.submit_order(&order)?;
-```
-
-**Cancel Orders:**
-
-```rust
-// Cancel an order
-alpaca.cancel_order("order-id-123")?;
-```
-
-#### Historical Data
-
-```rust
-// Get historical bars from Alpaca
-let df = alpaca.get_bars(
-    "AAPL",
-    "2023-01-01",
-    "2023-12-31",
-    "1Day"
-)?;
-```
-
-## Real-Time Streaming
-
-### WebSocket Client
-
-Stream live market data:
-
-```rust
-use sig_runtime::StreamingClient;
-
-let mut client = StreamingClient::new("wss://stream.alpaca.markets/v2/iex");
-
-// Subscribe to symbols
-client.subscribe("AAPL");
-client.subscribe("MSFT");
-client.subscribe("GOOGL");
-
-// Unsubscribe
-client.unsubscribe("GOOGL");
-
-// Get current subscriptions
-let subs = client.subscriptions();
-println!("Subscribed to {} symbols", subs.len());
-```
-
-### Live Trading Loop
-
-```rust
-use sig_runtime::{AlpacaBroker, YahooFinance, StreamingClient};
-
-// Initialize
-let alpaca = AlpacaBroker::paper("api_key", "api_secret");
-let yahoo = YahooFinance::new();
-let mut stream = StreamingClient::new("wss://stream.alpaca.markets/v2/iex");
-
-// Subscribe to universe
-let symbols = vec!["AAPL", "MSFT", "GOOGL", "AMZN"];
-for symbol in &symbols {
-    stream.subscribe(symbol);
-}
-
-// Trading loop (pseudocode)
-loop {
-    // Get current positions
-    let positions = alpaca.get_positions()?;
-
-    // Get latest quotes
-    let quotes = yahoo.get_quotes(&symbols)?;
-
-    // Run strategy (compute signals)
-    let signals = compute_signals(&quotes, &positions)?;
-
-    // Generate orders
-    for (symbol, signal) in signals {
-        if signal > 0.0 {
-            let order = AlpacaOrder::market_buy(symbol, signal * 100.0);
-            alpaca.submit_order(&order)?;
-        } else if signal < 0.0 {
-            let order = AlpacaOrder::market_sell(symbol, -signal * 100.0);
-            alpaca.submit_order(&order)?;
-        }
-    }
-
-    // Sleep until next rebalance
-    std::thread::sleep(std::time::Duration::from_secs(60));
-}
-```
-
-## Data Vendor Framework
-
-### Custom Provider
-
-Implement your own data provider:
-
-```rust
-use sig_runtime::{MarketDataProvider, Quote};
 use polars::prelude::*;
-use sig_types::Result;
+use sig_runtime::{IntegrationRegistry, MarketDataProvider, Quote};
+use sig_types::{Result, SigcError};
 
 struct MyDataProvider {
     api_key: String,
 }
 
 impl MarketDataProvider for MyDataProvider {
-    fn get_ohlcv(
-        &self,
-        symbol: &str,
-        start: &str,
-        end: &str,
-        interval: &str,
-    ) -> Result<DataFrame> {
-        // Implement data fetching logic
-        // Return DataFrame with columns: date, open, high, low, close, volume
-        todo!()
+    fn get_ohlcv(&self, symbol: &str, start: &str, end: &str, interval: &str) -> Result<DataFrame> {
+        // Call your vendor here and return columns: date, open, high, low, close, volume.
+        // If the call fails, return an error. Do not return placeholder data.
+        Err(SigcError::Runtime(format!("{symbol}: not implemented")))
     }
 
     fn get_quote(&self, symbol: &str) -> Result<Quote> {
-        // Implement quote fetching logic
-        todo!()
+        Err(SigcError::Runtime(format!("{symbol}: not implemented")))
     }
 
     fn get_quotes(&self, symbols: &[&str]) -> Result<Vec<Quote>> {
-        symbols.iter()
-            .map(|s| self.get_quote(s))
-            .collect()
+        symbols.iter().map(|s| self.get_quote(s)).collect()
     }
 
     fn name(&self) -> &str {
         "my_provider"
     }
 }
-```
 
-### Register Custom Provider
-
-```rust
 let mut registry = IntegrationRegistry::new();
-registry.register_provider(MyDataProvider {
-    api_key: "my_api_key".to_string(),
-});
+registry.register_provider(MyDataProvider { api_key: std::env::var("MY_VENDOR_KEY").expect("MY_VENDOR_KEY not set") });
 
-// Use it
-let provider = registry.get_provider("my_provider").unwrap();
+let provider = registry.get_provider("my_provider").expect("registered above");
 let df = provider.get_ohlcv("AAPL", "2023-01-01", "2023-12-31", "1d")?;
 ```
 
-## Best Practices
+`StreamingClient` is only a subscription list (`subscribe`, `unsubscribe`, `subscriptions`). It does not open a socket or receive data.
 
-### API Keys
+## Brokers
 
-**Never hardcode API keys:**
+sigc has no broker integration. It produces signals, weights and backtests; turning weights into orders is up to you. If you build that step yourself:
 
-```rust
-// ❌ Bad
-let alpaca = AlpacaBroker::paper("AKXXX...", "secretXXX...");
-
-// ✅ Good - use environment variables
-use std::env;
-let api_key = env::var("ALPACA_API_KEY")
-    .expect("ALPACA_API_KEY not set");
-let api_secret = env::var("ALPACA_API_SECRET")
-    .expect("ALPACA_API_SECRET not set");
-let alpaca = AlpacaBroker::paper(&api_key, &api_secret);
-```
-
-### Rate Limiting
-
-Respect API rate limits:
-
-```rust
-use sig_runtime::RateLimiter;
-
-// Alpaca allows 200 requests per minute
-let limiter = RateLimiter::new("alpaca", 200, 200);
-
-for symbol in symbols {
-    if !limiter.try_acquire() {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-    }
-
-    let quote = yahoo.get_quote(symbol)?;
-    // Process quote...
-}
-```
-
-### Error Handling
-
-Handle network and API errors gracefully:
-
-```rust
-use sig_runtime::CircuitBreaker;
-
-let breaker = CircuitBreaker::new(
-    "yahoo_api",
-    CircuitBreakerConfig::default()
-);
-
-if !breaker.allow_request() {
-    return Err("Circuit breaker open".into());
-}
-
-match yahoo.get_quote("AAPL") {
-    Ok(quote) => {
-        breaker.record_success();
-        // Process quote...
-    }
-    Err(e) => {
-        breaker.record_failure();
-        eprintln!("Failed to get quote: {}", e);
-    }
-}
-```
-
-### Paper Trading First
-
-Always test strategies in paper trading before going live:
-
-```rust
-// Start with paper trading
-#[cfg(debug_assertions)]
-let alpaca = AlpacaBroker::paper(&api_key, &api_secret);
-
-// Only enable live trading in release mode with explicit opt-in
-#[cfg(all(not(debug_assertions), feature = "live_trading"))]
-let alpaca = AlpacaBroker::live(&api_key, &api_secret);
-```
-
-## Security Considerations
-
-1. **API Key Storage**
-   - Use environment variables or secure vaults
-   - Never commit keys to version control
-   - Rotate keys regularly
-
-2. **Network Security**
-   - Use HTTPS/WSS only
-   - Verify SSL certificates
-   - Consider using VPN for sensitive operations
-
-3. **Order Validation**
-   - Implement pre-trade checks
-   - Set position size limits
-   - Use kill switches for emergencies
-
-4. **Audit Logging**
-   - Log all orders and fills
-   - Track API calls and errors
-   - Monitor for unusual activity
-
-## Common Issues
-
-### Connection Errors
-
-```rust
-// Retry with exponential backoff
-let mut backoff = 1;
-let max_retries = 5;
-
-for attempt in 1..=max_retries {
-    match yahoo.get_quote("AAPL") {
-        Ok(quote) => return Ok(quote),
-        Err(e) if attempt < max_retries => {
-            eprintln!("Attempt {} failed: {}", attempt, e);
-            std::thread::sleep(std::time::Duration::from_secs(backoff));
-            backoff *= 2;
-        }
-        Err(e) => return Err(e),
-    }
-}
-```
-
-### Rate Limit Errors
-
-```rust
-// Implement request queue
-use std::collections::VecDeque;
-use std::time::Instant;
-
-let mut request_times: VecDeque<Instant> = VecDeque::new();
-let max_requests_per_minute = 200;
-
-fn rate_limited_request() -> Result<()> {
-    let now = Instant::now();
-
-    // Remove requests older than 1 minute
-    while let Some(&time) = request_times.front() {
-        if now.duration_since(time).as_secs() > 60 {
-            request_times.pop_front();
-        } else {
-            break;
-        }
-    }
-
-    // Check if we can make request
-    if request_times.len() >= max_requests_per_minute {
-        let wait_time = 60 - now.duration_since(*request_times.front().unwrap()).as_secs();
-        std::thread::sleep(std::time::Duration::from_secs(wait_time));
-    }
-
-    request_times.push_back(now);
-    // Make request...
-    Ok(())
-}
-```
+- keep API keys in environment variables or a secrets file, never in code (sigc's own secrets accept `<NAME>_FILE`);
+- run against the broker's paper-trading endpoint first;
+- add pre-trade checks (position and order-size limits) and a way to stop trading quickly;
+- log every order and fill.
 
 ## Key Takeaways
 
-1. **Multiple providers**: Support Yahoo Finance, Alpaca, and custom providers
-2. **Paper trading**: Always test strategies in paper mode first
-3. **Security**: Protect API keys and implement proper authentication
-4. **Rate limiting**: Respect API limits to avoid being blocked
-5. **Error handling**: Implement retries and circuit breakers
-6. **Monitoring**: Log all trades and track system health
-
-## Exercises
-
-1. **Data comparison**: Fetch the same symbol from multiple providers and compare prices.
-
-2. **Paper trading**: Implement a simple strategy and run it in paper trading mode for a week.
-
-3. **Order management**: Create a system that tracks open orders and manages cancellations.
-
-4. **Custom provider**: Implement a custom data provider for a specific exchange or data source.
-
-5. **Streaming client**: Build a real-time dashboard that displays live quotes for a watchlist.
+1. **Daily prices**: `sigc fetch` (Yahoo or Stooq) is the supported way to get real data.
+2. **No broker**: sigc does not trade; there is no Alpaca integration.
+3. **Custom providers**: implement `MarketDataProvider` and return errors, never placeholder data, when a call fails.
 
 ## Resources
 
-- [Alpaca API Docs](https://alpaca.markets/docs/)
-- [Yahoo Finance API](https://github.com/ranaroussi/yfinance)
 - [Safety Systems](09-deployment-safety.md)
 - [Production Guide](07-production.md)
