@@ -250,12 +250,25 @@ impl Runtime {
     ) -> Result<BacktestReport> {
         let extras = self.load_extra_sources(plan)?;
         let panel = self.signal_panel_with(plan, prices, &extras)?;
-        let report = self.backtester.run_with_periods(
+        let mut report = self.backtester.run_with_periods(
             &panel.weights_frame()?,
             &panel.prices,
             plan,
             self.periods_per_year,
         )?;
+        // The backtester only sees the weights frame; carry the raw signals
+        // of every bar into the position history as well.
+        if let Some(positions) = report.positions.as_mut() {
+            positions.signals = (0..positions.dates.len())
+                .map(|row| {
+                    panel
+                        .signals
+                        .iter()
+                        .map(|signal| signal.get(row).copied().unwrap_or(f64::NAN))
+                        .collect()
+                })
+                .collect();
+        }
 
         tracing::info!(
             "Backtest complete: return={:.2}%, sharpe={:.2}, drawdown={:.2}%",

@@ -921,6 +921,7 @@ impl Ledger {
                 holdout_rows_excluded: excluded,
                 ledger: self.path(id)?.display().to_string(),
             }),
+            weights: core::weight_rows(&report),
             note: core::BACKTEST_NOTE.into(),
         })
     }

@@ -291,7 +291,57 @@ pub struct BacktestOutput {
     /// Present when the run was recorded in a research session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<crate::session::TrialSummary>,
+    /// Long-format weights (date, asset, signal, weight) for every bar.
+    pub weights: Vec<WeightRow>,
     pub note: String,
+}
+
+/// One row of the long-format weights table.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct WeightRow {
+    pub date: String,
+    pub asset: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signal: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f64>,
+}
+
+fn finite_or_none(v: f64) -> Option<f64> {
+    if v.is_finite() {
+        Some(v)
+    } else {
+        None
+    }
+}
+
+/// The weights of a report as long-format rows, one per date and asset.
+pub(crate) fn weight_rows(report: &sig_types::BacktestReport) -> Vec<WeightRow> {
+    let Some(positions) = &report.positions else {
+        return Vec::new();
+    };
+    let mut rows = Vec::with_capacity(positions.dates.len() * positions.assets.len());
+    for (i, date) in positions.dates.iter().enumerate() {
+        for (j, asset) in positions.assets.iter().enumerate() {
+            rows.push(WeightRow {
+                date: date.clone(),
+                asset: asset.clone(),
+                signal: positions
+                    .signals
+                    .get(i)
+                    .and_then(|row| row.get(j))
+                    .copied()
+                    .and_then(finite_or_none),
+                weight: positions
+                    .weights
+                    .get(i)
+                    .and_then(|row| row.get(j))
+                    .copied()
+                    .and_then(finite_or_none),
+            });
+        }
+    }
+    rows
 }
 
 fn column_as_strings(df: &polars::prelude::DataFrame, name: &str) -> Option<(String, String)> {
@@ -679,6 +729,7 @@ pub(crate) fn backtest_requested(
         ),
         provenance: prep.provenance,
         session: None,
+        weights: weight_rows(&report),
         note: format!("{BACKTEST_NOTE}{NOT_COUNTED_NOTE}"),
     })
 }
