@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from panels import generate
+from terminal import publish, terminal_record
 
 
 class Budget:
@@ -112,7 +113,13 @@ def probe(mode, use_session):
                     report["best_trial"]["deflated_sharpe_ratio"],
                     data[-1]["result"]["sharpe_ratio"],
                 )
-                (Path(sys.argv[2]) / f"{mode}.jsonl").write_bytes(path.read_bytes())
+                snapshot = path.read_bytes()
+                destination = Path(sys.argv[2])
+                record, _ = terminal_record(
+                    snapshot, mode, 83, "select", n, report["best_trial"]["trial"]
+                )
+                publish(destination / "terminal.sqlite", snapshot, record)
+                (destination / f"{mode}.jsonl").write_bytes(snapshot)
                 return scores, report["best_trial"]["deflated_sharpe_ratio"]
             finally:
                 p.stdin.close()

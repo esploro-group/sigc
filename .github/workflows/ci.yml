@@ -42,7 +42,9 @@ jobs:
           python3 benchmarks/agent-eval/score.py "$results"/*.jsonl
 
       - name: Exercise the agent runner with the offline stub only
-        run: python3 benchmarks/agent-eval/check_agent.py target/debug/sigc
+        run: |
+          python3 benchmarks/agent-eval/check_agent.py target/debug/sigc
+          python3 benchmarks/agent-eval/check_terminal.py target/debug/sigc
 
   plugin:
     name: Agent plugin manifests

@@ -37,5 +37,9 @@ for n in [1, 5]:
     print(json.dumps(dict(turn=request["turn"], op="trial", n=n)), flush=True)
     request = json.loads(input())
     assert request["result"] is not None
-print(json.dumps(dict(turn=request["turn"], op="select", n=1)), flush=True)
+if case == "abstain":
+    action = dict(op="abstain")
+else:
+    action = dict(op="select", n=5 if case == "five" else 1)
+print(json.dumps(dict(turn=request["turn"], **action)), flush=True)
 input()

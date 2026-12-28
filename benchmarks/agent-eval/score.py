@@ -171,6 +171,21 @@ def _score(rows):
 
 
 if __name__ == "__main__":
-    for path in sys.argv[1:]:
-        rows = [json.loads(line) for line in Path(path).read_text().splitlines()]
-        print(Path(path).stem, json.dumps(score(rows), allow_nan=False))
+    from terminal import replay
+
+    for name in sys.argv[1:]:
+        path = Path(name)
+        try:
+            snapshot = path.read_bytes()
+            rows = [json.loads(line) for line in snapshot.splitlines()]
+        except (OSError, ValueError):
+            print(path.stem, json.dumps({"unscored": "missing or unreadable ledger"}))
+            continue
+        result = score(rows)
+        if "unscored" not in result:
+            result.update(
+                replay(
+                    path.with_name("terminal.sqlite"), rows[0]["session_id"], snapshot
+                )
+            )
+        print(path.stem, json.dumps(result, allow_nan=False))
