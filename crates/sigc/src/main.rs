@@ -805,6 +805,7 @@ fn main() -> Result<()> {
                                 "permutation_pvalue": rigor.permutation_pvalue,
                                 "min_track_record_length": rigor.min_track_record
                             },
+                            "provenance": report.plan_hash,
                             "executed_at": report.executed_at
                         });
                         std::fs::write(&output_path, serde_json::to_string_pretty(&json)?)?;

@@ -93,6 +93,10 @@ pub struct BacktestArgs {
     /// `trial_sharpe_variance` come from the session's ledger.
     #[serde(default)]
     pub session_id: Option<String>,
+    /// Maximum number of long-format weight rows returned (default 5000).
+    /// `weights_truncated` and `weights_total_rows` say when it applied.
+    #[serde(default)]
+    pub max_weight_rows: Option<usize>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -280,7 +284,10 @@ count. Results describe a historical simulation only.",
             }
         };
         match result {
-            Ok(Ok(out)) => json_result(&out),
+            Ok(Ok(out)) => json_result(&core::cap_weight_rows(
+                out,
+                args.max_weight_rows.unwrap_or(5000),
+            )),
             Ok(Err(e)) | Err(e) => error_result(e),
         }
     }

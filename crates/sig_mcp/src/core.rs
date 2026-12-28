@@ -291,8 +291,16 @@ pub struct BacktestOutput {
     /// Present when the run was recorded in a research session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<crate::session::TrialSummary>,
-    /// Long-format weights (date, asset, signal, weight) for every bar.
+    /// Long-format weights (date, asset, signal, weight, provenance) for every
+    /// bar, capped at `max_weight_rows` (default 5000).
     pub weights: Vec<WeightRow>,
+    /// Provenance hash of the run (the same value on every weight row).
+    pub provenance_hash: String,
+    /// Number of long-format weight rows before the cap.
+    pub weights_total_rows: usize,
+    /// True when `weights` was truncated to the cap; use `sigc run --weights-out`
+    /// for the full table.
+    pub weights_truncated: bool,
     pub note: String,
 }
 
@@ -305,6 +313,8 @@ pub struct WeightRow {
     pub signal: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weight: Option<f64>,
+    /// The report's provenance hash (the same value on every row).
+    pub provenance: String,
 }
 
 fn finite_or_none(v: f64) -> Option<f64> {
@@ -338,6 +348,7 @@ pub(crate) fn weight_rows(report: &sig_types::BacktestReport) -> Vec<WeightRow> 
                     .and_then(|row| row.get(j))
                     .copied()
                     .and_then(finite_or_none),
+                provenance: report.plan_hash.clone(),
             });
         }
     }
@@ -630,6 +641,17 @@ pub(crate) fn execute_at(
         .map_err(|e| format!("execution failed: {e}"))
 }
 
+/// Truncate the long-format weights of a result to `cap` rows (the total row
+/// count stays in `weights_total_rows`).
+pub fn cap_weight_rows(mut out: BacktestOutput, cap: usize) -> BacktestOutput {
+    out.weights_total_rows = out.weights.len();
+    if out.weights.len() > cap {
+        out.weights.truncate(cap);
+        out.weights_truncated = true;
+    }
+    out
+}
+
 pub(crate) fn metrics_out(m: &sig_types::BacktestMetrics) -> MetricsOut {
     MetricsOut {
         total_return: m.total_return,
@@ -716,6 +738,8 @@ pub(crate) fn backtest_requested(
     let prep = prepare(ws, input, dataset, true, periods)?;
     let periods = prep.provenance.periods_per_year;
     let report = execute_at(&prep.plan, prep.prices, periods)?;
+    let weights = weight_rows(&report);
+    let weights_total_rows = weights.len();
     Ok(BacktestOutput {
         file: prep.file.map(|p| p.display().to_string()),
         dataset: prep.info,
@@ -729,7 +753,10 @@ pub(crate) fn backtest_requested(
         ),
         provenance: prep.provenance,
         session: None,
-        weights: weight_rows(&report),
+        provenance_hash: report.plan_hash.clone(),
+        weights,
+        weights_total_rows,
+        weights_truncated: false,
         note: format!("{BACKTEST_NOTE}{NOT_COUNTED_NOTE}"),
     })
 }

@@ -4608,6 +4608,7 @@ name = "sig_runtime"
 version = "0.1.0"
 dependencies = [
  "arrow",
+ "blake3",
  "chrono",
  "criterion",
  "dirs",

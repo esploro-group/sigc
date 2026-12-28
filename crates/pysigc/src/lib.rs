@@ -102,7 +102,7 @@ impl CompiledSignal {
 /// Long-format weights: (date, asset, signal, weight) per bar.
 fn weight_rows(
     report: &sig_types::BacktestReport,
-) -> Vec<(String, String, Option<f64>, Option<f64>)> {
+) -> Vec<(String, String, Option<f64>, Option<f64>, String)> {
     let finite = |v: f64| if v.is_finite() { Some(v) } else { None };
     let Some(positions) = &report.positions else {
         return Vec::new();
@@ -125,6 +125,7 @@ fn weight_rows(
                     .and_then(|row| row.get(j))
                     .copied()
                     .and_then(finite),
+                report.plan_hash.clone(),
             ));
         }
     }
@@ -150,7 +151,7 @@ struct BacktestResult {
     returns_series: Vec<f64>,
     /// Long-format weights: (date, asset, signal, weight) for every bar.
     #[pyo3(get)]
-    weights: Vec<(String, String, Option<f64>, Option<f64>)>,
+    weights: Vec<(String, String, Option<f64>, Option<f64>, String)>,
 }
 
 #[pymethods]

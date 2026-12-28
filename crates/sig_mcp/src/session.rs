@@ -899,6 +899,8 @@ impl Ledger {
         if excluded > 0 {
             info.last_date = last_research_date;
         }
+        let weights = core::weight_rows(&report);
+        let weights_total_rows = weights.len();
         Ok(BacktestOutput {
             file: prep.file.map(|p| p.display().to_string()),
             dataset: info,
@@ -921,7 +923,10 @@ impl Ledger {
                 holdout_rows_excluded: excluded,
                 ledger: self.path(id)?.display().to_string(),
             }),
-            weights: core::weight_rows(&report),
+            provenance_hash: report.plan_hash.clone(),
+            weights,
+            weights_total_rows,
+            weights_truncated: false,
             note: core::BACKTEST_NOTE.into(),
         })
     }

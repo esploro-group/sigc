@@ -77,11 +77,13 @@ impl ReportExporter {
             }
             None => (empty.clone(), empty.clone(), Vec::new(), Vec::new()),
         };
+        let provenance = vec![report.plan_hash.clone(); dates.len()];
         DataFrame::new(vec![
             Column::new("date".into(), dates),
             Column::new("asset".into(), assets),
             Column::new("signal".into(), signals),
             Column::new("weight".into(), weights),
+            Column::new("provenance".into(), provenance),
         ])
         .map_err(|e| err(format!("Failed to build the weights table: {}", e)))
     }
