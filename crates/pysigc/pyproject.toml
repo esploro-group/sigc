@@ -19,6 +19,10 @@ classifiers = [
 
 [project.optional-dependencies]
 crewai = ["crewai>=1.15,<2"]
+openbb = ["openbb-core>=2.0,<3"]
+
+[project.entry-points."openbb_core_extension"]
+sigc = "pysigc.openbb_router:router"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
