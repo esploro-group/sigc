@@ -295,6 +295,30 @@ pub struct Ir {
     pub metadata: IrMetadata,
 }
 
+/// Resolve the strategy parameter and any explicit CLI, tool or session setting.
+pub fn resolve_periods(ir: &Ir, requested: Option<u32>) -> std::result::Result<u32, String> {
+    let mut basis = requested;
+    for param in ir
+        .metadata
+        .parameters
+        .iter()
+        .filter(|p| p.name == "periods_per_year")
+    {
+        let v = param.default_value;
+        if !(1.0..=f64::from(u32::MAX)).contains(&v) || v.fract() != 0.0 {
+            return Err("periods_per_year must be a positive integer".into());
+        }
+        if basis.is_some_and(|n| f64::from(n) != v) {
+            return Err("conflicting periods_per_year".into());
+        }
+        basis = Some(v as u32);
+    }
+    match basis {
+        Some(0) => Err("periods_per_year must be positive".into()),
+        _ => Ok(basis.unwrap_or(252)),
+    }
+}
+
 /// Data source declaration
 #[derive(Debug, Clone, Archive, Serialize, Deserialize)]
 pub struct DataDecl {

@@ -76,7 +76,7 @@ pub struct BacktestArgs {
     /// against the server root).
     #[serde(default)]
     pub dataset: Option<String>,
-    /// Annualisation basis for standalone backtests. Sessions require 252.
+    /// Annualisation basis. Must agree with the session and strategy when set.
     #[serde(default)]
     pub periods_per_year: Option<u32>,
     /// How many strategy/parameter variants were tried before this one.
@@ -97,6 +97,9 @@ pub struct BacktestArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct StartSessionArgs {
+    /// Positive observations per year. Defaults to 252 at start and inherits at unseal.
+    #[serde(default)]
+    pub periods_per_year: Option<u32>,
     /// Short label for the session, e.g. "short-term reversal on sample".
     #[serde(default)]
     pub name: Option<String>,
@@ -121,6 +124,9 @@ pub struct SessionArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct UnsealArgs {
+    /// Positive observations per year. Defaults to 252 at start and inherits at unseal.
+    #[serde(default)]
+    pub periods_per_year: Option<u32>,
     /// Session id from `start_session`.
     pub session_id: String,
     /// Final strategy source text (.sig syntax). Give this or `path`.
@@ -254,21 +260,21 @@ count. Results describe a historical simulation only.",
             Ok(d) => d,
             Err(e) => return error_result(e),
         };
-        let periods = args.periods_per_year.unwrap_or(252);
-        if args.session_id.is_some() && periods != 252 {
-            return error_result("sessions currently require periods_per_year=252".to_string());
-        }
+        let periods = args.periods_per_year;
         let trials = args.trials.unwrap_or(1);
         let var_sr = args.trial_sharpe_variance.unwrap_or(0.0).max(0.0);
         let ws = self.workspace.clone();
         let ledger = self.ledger.clone();
         let result = match args.session_id {
             Some(id) => {
-                off_runtime(move || ledger.backtest(&id, &ws, &input, dataset, trials)).await
+                off_runtime(move || {
+                    ledger.backtest_with_periods(&id, &ws, &input, dataset, trials, periods)
+                })
+                .await
             }
             None => {
                 off_runtime(move || {
-                    core::backtest_with_periods(&ws, &input, dataset, trials, var_sr, periods)
+                    core::backtest_requested(&ws, &input, dataset, trials, var_sr, periods)
                 })
                 .await
             }
@@ -300,11 +306,12 @@ session until unseal_holdout.",
     ) -> CallToolResult {
         let ledger = self.ledger.clone();
         match off_runtime(move || {
-            ledger.start(
+            ledger.start_with_periods(
                 args.name,
                 args.hypothesis,
                 args.holdout_start,
                 args.holdout_end,
+                args.periods_per_year,
             )
         })
         .await
@@ -372,7 +379,17 @@ the result whatever it is.",
         };
         let ws = self.workspace.clone();
         let ledger = self.ledger.clone();
-        match off_runtime(move || ledger.unseal(&args.session_id, &ws, &input, dataset)).await {
+        match off_runtime(move || {
+            ledger.unseal_with_periods(
+                &args.session_id,
+                &ws,
+                &input,
+                dataset,
+                args.periods_per_year,
+            )
+        })
+        .await
+        {
             Ok(Ok(out)) => json_result(&out),
             Ok(Err(e)) | Err(e) => error_result(e),
         }
