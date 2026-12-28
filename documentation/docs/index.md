@@ -185,8 +185,7 @@ Connect to your existing infrastructure:
 |-------------|-------------|
 | **Python** | `pysigc` bindings for Jupyter notebooks |
 | **VS Code** | Syntax highlighting, LSP, and snippets |
-| **Alpaca** | Paper and live trading via broker API |
-| **Yahoo Finance** | Free historical and real-time data |
+| **Yahoo Finance** | Free daily prices via `sigc fetch` |
 | **PostgreSQL** | Async connection pooling for databases |
 | **S3** | Cloud storage for data and results |
 
@@ -201,7 +200,7 @@ sigc is feature-complete with all 8 development phases finished:
 - [x] Advanced Analytics (factor models, regime detection)
 - [x] Safety & Deployment (circuit breakers, Docker)
 - [x] Language Enhancements (macros, type inference, LSP)
-- [x] External Integrations (Yahoo Finance, Alpaca)
+- [x] External data (Yahoo Finance and Stooq daily prices via `sigc fetch`; no broker integration)
 
 See the [Changelog](changelog.md) for release history.
 

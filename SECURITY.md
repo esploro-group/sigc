@@ -81,6 +81,6 @@ exposing the daemon or Prometheus metrics port to the internet.
 
 ## Handling credentials
 
-sigc reads broker, database and cloud credentials (Alpaca, PostgreSQL, S3)
-from environment variables or your config file. Never commit them; the
+sigc reads database, cloud and data-vendor credentials (PostgreSQL, S3,
+Stooq) from environment variables or your config file. Never commit them; the
 repository `.gitignore` already excludes `*.env` files.

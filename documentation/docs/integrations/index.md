@@ -12,8 +12,8 @@ sigc integrates with:
 | **Languages** | [Python](python.md) |
 | **Data tools** | [DuckDB and Parquet](duckdb.md) |
 | **IDEs** | [VSCode](vscode.md) |
-| **Brokers** | [Alpaca](alpaca.md) |
-| **Data** | [Yahoo Finance](yahoo-finance.md) |
+| **Brokers** | None. [Alpaca is not supported](alpaca.md) |
+| **Data** | [Yahoo Finance](yahoo-finance.md) (daily prices via `sigc fetch`) |
 | **Streaming** | [Real-time data](streaming.md) |
 
 ## MCP server
@@ -72,30 +72,19 @@ code --install-extension sigc-0.1.0.vsix
 
 [Learn more →](vscode.md)
 
-## Alpaca Trading
+## Brokers
 
-Execute trades through Alpaca:
-
-```yaml
-output:
-  type: alpaca
-  alpaca:
-    api_key: ${ALPACA_API_KEY}
-    api_secret: ${ALPACA_API_SECRET}
-    paper: true  # Paper trading
-```
+sigc has no broker integration: it does not place or track orders. An
+earlier Alpaca client returned fake order confirmations and was removed.
 
 [Learn more →](alpaca.md)
 
 ## Yahoo Finance
 
-Free market data:
+Download real daily prices into Parquet, then load the file in a strategy:
 
-```sig
-data:
-  source = "yahoo"
-  symbols = ["AAPL", "MSFT", "GOOGL"]
-  start = "2020-01-01"
+```bash
+sigc fetch --source yahoo --symbols "AAPL,MSFT,GOOGL" --start 20200101 --out data/prices.parquet
 ```
 
 [Learn more →](yahoo-finance.md)

@@ -192,20 +192,8 @@ sigc cache clear --pattern  # Clear matching entries
 
 ### alpaca
 
-Alpaca broker commands.
-
-```bash
-sigc alpaca <SUBCOMMAND>
-```
-
-**Subcommands:**
-```bash
-sigc alpaca account         # Show account info
-sigc alpaca positions       # Show positions
-sigc alpaca orders          # Show orders
-sigc alpaca cancel <ID>     # Cancel order
-sigc alpaca cancel --all    # Cancel all orders
-```
+Not supported. There is no `sigc alpaca` command: sigc has no broker
+integration. See [Alpaca (not supported)](../integrations/alpaca.md).
 
 ### schedule
 
@@ -358,9 +346,6 @@ sigc status
 
 # Run strategy
 sigc run momentum.sig
-
-# Check positions
-sigc alpaca positions
 
 # Evening: Review
 sigc audit query --last 24h

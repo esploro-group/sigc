@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Research-session ledgers are hash-chained: every line carries `prev`, the blake3 hash of the line before it, and loading a session refuses a broken chain, so edited, inserted, deleted or reordered trials are detected. `session_report` returns `ledger_chain` and `ledger_head`, a hash to quote next to a result. Ledgers written before the chain load as `unchained` (#85)
 - The CLI loads its configuration once at start-up: `--config`, then `SIGC_CONFIG`, then `./sigc.toml`, then `~/.config/sigc/config.toml`, then environment overrides. `sigc config show` prints each effective value and where it came from. Every secret sigc reads (`SIGC_DB_PASSWORD`, `PGPASSWORD`, `SLACK_WEBHOOK_URL`, `SIGC_TOKEN`, `STOOQ_APIKEY`) also accepts `<NAME>_FILE`; a set but unreadable file is an error. Secrets are redacted in `Debug` output, logs and `config show`. `SIGC_DB_*` is the one way to give Postgres credentials, with the `PG*` variables as aliases. The environment-variable reference now lists only variables the code reads, checked by a test (#55)
 
+### Removed
+
+- The `YahooFinance` and `AlpacaBroker` stubs in `sig_runtime::integrations` (and `AlpacaAccount`, `AlpacaOrder`, `AlpacaOrderResponse`, `AlpacaPosition`). They made no network calls: `YahooFinance` returned random prices and fixed quotes, and `AlpacaBroker` returned a made-up account, positions and "order submitted" responses. `IntegrationRegistry::default()` is now empty. Real daily prices come from `sigc fetch --source yahoo` / `sig_runtime::fetch_yahoo`; there is no broker integration. The Alpaca and Yahoo Finance docs pages, the CLI reference and Quant Guide chapter 11 now say what is and is not supported (#126)
+
 ### Fixed
 
 - The VS Code extension now bundles `vscode-languageclient` with esbuild, so the packaged `.vsix` activates and its commands and language-server client load. The `.vsix` is built and checked in CI instead of being committed (#8)
