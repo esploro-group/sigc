@@ -8,7 +8,7 @@ description = "Python bindings for sigc"
 publish = false
 
 [lib]
-name = "pysigc"
+name = "_native"
 crate-type = ["cdylib"]
 
 [dependencies]
