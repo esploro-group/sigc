@@ -4,22 +4,26 @@ pysigc: Python bindings for sigc.
 
 ## Installation
 
-```bash
-pip install pysigc
-```
+[Build pysigc from source](../../integrations/python.md#install-from-source).
+For `obb.sigc`, follow the [optional OpenBB steps](../../integrations/python.md#optional-openbb-commands).
 
 ## Quick Start
 
+Run from the repository root. Pass the strategy text to `backtest`.
+
 ```python
+from pathlib import Path
 import pysigc
 
-# Run a strategy
-results = pysigc.run("momentum.sig")
-
-# Access metrics
-print(f"Sharpe: {results.sharpe_ratio:.2f}")
-print(f"Return: {results.total_return:.1%}")
+source = Path("examples/quickstart.sig").read_text()
+metrics = pysigc.backtest(source).to_dict()
+print(metrics["sharpe_ratio"], metrics["total_return"])
 ```
+
+!!! warning "Examples below use a different API"
+    The remaining examples illustrate workflows. Calls such as `pysigc.run`
+    are unavailable in the current bindings. For runnable examples, use the
+    [Python integration guide](../../integrations/python.md).
 
 ## Running Strategies
 
