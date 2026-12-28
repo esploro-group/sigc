@@ -125,7 +125,8 @@ def main():
     check(not err and json.loads(text)["record"]["result"]["periods"] > 0, "unseal_holdout")
     err, text = s.call("unseal_holdout", {"session_id": sid, "source": src})
     check(err and "only once" in text, "unseal_holdout refuses a second time")
-    check(len(os.listdir(LEDGER)) == 1, "ledger written to --ledger-dir")
+    check(set(os.listdir(LEDGER)) == {f"{sid}.jsonl", f"{sid}.lock"},
+          "ledger and session lock written to --ledger-dir")
 
     s.close()
     shutil.rmtree(LEDGER, ignore_errors=True)
