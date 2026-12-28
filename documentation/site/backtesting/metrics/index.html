@@ -1811,6 +1811,17 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+
+        <li class="md-nav__item">
+  <a href="#observation-frequency" class="md-nav__link">
+    <span class="md-ellipsis">
+
+        Observation frequency
+
+    </span>
+  </a>
+
+</li>
       
         <li class="md-nav__item">
   <a href="#return-metrics" class="md-nav__link">
@@ -6181,6 +6192,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#observation-frequency" class="md-nav__link">
+    <span class="md-ellipsis">
+
+        Observation frequency
+
+    </span>
+  </a>
+
+</li>
+
+        <li class="md-nav__item">
   <a href="#return-metrics" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6777,6 +6799,19 @@
 
 <h1 id="performance-metrics">Performance Metrics<a class="headerlink" href="#performance-metrics" title="Permanent link">&para;</a></h1>
 <p>Comprehensive metrics for evaluating strategy performance.</p>
+<h2 id="observation-frequency">Observation frequency<a class="headerlink" href="#observation-frequency" title="Permanent link">&para;</a></h2>
+<p>For a standalone run, use <code>sigc run strategy.sig --periods-per-year 365 -o report.json</code>.
+The equivalent parameter for the MCP <code>run_backtest</code> tool is <code>periods_per_year</code>.
+Use 252 (default) for equity trading days, 365 for daily observations in a 24/7 market, or 8760 for hourly observations in a 365-day year. Supply a positive integer. These are numeric choices, not named calendars. This setting does not add, drop or resample bars.</p>
+<p>The CLI records the value in JSON and CSV. MCP records it in provenance.
+The parameter name <code>periods_per_year</code> is reserved for annualisation.
+A strategy may declare <code>periods_per_year = 365</code> in its <code>params:</code> block.
+Pass <code>periods_per_year</code> to <code>start_session</code> to set a session's basis before the first trial.
+Omission at start and older ledgers default to 252. Trials and holdout evaluation inherit the stored value.
+An explicit declaration or tool argument must agree with the stored basis. Conflicts leave the ledger and seal untouched. Historical VaR and CVaR remain per observation.
+Non-default sessions use a <code>session_started_v2</code> header so older readers reject them. Use updated writers on local storage with file locking. Existing 252 ledgers retain their format. A trial or holdout with a mismatched basis is rejected on load.
+For a non-default basis the run fails if annualised return is unrepresentable. At 252, existing behaviour is preserved, so inspect any null annualised return in JSON before using it.
+In the daily examples below, substitute the selected frequency for the annualisation factor 252.</p>
 <h2 id="return-metrics">Return Metrics<a class="headerlink" href="#return-metrics" title="Permanent link">&para;</a></h2>
 <h3 id="total-return">Total Return<a class="headerlink" href="#total-return" title="Permanent link">&para;</a></h3>
 <p>Cumulative return over the backtest period:</p>

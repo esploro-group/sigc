@@ -468,11 +468,18 @@ impl Ledger {
     // Serialize the entire read/check/append transaction across server instances.
     // Dropping the handle also releases the OS lock on an early return.
     fn lock_session(&self, id: &str) -> Result<std::fs::File, String> {
+        // Windows locks are mandatory. Keep the ledger accessible to load and
+        // append, and retain the sidecar so waiters always lock the same file.
+        let ledger = self.path(id)?;
+        if !ledger.is_file() {
+            return Err(format!("cannot open session '{id}': missing ledger"));
+        }
         let file = std::fs::OpenOptions::new()
-            .read(true)
+            .create(true)
+            .truncate(false)
             .write(true)
-            .open(self.path(id)?)
-            .map_err(|e| format!("cannot open session '{id}': {e}"))?;
+            .open(ledger.with_extension("lock"))
+            .map_err(|e| format!("cannot open lock for session '{id}': {e}"))?;
         fs2::FileExt::lock_exclusive(&file)
             .map_err(|e| format!("cannot lock session '{id}': {e}"))?;
         Ok(file)

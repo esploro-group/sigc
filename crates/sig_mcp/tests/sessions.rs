@@ -88,6 +88,12 @@ fn every_run_is_recorded_and_deflation_uses_the_session() {
         sharpes.push(out.metrics.sharpe_ratio);
     }
 
+    // A persisted sidecar is neither a session nor a broken ledger.
+    assert!(l.dir().join(format!("{id}.lock")).is_file());
+    let listed = l.list().unwrap();
+    assert_eq!(listed.sessions.len(), 1);
+    assert!(listed.skipped.is_empty());
+
     // The ledger holds one start event and one line per trial, with the
     // params, the strategy hash and the data fingerprint.
     let lines = ledger_lines(&l, &id);
