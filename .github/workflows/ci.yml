@@ -77,6 +77,12 @@ jobs:
           pip install maturin pytest
           maturin develop -m crates/pysigc/Cargo.toml
           pytest -q crates/pysigc/tests
+      - name: Test the optional OpenBB commands
+        run: |
+          . .venv/bin/activate
+          maturin develop -m crates/pysigc/Cargo.toml --extras openbb
+          python -c "from openbb import obb; print(obb.sigc)"
+          pytest -q crates/pysigc/tests/test_openbb_router.py
 
   lint:
     name: Lint
