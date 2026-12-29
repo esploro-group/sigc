@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `neutralize(x, by=g)` accepts text group labels (`Energy`, `Financials`) as well as numeric codes such as GICS sector numbers. A secondary source whose non-missing cells are all text is read as labels, and each label is mapped to a code when the source is loaded; text labels and the equivalent numeric codes give identical results. Empty cells and `NA`, `N/A`, `NaN`, `null` or `None` are missing groups, as a missing numeric code is. A source that mixes numbers and text stays numeric, as before (its text cells are missing), and a warning names the source and one such cell (#91)
 
+### Changed
+
+- `ts_argmax` and `ts_argmin` now use TA-Lib's `MAXINDEX` and `MININDEX` (0-indexed offset from the window start), skip non-finite inputs, and reject windows above `100000` at compile time. On ties, both operators now return the **newest** bar (matching TA-Lib, unlike pandas `idxmax`/`idxmin`, which return the first occurrence); previously `ts_argmin` returned the oldest bar by accident of `Iterator::min_by` (#110)
+
 ### Removed
 
 - The `YahooFinance` and `AlpacaBroker` stubs in `sig_runtime::integrations` (and `AlpacaAccount`, `AlpacaOrder`, `AlpacaOrderResponse`, `AlpacaPosition`). They made no network calls: `YahooFinance` returned random prices and fixed quotes, and `AlpacaBroker` returned a made-up account, positions and "order submitted" responses. `IntegrationRegistry::default()` is now empty. Real daily prices come from `sigc fetch --source yahoo` / `sig_runtime::fetch_yahoo`; there is no broker integration. The Alpaca and Yahoo Finance docs pages, the CLI reference and Quant Guide chapter 11 now say what is and is not supported (#126)
