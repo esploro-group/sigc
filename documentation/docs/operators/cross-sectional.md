@@ -138,6 +138,13 @@ signal example:
 
 Each sector will have mean=0.
 
+`by` is a data source with one column per asset, holding each asset's group on each date. Groups can be numeric codes (for example GICS sector numbers, `45`) or text labels (`Information Technology`): if any asset column holds text, the whole source is read as labels, so `45` and `"45"` are the same group. Text labels and the equivalent numeric codes give identical results. An asset whose group is missing (an empty cell, or `NA`, `N/A`, `NaN`, `null` or `None`) has a missing result on that date, and does not count towards any group's mean.
+
+```csv
+date,AAPL,MSFT,XOM
+2024-01-02,Information Technology,Information Technology,Energy
+```
+
 ## Quantile Operations
 
 ### `quantile(x, q)`

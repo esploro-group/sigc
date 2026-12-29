@@ -499,13 +499,17 @@ fn align_asof(
         })
         .collect();
 
+    let mut labels = label_codes(df, assets, &idx)?;
     let mut out = Vec::with_capacity(assets.len());
-    for a in assets {
+    for (j, a) in assets.iter().enumerate() {
         if df.column(a).is_err() {
             out.push(vec![f64::NAN; pick.len()]);
             continue;
         }
-        let vals = column_values(df, a)?;
+        let vals = match labels.as_mut() {
+            Some(cols) => std::mem::take(&mut cols[j]),
+            None => column_values(df, a)?,
+        };
         out.push(
             pick.iter()
                 .map(|p| p.map(|i| vals[i]).unwrap_or(f64::NAN))
@@ -513,6 +517,91 @@ fn align_asof(
         );
     }
     Ok(out)
+}
+
+/// Text cells that mean "no value" in a column of group labels.
+fn is_missing_label(s: &str) -> bool {
+    matches!(
+        s.to_ascii_lowercase().as_str(),
+        "" | "na" | "n/a" | "nan" | "null" | "none"
+    )
+}
+
+/// Group labels as numeric codes, for sources such as `sector` that name
+/// groups in text (`Energy`, `Financials`) rather than by number.
+///
+/// Returns `None` (use the values as numbers) unless one of the `assets`'
+/// columns holds text: a cell that is neither a number nor a missing marker
+/// (see [`is_missing_label`]). Otherwise every asset column is read as
+/// labels, and each distinct label gets a code: 1, 2, ... in the order the
+/// labels first appear, walking the rows in date order (`rows`) and the
+/// assets in canonical order. Numbers in a label source are labels too, so
+/// `45` and `"45"` are the same group. Missing cells are `NaN`, as they are
+/// for numeric sources. Because a label's code depends only on rows dated
+/// up to its first appearance, codes never carry information from later
+/// dates. `neutralize` only compares groups for equality, so text labels and
+/// the equivalent numeric codes give identical results.
+fn label_codes(df: &DataFrame, assets: &[String], rows: &[usize]) -> Result<Option<Vec<Vec<f64>>>> {
+    let err = |m: String| sig_types::SigcError::Runtime(m);
+    let mut cols: Vec<Option<Vec<Option<String>>>> = Vec::with_capacity(assets.len());
+    let mut has_text = false;
+    for a in assets {
+        let Ok(c) = df.column(a) else {
+            cols.push(None);
+            continue;
+        };
+        let is_str = c.dtype() == &DataType::String;
+        let s = c
+            .cast(&DataType::String)
+            .map_err(|e| err(format!("Column '{}' cannot be read as labels: {}", a, e)))?;
+        let keys: Vec<Option<String>> = s
+            .str()
+            .map_err(|e| err(format!("Column '{}' cannot be read as labels: {}", a, e)))?
+            .into_iter()
+            .map(|v| {
+                let v = v?.trim();
+                if is_missing_label(v) {
+                    return None;
+                }
+                match v.parse::<f64>() {
+                    // So that 45, 45.0 and "45" are one group.
+                    Ok(n) => Some(format!("{}", n)),
+                    Err(_) => {
+                        has_text |= is_str;
+                        Some(v.to_string())
+                    }
+                }
+            })
+            .collect();
+        cols.push(Some(keys));
+    }
+    if !has_text {
+        return Ok(None);
+    }
+    let mut codes: HashMap<String, f64> = HashMap::new();
+    for &i in rows {
+        for keys in cols.iter().flatten() {
+            if let Some(k) = &keys[i] {
+                let next = codes.len() as f64 + 1.0;
+                codes.entry(k.clone()).or_insert(next);
+            }
+        }
+    }
+    Ok(Some(
+        cols.into_iter()
+            .map(|keys| match keys {
+                Some(keys) => keys
+                    .iter()
+                    .map(|k| {
+                        k.as_ref()
+                            .and_then(|k| codes.get(k).copied())
+                            .unwrap_or(f64::NAN)
+                    })
+                    .collect(),
+                None => Vec::new(),
+            })
+            .collect(),
+    ))
 }
 
 impl Default for Runtime {

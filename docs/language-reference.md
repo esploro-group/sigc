@@ -222,7 +222,7 @@ A setting must be a compile-time constant: a number, a name from `params:`, a si
 | Operator | Signature | Description |
 |----------|-----------|-------------|
 | `<signal>.long_short(top, bottom)` | Signal, float, float → Weights | Long/short weights (a portfolio method, not a function) |
-| `neutralize(x, factor)` | Series×2 → Series | Neutralize to factor |
+| `neutralize(x, by=g)` | Series×2 → Series | Demean within groups of `g` (numeric codes or text labels) |
 | `clip(x, lo, hi)` | Series, float, float → Series | Clip to range |
 
 ## Comments
