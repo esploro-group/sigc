@@ -719,7 +719,11 @@ pub fn cummin(series: &Series) -> Result<Series> {
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Rolling sum
+/// Rolling sum: TA-Lib's SUM from the first full window on, and the sum of
+/// the values so far before it.
+///
+/// A non-finite value is skipped: its sum is NaN and the windows after it
+/// hold the last `window` finite values. `window` must be 1 to 100,000.
 pub fn rolling_sum(series: &Series, window: usize) -> Result<Series> {
     let f64_series = series
         .cast(&DataType::Float64)
@@ -729,12 +733,28 @@ pub fn rolling_sum(series: &Series, window: usize) -> Result<Series> {
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(0.0)).collect();
-    let mut result = vec![0.0; values.len()];
-
-    for i in 0..values.len() {
-        let start = i.saturating_sub(window - 1);
-        result[i] = values[start..=i].iter().sum();
-    }
+    let period = ta_lib_period("rolling_sum", window, 1)?;
+    let result = skip_non_finite(&values, |finite| {
+        if window == 1 {
+            return Ok(finite.to_vec());
+        }
+        let warm_up = finite.len().min(window - 1);
+        let mut sum = 0.0;
+        let mut out: Vec<f64> = finite[..warm_up]
+            .iter()
+            .map(|&v| {
+                sum += v;
+                sum
+            })
+            .collect();
+        out.resize(finite.len(), 0.0);
+        if finite.len() >= window {
+            ta_lib::Core::new()
+                .sum(0, finite.len() - 1, finite, period, &mut out[window - 1..])
+                .map_err(|e| ta_lib_error("rolling_sum", e))?;
+        }
+        Ok(out)
+    })?;
 
     Ok(Series::new(series.name().clone(), result))
 }
@@ -2028,6 +2048,50 @@ pub(crate) mod tests {
         }
         for window in [1, 100_000] {
             assert!(rolling_mean(&s, window).is_ok(), "window {window}");
+        }
+    }
+
+    /// The sum of the last `window` values, or of all of them before the
+    /// first full window.
+    fn sum_written_out(values: &[f64], window: usize) -> Vec<f64> {
+        (0..values.len())
+            .map(|i| {
+                let w = &values[(i + 1).saturating_sub(window)..=i];
+                w.iter().sum()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_rolling_sum_matches_definition() {
+        let walk = random_walk(2_000);
+        for values in [&CHARTSCHOOL_CLOSES[..], &walk[..]] {
+            for window in [1usize, 2, 5, 20, 30, 40] {
+                let ours = kernel_values(rolling_sum, values, window);
+                let want = sum_written_out(values, window);
+                for (i, (a, b)) in ours.iter().zip(&want).enumerate() {
+                    assert!(
+                        (a - b).abs() <= 1e-12 * b.abs().max(1.0),
+                        "window {window}, index {i}: {a} vs {b}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_rolling_sum_skips_non_finite_values() {
+        assert_skips_non_finite(|v| kernel_values(rolling_sum, v, 14));
+    }
+
+    #[test]
+    fn test_rolling_sum_window_outside_ta_lib_range_is_an_error() {
+        let s = Series::new("px".into(), vec![1.0; 10]);
+        for window in [0, 100_001] {
+            assert!(rolling_sum(&s, window).is_err(), "window {window}");
+        }
+        for window in [1, 100_000] {
+            assert!(rolling_sum(&s, window).is_ok(), "window {window}");
         }
     }
 
