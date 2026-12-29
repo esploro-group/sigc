@@ -1,5 +1,5 @@
 //! `sigc run --weights-out FILE` writes the long-format weights table
-//! (date, asset, signal, weight), one row per bar and asset (issue #123).
+//! (date, asset, signal, weight, provenance), one row per bar and asset (issue #123).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -42,18 +42,31 @@ fn weights_out_writes_one_row_per_bar_and_asset() {
 
     let text = std::fs::read_to_string(&csv_path).expect("weights file written");
     let mut lines = text.lines();
-    assert_eq!(lines.next().unwrap(), "date,asset,signal,weight");
+    assert_eq!(lines.next().unwrap(), "date,asset,signal,weight,provenance");
 
     let mut dates = HashSet::new();
     let mut assets = HashSet::new();
+    let mut provenance: Option<String> = None;
     let mut rows = 0usize;
     for line in lines {
         let cols: Vec<&str> = line.split(',').collect();
-        assert_eq!(cols.len(), 4, "row should have four columns: {line}");
+        assert_eq!(cols.len(), 5, "row should have five columns: {line}");
+        assert!(
+            !cols[4].is_empty(),
+            "row should carry a provenance hash: {line}"
+        );
+        match &provenance {
+            None => provenance = Some(cols[4].to_string()),
+            Some(first) => assert_eq!(first, cols[4], "provenance should be the same on every row"),
+        }
         dates.insert(cols[0].to_string());
         assets.insert(cols[1].to_string());
         rows += 1;
     }
     assert!(rows > 0);
+    assert!(
+        provenance.is_some(),
+        "the file should have at least one row"
+    );
     assert_eq!(rows, dates.len() * assets.len());
 }
