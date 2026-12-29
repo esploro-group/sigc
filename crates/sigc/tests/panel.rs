@@ -364,6 +364,31 @@ fn a_missing_text_group_label_stays_missing() {
 }
 
 #[test]
+fn a_numeric_source_with_a_stray_text_cell_keeps_its_numbers() {
+    // "-" in B is not a label source: the numbers stay numbers (not group
+    // codes) and only the "-" cell is missing. A warning names the source.
+    let f = tmp_csv(
+        "stray_dash.csv",
+        "date,A,B,C,D\n2024-01-01,1.5,-,3,40\n2024-01-04,2.5,7,n.a.,40\n",
+    );
+    let plan = plan_with_sources("f * 1.0", &format!("  f: load csv from \"{f}\"\n"));
+    let p = Runtime::new().signal_panel(&plan, dated_prices()).unwrap();
+    let col = |j: usize| p.signals[j].clone();
+    assert_eq!(col(0), [1.5, 1.5, 2.5, 2.5, 2.5]);
+    assert!(
+        col(1)[..2].iter().all(|v| v.is_nan()),
+        "the - cell is missing"
+    );
+    assert_eq!(&col(1)[2..], [7.0, 7.0, 7.0]);
+    assert_eq!(&col(2)[..2], [3.0, 3.0]);
+    assert!(
+        col(2)[2..].iter().all(|v| v.is_nan()),
+        "the n.a. cell is missing"
+    );
+    assert_eq!(col(3), [40.0; 5]);
+}
+
+#[test]
 fn a_second_source_is_used_as_of_each_date() {
     // `f` changes on 2024-01-05; before then it is 1 for every asset.
     // E is not traded, and D is not in the file (so it stays missing).
