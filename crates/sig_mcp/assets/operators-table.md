@@ -88,7 +88,7 @@ Complete reference of all sigc operators organized by category.
 | `scale` | `scale(x)` | Scale to sum=1 | `scale(abs(signal))` |
 | `demean` | `demean(x)` | Subtract mean | `demean(beta)` |
 | `winsor` | `winsor(x, p)` | Winsorize at percentile | `winsor(score, 0.01)` |
-| `neutralize` | `neutralize(x, g)` | Group neutralize | `neutralize(alpha, sector)` |
+| `neutralize` | `neutralize(x, g)` | Group neutralize (`g`: numeric codes or text labels) | `neutralize(alpha, sector)` |
 | `quantile` | `quantile(x, q)` | Quantile value | `quantile(ret, 0.75)` |
 | `bucket` | `bucket(x, n)` | Assign to n buckets | `bucket(score, 5)` |
 | `median` | `median(x)` | Cross-sectional median | `median(returns)` |

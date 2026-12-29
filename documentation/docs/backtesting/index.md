@@ -174,7 +174,7 @@ What `sigc run` does today, step by step:
     - assets tied at the edge of a book share its remaining slots equally, so a tie is never broken by column position.
 5. **Returns.** Weights set on one date earn the next bar's returns.
 
-The operator conventions: `rank` and `rank_pct` give average ranks scaled to 0..1 (0.5 when only one asset has a value); `zscore` uses the sample standard deviation and gives 0 when every value is equal; `scale` divides by the sum of absolute values; `winsor(x, p)` and `quantile(x, q)` use linearly interpolated quantiles of the date's cross-section; `bucket(x, n)` numbers buckets 1 to `n` from the lowest; `neutralize(x, by=g)` subtracts the mean of each group of assets with the same `g` on that date.
+The operator conventions: `rank` and `rank_pct` give average ranks scaled to 0..1 (0.5 when only one asset has a value); `zscore` uses the sample standard deviation and gives 0 when every value is equal; `scale` divides by the sum of absolute values; `winsor(x, p)` and `quantile(x, q)` use linearly interpolated quantiles of the date's cross-section; `bucket(x, n)` numbers buckets 1 to `n` from the lowest; `neutralize(x, by=g)` subtracts the mean of each group of assets with the same `g` on that date; `g` can hold numeric codes or text labels, and an asset with a missing value or group stays missing.
 
 The test suite checks the two properties that matter most for trusting a number: changing any data after a date does not change any signal or weight on or before it, for every cross-sectional operator and the common time-series ones (`crates/sigc/tests/panel.rs`); and shuffling the price file's columns gives identical returns.
 

@@ -299,6 +299,95 @@ fn a_second_source_is_loaded_and_neutralises_by_group() {
     );
 }
 
+fn neutralized_by(file: &str, sectors_csv: &str) -> Vec<Vec<f64>> {
+    let sectors = tmp_csv(file, sectors_csv);
+    let plan = plan_with_sources(
+        "neutralize(px, by=sector)",
+        &format!("  sector: load csv from \"{sectors}\"\n"),
+    );
+    Runtime::new()
+        .signal_panel(&plan, dated_prices())
+        .unwrap()
+        .signals
+}
+
+fn same_panel(a: &[Vec<f64>], b: &[Vec<f64>]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|(p, q)| p == q || (p.is_nan() && q.is_nan()))
+        })
+}
+
+#[test]
+fn text_group_labels_neutralise_like_numeric_codes() {
+    // GICS codes and the same sectors by name; C changes sector on
+    // 2024-01-05. The columns are not in asset order on purpose.
+    let numeric = neutralized_by(
+        "gics_codes.csv",
+        "date,D,A,C,B\n2024-01-01,10,45,10,45\n2024-01-05,10,45,45,45\n",
+    );
+    let text = neutralized_by(
+        "gics_names.csv",
+        "date,D,A,C,B\n2024-01-01,Energy,Information Technology,Energy,Information Technology\n\
+         2024-01-05,Energy,Information Technology,Information Technology,Information Technology\n",
+    );
+    assert!(same_panel(&numeric, &text), "{numeric:?} vs {text:?}");
+    // Row 0: A=1, B=3 -> -1, +1; C=7, D=10 -> -1.5, +1.5.
+    assert_eq!(
+        (0..4).map(|j| text[j][0]).collect::<Vec<_>>(),
+        [-1.0, 1.0, -1.5, 1.5]
+    );
+    // Row 3 (2024-01-05): A, B, C in one group, D alone.
+    assert_eq!(text[3][3], 0.0);
+    assert!(((0..3).map(|j| text[j][3]).sum::<f64>()).abs() < 1e-12);
+}
+
+#[test]
+fn a_missing_text_group_label_stays_missing() {
+    // B has no sector (an empty cell) and D is "NA": both stay missing, as
+    // a missing numeric code does, and A and C are demeaned on their own.
+    let numeric = neutralized_by("missing_codes.csv", "date,A,B,C,D\n2024-01-01,10,,20,\n");
+    let text = neutralized_by(
+        "missing_names.csv",
+        "date,A,B,C,D\n2024-01-01,Energy,,Financials,NA\n",
+    );
+    assert!(same_panel(&numeric, &text), "{numeric:?} vs {text:?}");
+    for row in 0..5 {
+        assert_eq!(text[0][row], 0.0, "A is alone in its group");
+        assert!(text[1][row].is_nan(), "B has no group on row {row}");
+        assert_eq!(text[2][row], 0.0, "C is alone in its group");
+        assert!(text[3][row].is_nan(), "D has no group on row {row}");
+    }
+}
+
+#[test]
+fn a_numeric_source_with_a_stray_text_cell_keeps_its_numbers() {
+    // "-" in B is not a label source: the numbers stay numbers (not group
+    // codes) and only the "-" cell is missing. A warning names the source.
+    let f = tmp_csv(
+        "stray_dash.csv",
+        "date,A,B,C,D\n2024-01-01,1.5,-,3,40\n2024-01-04,2.5,7,n.a.,40\n",
+    );
+    let plan = plan_with_sources("f * 1.0", &format!("  f: load csv from \"{f}\"\n"));
+    let p = Runtime::new().signal_panel(&plan, dated_prices()).unwrap();
+    let col = |j: usize| p.signals[j].clone();
+    assert_eq!(col(0), [1.5, 1.5, 2.5, 2.5, 2.5]);
+    assert!(
+        col(1)[..2].iter().all(|v| v.is_nan()),
+        "the - cell is missing"
+    );
+    assert_eq!(&col(1)[2..], [7.0, 7.0, 7.0]);
+    assert_eq!(&col(2)[..2], [3.0, 3.0]);
+    assert!(
+        col(2)[2..].iter().all(|v| v.is_nan()),
+        "the n.a. cell is missing"
+    );
+    assert_eq!(col(3), [40.0; 5]);
+}
+
 #[test]
 fn a_second_source_is_used_as_of_each_date() {
     // `f` changes on 2024-01-05; before then it is 1 for every asset.

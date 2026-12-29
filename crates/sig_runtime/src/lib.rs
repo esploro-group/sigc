@@ -499,13 +499,17 @@ fn align_asof(
         })
         .collect();
 
+    let mut labels = label_codes(df, name, assets, &idx)?;
     let mut out = Vec::with_capacity(assets.len());
-    for a in assets {
+    for (j, a) in assets.iter().enumerate() {
         if df.column(a).is_err() {
             out.push(vec![f64::NAN; pick.len()]);
             continue;
         }
-        let vals = column_values(df, a)?;
+        let vals = match labels.as_mut() {
+            Some(cols) => std::mem::take(&mut cols[j]),
+            None => column_values(df, a)?,
+        };
         out.push(
             pick.iter()
                 .map(|p| p.map(|i| vals[i]).unwrap_or(f64::NAN))
@@ -513,6 +517,123 @@ fn align_asof(
         );
     }
     Ok(out)
+}
+
+/// Text cells that mean "no value" in a column of group labels.
+fn is_missing_label(s: &str) -> bool {
+    matches!(
+        s.to_ascii_lowercase().as_str(),
+        "" | "na" | "n/a" | "nan" | "null" | "none"
+    )
+}
+
+/// Group labels as numeric codes, for sources such as `sector` that name
+/// groups in text (`Energy`, `Financials`) rather than by number.
+///
+/// A source is read as labels only when it is all text: at least one of the
+/// `assets`' cells is text, and none of the non-missing cells parses as a
+/// number (missing cells are empty or a marker, see [`is_missing_label`]).
+/// Otherwise this returns `None` and the values are used as numbers, as
+/// before. A source that mixes numbers and text (a price file with a stray
+/// `-` or `n.a.`, say) stays numeric, its text cells become `NaN`, and a
+/// warning names the source and one such cell.
+///
+/// In a label source each distinct label gets a code: 1, 2, ... in the order
+/// the labels first appear, walking the rows in date order (`rows`) and the
+/// assets in canonical order. Missing cells are `NaN`, as they are for
+/// numeric sources. Because a label's code depends only on rows dated up to
+/// its first appearance, codes never carry information from later dates.
+/// `neutralize` only compares groups for equality, so text labels and the
+/// equivalent numeric codes give identical results.
+fn label_codes(
+    df: &DataFrame,
+    name: &str,
+    assets: &[String],
+    rows: &[usize],
+) -> Result<Option<Vec<Vec<f64>>>> {
+    let err = |m: String| sig_types::SigcError::Runtime(m);
+    let mut cols: Vec<Option<Vec<Option<String>>>> = Vec::with_capacity(assets.len());
+    let mut first_text: Option<(String, String)> = None;
+    let mut first_number: Option<(String, String)> = None;
+    for a in assets {
+        let Ok(c) = df.column(a) else {
+            cols.push(None);
+            continue;
+        };
+        if c.dtype().is_numeric() {
+            // Typed as numbers by the reader: no text can be in it. If it
+            // holds any number the source is not read as labels at all;
+            // otherwise every cell is missing.
+            if c.null_count() < c.len() && first_number.is_none() {
+                first_number = Some((a.clone(), "numbers".to_string()));
+            }
+            cols.push(Some(vec![None; c.len()]));
+            continue;
+        }
+        let s = c
+            .cast(&DataType::String)
+            .map_err(|e| err(format!("Column '{}' cannot be read as labels: {}", a, e)))?;
+        let keys: Vec<Option<String>> = s
+            .str()
+            .map_err(|e| err(format!("Column '{}' cannot be read as labels: {}", a, e)))?
+            .into_iter()
+            .map(|v| {
+                let v = v?.trim();
+                if is_missing_label(v) {
+                    return None;
+                }
+                let seen = if v.parse::<f64>().is_ok() {
+                    &mut first_number
+                } else {
+                    &mut first_text
+                };
+                if seen.is_none() {
+                    *seen = Some((a.clone(), format!("{:?}", v)));
+                }
+                Some(v.to_string())
+            })
+            .collect();
+        cols.push(Some(keys));
+    }
+    let Some((text_col, text_cell)) = first_text else {
+        return Ok(None);
+    };
+    if let Some((num_col, num_cell)) = first_number {
+        tracing::warn!(
+            "data source '{}' mixes numbers and text (column '{}' has {}, column '{}' has {}): \
+             reading it as numbers, so its text cells are missing",
+            name,
+            text_col,
+            text_cell,
+            num_col,
+            num_cell
+        );
+        return Ok(None);
+    }
+    let mut codes: HashMap<String, f64> = HashMap::new();
+    for &i in rows {
+        for keys in cols.iter().flatten() {
+            if let Some(k) = &keys[i] {
+                let next = codes.len() as f64 + 1.0;
+                codes.entry(k.clone()).or_insert(next);
+            }
+        }
+    }
+    Ok(Some(
+        cols.into_iter()
+            .map(|keys| match keys {
+                Some(keys) => keys
+                    .iter()
+                    .map(|k| {
+                        k.as_ref()
+                            .and_then(|k| codes.get(k).copied())
+                            .unwrap_or(f64::NAN)
+                    })
+                    .collect(),
+                None => Vec::new(),
+            })
+            .collect(),
+    ))
 }
 
 impl Default for Runtime {
