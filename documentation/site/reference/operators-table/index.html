@@ -2476,7 +2476,7 @@
   <span class="md-ellipsis">
     
   
-    Alpaca Broker
+    Alpaca (not supported)
   
 
     
@@ -6396,6 +6396,10 @@ The following describes the tested kernels, before any panel-level filling.</p>
 <td>Use the available prefix and skip the isolated null when taking extrema.</td>
 </tr>
 <tr>
+<td><code>ts_argmax</code>, <code>ts_argmin</code></td>
+<td>0-indexed offset from the start of the rolling window (TA-Lib <code>MAXINDEX</code>/<code>MININDEX</code> from the first full window on). Ties return the <strong>newest</strong> bar for both operators, unlike pandas <code>idxmax</code>/<code>idxmin</code> and numpy <code>argmax</code>, which return the first occurrence (before <a class="magiclink magiclink-github magiclink-issue" href="https://github.com/esploro-group/sigc/issues/110" title="GitHub Issue: esploro-group/sigc #110">#110</a>, <code>ts_argmin</code> returned the oldest bar by accident of <code>Iterator::min_by</code>). Non-finite inputs return NaN and are skipped by later windows.</td>
+</tr>
+<tr>
 <td><code>ema</code>, <code>decay_linear</code></td>
 <td>Count a null as zero. EMA starts at the first value (pandas <code>adjust=False</code>). Linear weights run from 1 to the available length, newest last, and sum to one after normalization.</td>
 </tr>
@@ -6522,12 +6526,27 @@ The following describes the tested kernels, before any panel-level filling.</p>
 <tr>
 <td><code>macd(x, fast, slow, signal)</code></td>
 <td><code>macd(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -&gt; Panel</code></td>
-<td>MACD histogram</td>
+<td>Fast minus slow EMA, both SMA-seeded</td>
+</tr>
+<tr>
+<td><code>macd_signal(x, fast, slow, signal)</code></td>
+<td><code>macd_signal(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -&gt; Panel</code></td>
+<td>SMA-seeded EMA of the MACD line</td>
+</tr>
+<tr>
+<td><code>macd_hist(x, fast, slow, signal)</code></td>
+<td><code>macd_hist(x: Panel, fast: Scalar, slow: Scalar, signal: Scalar) -&gt; Panel</code></td>
+<td>MACD line minus signal line</td>
 </tr>
 <tr>
 <td><code>atr(high, low, close, n)</code></td>
 <td><code>atr(high: Panel, low: Panel, close: Panel, n: Scalar) -&gt; Panel</code></td>
-<td>Average True Range</td>
+<td>TA-Lib Average True Range with Wilder smoothing. The first n valid bars return NaN. Bars with any non-finite price return NaN and are skipped.</td>
+</tr>
+<tr>
+<td><code>atr(close, n)</code></td>
+<td><code>atr(close: Panel, n: Scalar) -&gt; Panel</code></td>
+<td>Close-only approximation using the rolling mean of absolute close changes</td>
 </tr>
 <tr>
 <td><code>vwap(price, volume)</code></td>

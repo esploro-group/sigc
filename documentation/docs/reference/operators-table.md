@@ -82,6 +82,7 @@ The following describes the tested kernels, before any panel-level filling.
 |---|---|
 | Rolling mean, sum, standard deviation | Use the available prefix during warm-up and count a null as zero. For `[1, 3, -1, 2, null]`, the current five-bar mean is **1.0** because the gap counts as zero. pandas skips the gap and returns **1.25**. Standard deviation divides by the window's current length (pandas `ddof=0`). |
 | Rolling minimum and maximum | Use the available prefix and skip the isolated null when taking extrema. |
+| `ts_argmax`, `ts_argmin` | 0-indexed offset from the start of the rolling window (TA-Lib `MAXINDEX`/`MININDEX` from the first full window on). Ties return the **newest** bar for both operators, unlike pandas `idxmax`/`idxmin` and numpy `argmax`, which return the first occurrence (before #110, `ts_argmin` returned the oldest bar by accident of `Iterator::min_by`). Non-finite inputs return NaN and are skipped by later windows. |
 | `ema`, `decay_linear` | Count a null as zero. EMA starts at the first value (pandas `adjust=False`). Linear weights run from 1 to the available length, newest last, and sum to one after normalization. |
 | `rsi` | Count a null price as zero. Return 50 until there are enough changes to seed Wilder's average gains and losses, then smooth with weight `1/n`. |
 | `ts_zscore`, `ts_skew`, `ts_kurt` | Use available values, counting a null as zero. Use population moments, subtract 3 for excess kurtosis and return zero when standard deviation is at most 1e-10. |
