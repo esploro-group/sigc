@@ -813,11 +813,11 @@ impl IrLowering {
                 Ok(Operator::Ema { span })
             }
             "ts_argmax" => {
-                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
+                let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::TsArgmax { window })
             }
             "ts_argmin" => {
-                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
+                let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::TsArgmin { window })
             }
             "ts_rank" => {

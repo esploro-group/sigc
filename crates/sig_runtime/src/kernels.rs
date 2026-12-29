@@ -944,46 +944,94 @@ pub(crate) fn first_bar_seed_core() -> Result<ta_lib::Core> {
         .map_err(|e| ta_lib_error("ema", e))
 }
 
-/// Index of max value in rolling window (0-indexed from window start)
-pub fn ts_argmax(series: &Series, window: usize) -> Result<Series> {
-    let ca = series
+fn rolling_extrema_index(
+    func: &str,
+    series: &Series,
+    window: usize,
+    is_better_or_tie: fn(f64, f64) -> bool,
+    ta_lib_fn: fn(
+        &ta_lib::Core,
+        usize,
+        usize,
+        &[f64],
+        i32,
+        &mut [i32],
+    ) -> std::result::Result<ta_lib::OutRange, ta_lib::RetCode>,
+) -> Result<Series> {
+    let f64_series = series
+        .cast(&DataType::Float64)
+        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+    let ca = f64_series
         .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
+
     let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
-    let mut result = vec![0.0; values.len()];
-    for i in 0..values.len() {
-        let start = i.saturating_sub(window - 1);
-        let slice = &values[start..=i];
-        let max_idx = slice
-            .iter()
-            .enumerate()
-            .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(idx, _)| idx)
-            .unwrap_or(0);
-        result[i] = max_idx as f64;
-    }
+    let period = ta_lib_period(func, window, 1)?;
+    let result = skip_non_finite(&values, |finite| {
+        if window == 1 {
+            return Ok(vec![0.0; finite.len()]);
+        }
+        let warm_up = finite.len().min(window - 1);
+        let mut out = Vec::with_capacity(finite.len());
+        let mut best_idx = 0usize;
+        let mut best_val = finite.first().copied().unwrap_or(0.0);
+        for (i, &v) in finite[..warm_up].iter().enumerate() {
+            if i == 0 || is_better_or_tie(v, best_val) {
+                best_idx = i;
+                best_val = v;
+            }
+            out.push(best_idx as f64);
+        }
+        if finite.len() >= window {
+            let mut abs_indices = vec![0_i32; finite.len() - window + 1];
+            ta_lib_fn(
+                &ta_lib::Core::new(),
+                0,
+                finite.len() - 1,
+                finite,
+                period,
+                &mut abs_indices,
+            )
+            .map_err(|e| ta_lib_error(func, e))?;
+            for (k, abs_idx) in abs_indices.into_iter().enumerate() {
+                out.push((abs_idx as usize - k) as f64);
+            }
+        }
+        Ok(out)
+    })?;
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Index of min value in rolling window
+/// Index of max value in rolling window (0-indexed from window start), using
+/// TA-Lib's MAXINDEX from the first full window on. Ties return the newest
+/// bar (unlike pandas `idxmax`, which returns the first).
+///
+/// A non-finite value is skipped: its output is NaN and later windows hold
+/// the last `window` finite values. `window` must be 1 to 100,000.
+pub fn ts_argmax(series: &Series, window: usize) -> Result<Series> {
+    rolling_extrema_index(
+        "ts_argmax",
+        series,
+        window,
+        |a, b| a >= b,
+        ta_lib::Core::maxindex,
+    )
+}
+
+/// Index of min value in rolling window (0-indexed from window start), using
+/// TA-Lib's MININDEX from the first full window on. Ties return the newest
+/// bar (unlike pandas `idxmin`, which returns the first).
+///
+/// A non-finite value is skipped: its output is NaN and later windows hold
+/// the last `window` finite values. `window` must be 1 to 100,000.
 pub fn ts_argmin(series: &Series, window: usize) -> Result<Series> {
-    let ca = series
-        .f64()
-        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
-    let mut result = vec![0.0; values.len()];
-    for i in 0..values.len() {
-        let start = i.saturating_sub(window - 1);
-        let slice = &values[start..=i];
-        let min_idx = slice
-            .iter()
-            .enumerate()
-            .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(idx, _)| idx)
-            .unwrap_or(0);
-        result[i] = min_idx as f64;
-    }
-    Ok(Series::new(series.name().clone(), result))
+    rolling_extrema_index(
+        "ts_argmin",
+        series,
+        window,
+        |a, b| a <= b,
+        ta_lib::Core::minindex,
+    )
 }
 
 /// Rank within rolling window (0 to 1)
@@ -2222,6 +2270,85 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(min_out, vec![10.0, 10.0, 12.0, 11.0]);
         assert_eq!(max_out, vec![10.0, 10.0, 12.0, 12.0]);
+    }
+
+    fn extremum_index_written_out(
+        values: &[f64],
+        window: usize,
+        is_better_or_tie: fn(f64, f64) -> bool,
+    ) -> Vec<f64> {
+        (0..values.len())
+            .map(|i| {
+                let w = &values[(i + 1).saturating_sub(window)..=i];
+                let mut best_idx = 0usize;
+                let mut best_val = w[0];
+                for (j, &v) in w.iter().enumerate().skip(1) {
+                    if is_better_or_tie(v, best_val) {
+                        best_idx = j;
+                        best_val = v;
+                    }
+                }
+                best_idx as f64
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_ts_argmax_argmin_matches_definition() {
+        let walk = random_walk(2_000);
+        for values in [&CHARTSCHOOL_CLOSES[..], &walk[..]] {
+            for window in [1usize, 2, 5, 20, 30, 40] {
+                assert_eq!(
+                    kernel_values(ts_argmax, values, window),
+                    extremum_index_written_out(values, window, |a, b| a >= b),
+                    "argmax window {window}"
+                );
+                assert_eq!(
+                    kernel_values(ts_argmin, values, window),
+                    extremum_index_written_out(values, window, |a, b| a <= b),
+                    "argmin window {window}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_ts_argmax_argmin_ties_pick_newest() {
+        let repeated = [5.0, 5.0, 2.0, 2.0, 5.0, 2.0];
+        // window = 3:
+        // [5] -> max 0, min 0
+        // [5, 5] -> max 1, min 1
+        // [5, 5, 2] -> max 1, min 2
+        // [5, 2, 2] -> max 0, min 2
+        // [2, 2, 5] -> max 2, min 1
+        // [2, 5, 2] -> max 1, min 2
+        assert_eq!(
+            kernel_values(ts_argmax, &repeated, 3),
+            vec![0.0, 1.0, 1.0, 0.0, 2.0, 1.0]
+        );
+        assert_eq!(
+            kernel_values(ts_argmin, &repeated, 3),
+            vec![0.0, 1.0, 2.0, 2.0, 1.0, 2.0]
+        );
+    }
+
+    #[test]
+    fn test_ts_argmax_argmin_skips_non_finite_values() {
+        assert_skips_non_finite(|v| kernel_values(ts_argmax, v, 14));
+        assert_skips_non_finite(|v| kernel_values(ts_argmin, v, 14));
+    }
+
+    #[test]
+    fn test_ts_argmax_argmin_window_outside_ta_lib_range_is_an_error() {
+        let s = Series::new("px".into(), vec![1.0; 10]);
+        for window in [0, 100_001] {
+            assert!(ts_argmax(&s, window).is_err(), "argmax window {window}");
+            assert!(ts_argmin(&s, window).is_err(), "argmin window {window}");
+        }
+        for window in [1, 100_000] {
+            assert!(ts_argmax(&s, window).is_ok(), "argmax window {window}");
+            assert!(ts_argmin(&s, window).is_ok(), "argmin window {window}");
+        }
     }
 
     #[test]
