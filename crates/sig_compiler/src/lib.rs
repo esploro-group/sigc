@@ -797,11 +797,11 @@ impl IrLowering {
                 Ok(Operator::RollingSum { window })
             }
             "rolling_min" | "ts_min" => {
-                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
+                let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::RollingMin { window })
             }
             "rolling_max" | "ts_max" => {
-                let window = self.get_window_kwarg(func, kwargs, "window", 20)?;
+                let window = self.get_ta_lib_window_kwarg(func, kwargs, "window", 20)?;
                 Ok(Operator::RollingMax { window })
             }
             "decay_linear" => {
