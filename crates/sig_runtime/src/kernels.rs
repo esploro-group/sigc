@@ -759,8 +759,21 @@ pub fn rolling_sum(series: &Series, window: usize) -> Result<Series> {
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Rolling minimum
-pub fn rolling_min(series: &Series, window: usize) -> Result<Series> {
+fn rolling_extremum(
+    func: &str,
+    series: &Series,
+    window: usize,
+    identity: f64,
+    fold_fn: fn(f64, f64) -> f64,
+    ta_lib_fn: fn(
+        &ta_lib::Core,
+        usize,
+        usize,
+        &[f64],
+        i32,
+        &mut [f64],
+    ) -> std::result::Result<ta_lib::OutRange, ta_lib::RetCode>,
+) -> Result<Series> {
     let f64_series = series
         .cast(&DataType::Float64)
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
@@ -768,41 +781,85 @@ pub fn rolling_min(series: &Series, window: usize) -> Result<Series> {
         .f64()
         .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
 
-    let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
-    let mut result = vec![0.0; values.len()];
-
-    for i in 0..values.len() {
-        let start = i.saturating_sub(window - 1);
-        result[i] = values[start..=i]
-            .iter()
-            .cloned()
-            .fold(f64::INFINITY, f64::min);
-    }
+    let period = ta_lib_period(func, window, 1)?;
+    let result = if ca.null_count() > 0 {
+        // Preserve scripts/gen_kernel_golden.py's observed.min()/max() rule:
+        // Polars nulls are ignored within the window instead of filled with 0.
+        let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
+        (0..values.len())
+            .map(|i| {
+                let start = i.saturating_sub(window - 1);
+                values[start..=i].iter().copied().fold(identity, fold_fn)
+            })
+            .collect()
+    } else {
+        let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
+        skip_non_finite(&values, |finite| {
+            if window == 1 {
+                return Ok(finite.to_vec());
+            }
+            let warm_up = finite.len().min(window - 1);
+            let mut acc = identity;
+            let mut out: Vec<f64> = finite[..warm_up]
+                .iter()
+                .map(|&v| {
+                    acc = fold_fn(acc, v);
+                    acc
+                })
+                .collect();
+            out.resize(finite.len(), 0.0);
+            if finite.len() >= window {
+                ta_lib_fn(
+                    &ta_lib::Core::new(),
+                    0,
+                    finite.len() - 1,
+                    finite,
+                    period,
+                    &mut out[window - 1..],
+                )
+                .map_err(|e| ta_lib_error(func, e))?;
+            }
+            Ok(out)
+        })?
+    };
 
     Ok(Series::new(series.name().clone(), result))
 }
 
-/// Rolling maximum
+/// Rolling minimum: TA-Lib's MIN from the first full window on, and the
+/// minimum of the values so far before it.
+///
+/// On null-free series, non-finite values are skipped (NaN at that bar, later
+/// windows hold the last `window` finite values). Polars nulls follow the
+/// `observed.min()` convention and are ignored inside the rolling window.
+/// `window` must be 1 to 100,000.
+pub fn rolling_min(series: &Series, window: usize) -> Result<Series> {
+    rolling_extremum(
+        "rolling_min",
+        series,
+        window,
+        f64::INFINITY,
+        f64::min,
+        ta_lib::Core::min,
+    )
+}
+
+/// Rolling maximum: TA-Lib's MAX from the first full window on, and the
+/// maximum of the values so far before it.
+///
+/// On null-free series, non-finite values are skipped (NaN at that bar, later
+/// windows hold the last `window` finite values). Polars nulls follow the
+/// `observed.max()` convention and are ignored inside the rolling window.
+/// `window` must be 1 to 100,000.
 pub fn rolling_max(series: &Series, window: usize) -> Result<Series> {
-    let f64_series = series
-        .cast(&DataType::Float64)
-        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-    let ca = f64_series
-        .f64()
-        .map_err(|e| SigcError::Runtime(format!("Cast failed: {}", e)))?;
-
-    let values: Vec<f64> = ca.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
-    let mut result = vec![0.0; values.len()];
-
-    for i in 0..values.len() {
-        let start = i.saturating_sub(window - 1);
-        result[i] = values[start..=i]
-            .iter()
-            .cloned()
-            .fold(f64::NEG_INFINITY, f64::max);
-    }
-
-    Ok(Series::new(series.name().clone(), result))
+    rolling_extremum(
+        "rolling_max",
+        series,
+        window,
+        f64::NEG_INFINITY,
+        f64::max,
+        ta_lib::Core::max,
+    )
 }
 
 /// Linearly weighted moving average: TA-Lib's WMA from the first full window
@@ -2093,6 +2150,78 @@ pub(crate) mod tests {
         for window in [1, 100_000] {
             assert!(rolling_sum(&s, window).is_ok(), "window {window}");
         }
+    }
+
+    fn min_written_out(values: &[f64], window: usize) -> Vec<f64> {
+        (0..values.len())
+            .map(|i| {
+                let w = &values[(i + 1).saturating_sub(window)..=i];
+                w.iter().copied().fold(f64::INFINITY, f64::min)
+            })
+            .collect()
+    }
+
+    fn max_written_out(values: &[f64], window: usize) -> Vec<f64> {
+        (0..values.len())
+            .map(|i| {
+                let w = &values[(i + 1).saturating_sub(window)..=i];
+                w.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_rolling_min_max_matches_definition() {
+        let walk = random_walk(2_000);
+        for values in [&CHARTSCHOOL_CLOSES[..], &walk[..]] {
+            for window in [1usize, 2, 5, 20, 30, 40] {
+                let got_min = kernel_values(rolling_min, values, window);
+                let want_min = min_written_out(values, window);
+                assert_eq!(got_min, want_min, "min window {window}");
+
+                let got_max = kernel_values(rolling_max, values, window);
+                let want_max = max_written_out(values, window);
+                assert_eq!(got_max, want_max, "max window {window}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_rolling_min_max_skips_non_finite_values() {
+        assert_skips_non_finite(|v| kernel_values(rolling_min, v, 14));
+        assert_skips_non_finite(|v| kernel_values(rolling_max, v, 14));
+    }
+
+    #[test]
+    fn test_rolling_min_max_window_outside_ta_lib_range_is_an_error() {
+        let s = Series::new("px".into(), vec![1.0; 10]);
+        for window in [0, 100_001] {
+            assert!(rolling_min(&s, window).is_err(), "min window {window}");
+            assert!(rolling_max(&s, window).is_err(), "max window {window}");
+        }
+        for window in [1, 100_000] {
+            assert!(rolling_min(&s, window).is_ok(), "min window {window}");
+            assert!(rolling_max(&s, window).is_ok(), "max window {window}");
+        }
+    }
+
+    #[test]
+    fn test_rolling_min_max_ignores_polars_nulls_in_window() {
+        let s = Series::new("px".into(), vec![Some(10.0), None, Some(12.0), Some(11.0)]);
+        let min_out: Vec<f64> = rolling_min(&s, 2)
+            .unwrap()
+            .f64()
+            .unwrap()
+            .into_no_null_iter()
+            .collect();
+        let max_out: Vec<f64> = rolling_max(&s, 2)
+            .unwrap()
+            .f64()
+            .unwrap()
+            .into_no_null_iter()
+            .collect();
+        assert_eq!(min_out, vec![10.0, 10.0, 12.0, 11.0]);
+        assert_eq!(max_out, vec![10.0, 10.0, 12.0, 12.0]);
     }
 
     #[test]

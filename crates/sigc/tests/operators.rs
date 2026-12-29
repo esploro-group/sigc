@@ -814,6 +814,19 @@ fn test_rolling_sum_window_above_100000_rejected() {
 }
 
 #[test]
+fn test_rolling_min_max_window_above_100000_rejected() {
+    for func in ["rolling_min", "ts_min", "rolling_max", "ts_max"] {
+        let msg = compile_signal(&format!("  result = {}(px, window=100001)", func)).unwrap_err();
+        assert!(
+            msg.contains(func) && msg.contains("at most 100000"),
+            "{}",
+            msg
+        );
+        assert!(compile_signal(&format!("  result = {}(px, window=100000)", func)).is_ok());
+    }
+}
+
+#[test]
 fn test_decay_linear_window_above_100000_rejected() {
     let msg = compile_signal("  result = decay_linear(px, window=100001)").unwrap_err();
     assert!(
