@@ -250,12 +250,28 @@ impl Runtime {
     ) -> Result<BacktestReport> {
         let extras = self.load_extra_sources(plan)?;
         let panel = self.signal_panel_with(plan, prices, &extras)?;
-        let report = self.backtester.run_with_periods(
+        let mut report = self.backtester.run_with_periods(
             &panel.weights_frame()?,
             &panel.prices,
             plan,
             self.periods_per_year,
         )?;
+        // A stable hash of the plan the report was made from: it matches a
+        // weights table to its report.
+        report.plan_hash = plan_hash(plan);
+        // The backtester only sees the weights frame; carry the raw signals
+        // of every bar into the position history as well.
+        if let Some(positions) = report.positions.as_mut() {
+            positions.signals = (0..positions.dates.len())
+                .map(|row| {
+                    panel
+                        .signals
+                        .iter()
+                        .map(|signal| signal.get(row).copied().unwrap_or(f64::NAN))
+                        .collect()
+                })
+                .collect();
+        }
 
         tracing::info!(
             "Backtest complete: return={:.2}%, sharpe={:.2}, drawdown={:.2}%",
@@ -640,4 +656,27 @@ impl Default for Runtime {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// A stable blake3 hash of the plan: source hash, dates, universe and the
+/// sorted parameters. Matches a weights table to the report it came from.
+fn plan_hash(plan: &BacktestPlan) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(plan.ir.metadata.source_hash.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(plan.start_date.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(plan.end_date.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(plan.universe.as_bytes());
+    hasher.update(b"\0");
+    let mut params: Vec<(&String, &f64)> = plan.parameters.iter().collect();
+    params.sort_by(|a, b| a.0.cmp(b.0));
+    for (key, value) in params {
+        hasher.update(key.as_bytes());
+        hasher.update(b"=");
+        hasher.update(value.to_string().as_bytes());
+        hasher.update(b";");
+    }
+    hasher.finalize().to_hex().to_string()
 }

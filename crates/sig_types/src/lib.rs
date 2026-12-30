@@ -436,6 +436,9 @@ pub struct PositionHistory {
     pub weights: Vec<Vec<f64>>,
     /// Daily returns matrix: returns[date_idx][asset_idx]
     pub asset_returns: Vec<Vec<f64>>,
+    /// Signal value matrix: signals[date_idx][asset_idx] (empty unless the
+    /// runtime filled it from the signal panel)
+    pub signals: Vec<Vec<f64>>,
 }
 
 impl PositionHistory {
@@ -446,6 +449,7 @@ impl PositionHistory {
             assets,
             weights: Vec::new(),
             asset_returns: Vec::new(),
+            signals: Vec::new(),
         }
     }
 

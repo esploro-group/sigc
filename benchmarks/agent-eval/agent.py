@@ -73,6 +73,7 @@ async def process(argv, **kwargs):
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
         start_new_session=os.name == "posix",
+        limit=1 << 20,
         **kwargs,
     )
     try:

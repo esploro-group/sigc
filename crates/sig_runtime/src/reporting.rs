@@ -39,6 +39,83 @@ impl ReportExporter {
         Ok(())
     }
 
+    /// The positions of a report in long format: one row per date and asset,
+    /// with the signal value and the target weight of that bar.
+    pub fn weights_to_dataframe(report: &BacktestReport) -> Result<DataFrame> {
+        let err = |m: String| SigcError::Runtime(m);
+        let empty: Vec<String> = Vec::new();
+        let (dates, assets, signals, weights) = match &report.positions {
+            Some(positions) => {
+                let n_rows = positions.dates.len() * positions.assets.len();
+                let mut dates: Vec<String> = Vec::with_capacity(n_rows);
+                let mut assets: Vec<String> = Vec::with_capacity(n_rows);
+                let mut signals: Vec<f64> = Vec::with_capacity(n_rows);
+                let mut weights: Vec<f64> = Vec::with_capacity(n_rows);
+                for (i, date) in positions.dates.iter().enumerate() {
+                    for (j, asset) in positions.assets.iter().enumerate() {
+                        dates.push(date.clone());
+                        assets.push(asset.clone());
+                        signals.push(
+                            positions
+                                .signals
+                                .get(i)
+                                .and_then(|row| row.get(j))
+                                .copied()
+                                .unwrap_or(f64::NAN),
+                        );
+                        weights.push(
+                            positions
+                                .weights
+                                .get(i)
+                                .and_then(|row| row.get(j))
+                                .copied()
+                                .unwrap_or(f64::NAN),
+                        );
+                    }
+                }
+                (dates, assets, signals, weights)
+            }
+            None => (empty.clone(), empty.clone(), Vec::new(), Vec::new()),
+        };
+        let provenance = vec![report.plan_hash.clone(); dates.len()];
+        DataFrame::new(vec![
+            Column::new("date".into(), dates),
+            Column::new("asset".into(), assets),
+            Column::new("signal".into(), signals),
+            Column::new("weight".into(), weights),
+            Column::new("provenance".into(), provenance),
+        ])
+        .map_err(|e| err(format!("Failed to build the weights table: {}", e)))
+    }
+
+    /// Export the long-format weights table (date, asset, signal, weight) to
+    /// a `.csv` or `.parquet` file.
+    pub fn export_weights(report: &BacktestReport, path: &str) -> Result<()> {
+        let mut df = Self::weights_to_dataframe(report)?;
+        match Path::new(path).extension().and_then(|s| s.to_str()) {
+            Some("csv") => {
+                let file = fs::File::create(path)
+                    .map_err(|e| SigcError::Runtime(format!("Failed to create file: {}", e)))?;
+                CsvWriter::new(file)
+                    .finish(&mut df)
+                    .map_err(|e| SigcError::Runtime(format!("Failed to write CSV: {}", e)))?;
+            }
+            Some("parquet") => {
+                let file = fs::File::create(path)
+                    .map_err(|e| SigcError::Runtime(format!("Failed to create file: {}", e)))?;
+                ParquetWriter::new(file)
+                    .finish(&mut df)
+                    .map_err(|e| SigcError::Runtime(format!("Failed to write Parquet: {}", e)))?;
+            }
+            _ => {
+                return Err(SigcError::Runtime(format!(
+                    "unsupported weights format for '{path}' (use .csv or .parquet)"
+                )))
+            }
+        }
+        Ok(())
+    }
+
     /// Export backtest report to HTML
     pub fn to_html(report: &BacktestReport, path: &str) -> Result<()> {
         let html = Self::generate_html(report);

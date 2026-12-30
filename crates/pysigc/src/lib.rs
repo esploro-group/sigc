@@ -43,6 +43,7 @@ fn backtest(source: &str) -> PyResult<BacktestResult> {
         .run_ir(&ir)
         .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
 
+    let weights = weight_rows(&report);
     Ok(BacktestResult {
         total_return: report.metrics.total_return,
         annualized_return: report.metrics.annualized_return,
@@ -50,6 +51,7 @@ fn backtest(source: &str) -> PyResult<BacktestResult> {
         max_drawdown: report.metrics.max_drawdown,
         turnover: report.metrics.turnover,
         returns_series: report.returns_series,
+        weights,
     })
 }
 
@@ -84,6 +86,7 @@ impl CompiledSignal {
             .run_ir(&self.ir)
             .map_err(|e| PyRuntimeError::new_err(format!("{}", e)))?;
 
+        let weights = weight_rows(&report);
         Ok(BacktestResult {
             total_return: report.metrics.total_return,
             annualized_return: report.metrics.annualized_return,
@@ -91,8 +94,42 @@ impl CompiledSignal {
             max_drawdown: report.metrics.max_drawdown,
             turnover: report.metrics.turnover,
             returns_series: report.returns_series,
+            weights,
         })
     }
+}
+
+/// Long-format weights: (date, asset, signal, weight) per bar.
+fn weight_rows(
+    report: &sig_types::BacktestReport,
+) -> Vec<(String, String, Option<f64>, Option<f64>, String)> {
+    let finite = |v: f64| if v.is_finite() { Some(v) } else { None };
+    let Some(positions) = &report.positions else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for (i, date) in positions.dates.iter().enumerate() {
+        for (j, asset) in positions.assets.iter().enumerate() {
+            rows.push((
+                date.clone(),
+                asset.clone(),
+                positions
+                    .signals
+                    .get(i)
+                    .and_then(|row| row.get(j))
+                    .copied()
+                    .and_then(finite),
+                positions
+                    .weights
+                    .get(i)
+                    .and_then(|row| row.get(j))
+                    .copied()
+                    .and_then(finite),
+                report.plan_hash.clone(),
+            ));
+        }
+    }
+    rows
 }
 
 /// Backtest result with performance metrics
@@ -112,6 +149,9 @@ struct BacktestResult {
     /// Raw per-period portfolio returns (input to the rigor functions).
     #[pyo3(get)]
     returns_series: Vec<f64>,
+    /// Long-format weights: (date, asset, signal, weight) for every bar.
+    #[pyo3(get)]
+    weights: Vec<(String, String, Option<f64>, Option<f64>, String)>,
 }
 
 #[pymethods]

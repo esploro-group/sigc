@@ -132,6 +132,11 @@ enum Commands {
         /// the toolchain only; the report says the data is synthetic.
         #[arg(long)]
         synthetic: bool,
+
+        /// Write the long-format weights table (date, asset, signal, weight)
+        /// to a .csv or .parquet file.
+        #[arg(long, value_name = "FILE")]
+        weights_out: Option<PathBuf>,
     },
 
     /// Fetch a daily price panel into a parquet file
@@ -551,6 +556,7 @@ fn main() -> Result<()> {
             periods_per_year,
             trial_sharpe_variance,
             synthetic,
+            weights_out,
         }) => {
             if let Some(path) = &output {
                 match path.extension().and_then(|s| s.to_str()) {
@@ -799,6 +805,7 @@ fn main() -> Result<()> {
                                 "permutation_pvalue": rigor.permutation_pvalue,
                                 "min_track_record_length": rigor.min_track_record
                             },
+                            "provenance": report.plan_hash,
                             "executed_at": report.executed_at
                         });
                         std::fs::write(&output_path, serde_json::to_string_pretty(&json)?)?;
@@ -817,6 +824,21 @@ fn main() -> Result<()> {
                         print_success(&format!("Report exported to: {}", output_path.display()));
                     }
                     _ => unreachable!("report extension is checked before the run"),
+                }
+            }
+
+            if let Some(weights_path) = weights_out {
+                match sig_runtime::ReportExporter::export_weights(
+                    &report,
+                    &weights_path.to_string_lossy(),
+                ) {
+                    Ok(()) => {
+                        print_success(&format!("Weights exported to: {}", weights_path.display()))
+                    }
+                    Err(e) => {
+                        print_error(&format!("Failed to write weights: {e}"));
+                        std::process::exit(1);
+                    }
                 }
             }
         }

@@ -1,7 +1,9 @@
 //! Backtesting engine for portfolio strategies
 
 use polars::prelude::*;
-use sig_types::{BacktestMetrics, BacktestPlan, BacktestReport, Result, SigcError};
+use sig_types::{
+    BacktestMetrics, BacktestPlan, BacktestReport, PositionHistory, Result, SigcError,
+};
 
 /// Backtester for evaluating portfolio strategies
 pub struct Backtester {
@@ -59,6 +61,9 @@ impl Backtester {
         // Calculate metrics
         let metrics = self.calculate_metrics(&port_returns, turnover, periods)?;
 
+        // Keep the weights and asset returns of every bar for export.
+        let positions = self.build_position_history(weights, &returns)?;
+
         Ok(BacktestReport {
             plan_hash: String::new(),
             executed_at: std::time::SystemTime::now()
@@ -66,10 +71,50 @@ impl Backtester {
                 .map(|d| d.as_secs())
                 .unwrap_or(0),
             metrics,
-            positions: None, // TODO: Populate from weights
+            positions: Some(positions),
             returns_series,
             benchmark_metrics: None,
         })
+    }
+
+    /// The weights and asset returns of every bar, in row order.
+    fn build_position_history(
+        &self,
+        weights: &DataFrame,
+        returns: &DataFrame,
+    ) -> Result<PositionHistory> {
+        let err = |m: String| SigcError::Runtime(m);
+        // Frames without a `date` column (unit tests build them) keep empty dates.
+        let dates: Vec<String> = match weights.column("date").or_else(|_| returns.column("date")) {
+            Ok(date_col) => date_col
+                .cast(&DataType::String)
+                .map_err(|e| err(format!("Bad dates: {}", e)))?
+                .str()
+                .map_err(|e| err(format!("Bad dates: {}", e)))?
+                .into_iter()
+                .map(|v| v.unwrap_or_default().to_string())
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+
+        let assets: Vec<String> = weights
+            .get_column_names()
+            .iter()
+            .filter(|&name| *name != "date")
+            .map(|s| s.to_string())
+            .collect();
+
+        let mut history = PositionHistory::new(assets.clone());
+        for row in 0..weights.height() {
+            let mut w = Vec::with_capacity(assets.len());
+            let mut r = Vec::with_capacity(assets.len());
+            for asset in &assets {
+                w.push(bar_value(weights, asset, row));
+                r.push(bar_value(returns, asset, row));
+            }
+            history.add_day(dates.get(row).cloned().unwrap_or_default(), w, r);
+        }
+        Ok(history)
     }
 
     fn calculate_returns(&self, prices: &DataFrame) -> Result<DataFrame> {
@@ -361,6 +406,50 @@ mod tests {
     }
 
     #[test]
+    fn positions_carry_weights_and_returns_of_every_bar() {
+        let prices = df!(
+            "date" => &["2024-01-01", "2024-01-02", "2024-01-03"],
+            "A" => &[100.0, 110.0, 121.0],
+            "B" => &[50.0, 50.0, 55.0]
+        )
+        .unwrap();
+        let weights = df!(
+            "date" => &["2024-01-01", "2024-01-02", "2024-01-03"],
+            "A" => &[1.0, 0.5, 0.0],
+            "B" => &[0.0, 0.5, 1.0]
+        )
+        .unwrap();
+        let ir = sig_compiler::Compiler::new()
+            .compile(
+                "data:\n  prices: load csv from \"prices.csv\"\n\nsignal s:\n  emit -ret(prices, 1)\n",
+            )
+            .unwrap();
+        let plan = BacktestPlan {
+            ir,
+            start_date: String::new(),
+            end_date: String::new(),
+            universe: "default".into(),
+            parameters: Default::default(),
+        };
+
+        let report = Backtester::new().run(&weights, &prices, &plan).unwrap();
+        let positions = report.positions.expect("positions should be populated");
+        assert_eq!(positions.assets, vec!["A".to_string(), "B".to_string()]);
+        assert_eq!(
+            positions.dates,
+            vec!["2024-01-01", "2024-01-02", "2024-01-03"]
+        );
+        assert_eq!(
+            positions.weights,
+            vec![vec![1.0, 0.0], vec![0.5, 0.5], vec![0.0, 1.0]]
+        );
+        // bar 1: A +10%, B 0%; bar 2: A +10%, B +10%
+        assert!((positions.asset_returns[1][0] - 0.10).abs() < 1e-12);
+        assert!(positions.asset_returns[1][1].abs() < 1e-12);
+        assert!((positions.asset_returns[2][1] - 0.10).abs() < 1e-12);
+    }
+
+    #[test]
     fn annualization_preserves_period_results() {
         let weights = df!("A"=> &[0.5,0.3,0.8,0.7,0.4]).unwrap();
         let returns = df!("A"=> &[0.0,0.01,-0.005,0.002,-0.001]).unwrap();
@@ -474,4 +563,18 @@ mod tests {
         // No gains and no losses is also undefined.
         assert_eq!(profit_factor_of(vec![0.0, 0.0]), None);
     }
+}
+
+/// A cell as `f64`, `NaN` when the column or the row is missing.
+fn bar_value(df: &DataFrame, name: &str, row: usize) -> f64 {
+    let Ok(col) = df.column(name) else {
+        return f64::NAN;
+    };
+    let Ok(cast) = col.cast(&DataType::Float64) else {
+        return f64::NAN;
+    };
+    let Ok(ca) = cast.f64() else {
+        return f64::NAN;
+    };
+    ca.get(row).unwrap_or(f64::NAN)
 }
