@@ -161,6 +161,26 @@ async fn check_backtest_and_reference_round_trip() {
     assert_eq!(v["dataset"]["kind"], "sample");
     assert_eq!(v["rigor"]["trials"], 5);
     assert!(v["metrics"]["sharpe_ratio"].as_f64().unwrap().is_finite());
+    assert_eq!(v["weights"].as_array().unwrap().len(), 0);
+    assert!(v["weights_total_rows"].as_u64().unwrap() > 0);
+    assert!(v["weights_truncated"].as_bool().unwrap());
+    assert!(!v["provenance_hash"].as_str().unwrap().is_empty());
+
+    let (err, text) = c
+        .call(
+            "run_backtest",
+            json!({
+                "path": "examples/realdata.sig",
+                "trials": 5,
+                "max_weight_rows": 2,
+            }),
+        )
+        .await;
+    assert!(!err, "{text}");
+    let rows: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(rows["weights"].as_array().unwrap().len(), 2);
+    assert_eq!(rows["weights_total_rows"], v["weights_total_rows"]);
+    assert!(rows["weights_truncated"].as_bool().unwrap());
 
     let (err, text) = c
         .call(

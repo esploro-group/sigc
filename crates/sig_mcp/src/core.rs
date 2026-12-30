@@ -292,7 +292,8 @@ pub struct BacktestOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<crate::session::TrialSummary>,
     /// Long-format weights (date, asset, signal, weight, provenance) for every
-    /// bar, capped at `max_weight_rows` (default 5000).
+    /// bar; `run_backtest` returns none unless `max_weight_rows` asks for up to
+    /// 5000 rows.
     pub weights: Vec<WeightRow>,
     /// Provenance hash of the run (the same value on every weight row).
     pub provenance_hash: String,
