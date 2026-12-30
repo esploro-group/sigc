@@ -17,7 +17,7 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/esploro-group/sigc"
 homepage = "https://docs.esploro.group/sigc"
-authors = ["Esploro Group <hello@esploro.group>"]
+authors = ["Skelf Research Limited <hello@esploro.group>"]
 keywords = ["quant", "trading", "backtesting", "finance", "dsl"]
 categories = ["finance", "command-line-utilities", "development-tools"]
 
