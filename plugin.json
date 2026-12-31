@@ -1,0 +1,17 @@
+{
+  "name": "sigc",
+  "displayName": "sigc",
+  "version": "0.1.0",
+  "description": "Research trading signals honestly with sigc: write .sig strategies, catch look-ahead bias at compile time, and backtest inside research sessions that count every trial, deflate the Sharpe ratio and keep a holdout sealed.",
+  "author": {
+    "name": "Esploro Group",
+    "url": "https://github.com/esploro-group/sigc"
+  },
+  "homepage": "https://github.com/esploro-group/sigc",
+  "repository": "https://github.com/esploro-group/sigc",
+  "suggestedPrompts": [
+    "Research whether 5-day losers outperform on the bundled sample panel",
+    "Check examples/leaky/future_return.sig for look-ahead bias",
+    "Review a sigc session report for selection bias and holdout discipline"
+  ]
+}

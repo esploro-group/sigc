@@ -1,0 +1,15 @@
+{
+  "name": "sigc",
+  "version": "0.1.0",
+  "description": "Research trading signals honestly with sigc: write .sig strategies, catch look-ahead bias at compile time, and backtest inside research sessions that count every trial, deflate the Sharpe ratio and keep a holdout sealed.",
+  "contextFileName": "GEMINI.md",
+  "mcpServers": {
+    "sigc": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "if ! command -v \"${SIGC_BIN:-sigc}\" >/dev/null 2>&1; then echo \"sigc plugin: the sigc binary was not found on PATH. Install it with: cargo install --git https://github.com/esploro-group/sigc sigc (needs Rust 1.88+), or set SIGC_BIN to its full path, then restart your agent. Setup guide: https://github.com/esploro-group/sigc/blob/main/documentation/docs/integrations/agent-harnesses.md\" >&2; exit 127; fi; exec \"${SIGC_BIN:-sigc}\" mcp --root \"$PWD\""
+      ]
+    }
+  }
+}

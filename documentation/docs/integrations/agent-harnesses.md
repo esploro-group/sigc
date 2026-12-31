@@ -12,7 +12,7 @@ explain any of that to it: the plugin's skills and the MCP server's instructions
 | Claude Code | MCP server, three skills, `/sigc:research` and `/sigc:doctor` | [Plugin](#claude-code) |
 | OpenAI Codex CLI | MCP server and the same skills | [Plugin or `config.toml`](#codex) |
 | Cursor | MCP server | [`.cursor/mcp.json`](#cursor) |
-| Gemini CLI, Antigravity CLI | MCP server | [`gemini mcp add`](#gemini-cli) |
+| Gemini CLI, Antigravity CLI | MCP server, research rules, and three skills | [Extension / plugin](#gemini-cli) |
 | VS Code agent mode | MCP server | [`.vscode/mcp.json`](#other-mcp-clients-vs-code-agent-mode) |
 
 Harnesses without skills get the same workflow from the MCP server's instructions; you can also
@@ -168,6 +168,31 @@ to your project's rules or `AGENTS.md`.
 
 ## Gemini CLI
 
+### Extension (MCP server and research rules)
+
+Install the extension directly from GitHub (`gemini-extension.json`, `GEMINI.md` and `skills/`):
+
+```bash
+gemini extensions install https://github.com/esploro-group/sigc
+```
+
+This starts `sigc mcp` from the `sigc` on your `PATH` (or `SIGC_BIN`) and loads `GEMINI.md`, a
+short set of honest-research rules derived from `skills/sigc-research/SKILL.md`.
+
+### Antigravity plugin (MCP server, skills and suggested prompts)
+
+Google has replaced Gemini CLI with Antigravity CLI for most accounts. Install the native
+Antigravity plugin (`plugin.json`, `mcp_config.json` and `skills/`):
+
+```bash
+agy plugin install https://github.com/esploro-group/sigc
+```
+
+If you already installed the Gemini CLI extension, you can also migrate it with
+`agy plugin import gemini`. Validate a local checkout with `agy plugin validate . --strict`.
+
+### MCP server only
+
 Gemini CLI (user scope; omit `-s user` to add it to the project's `.gemini/settings.json`):
 
 ```bash
@@ -188,9 +213,9 @@ or in `~/.gemini/settings.json`:
 }
 ```
 
-Google has replaced Gemini CLI with Antigravity CLI for most accounts. Antigravity keeps MCP
-servers in `~/.gemini/config/mcp_config.json` (or `.agents/mcp_config.json` in a workspace), with
-the same `mcpServers` shape, and `agy mcp add sigc sigc mcp` adds it from the shell. See the
+In Antigravity, MCP servers live in `~/.gemini/config/mcp_config.json` (or
+`.agents/mcp_config.json` in a workspace), with the same `mcpServers` shape, and
+`agy mcp add sigc sigc mcp` adds it from the shell. See the
 [Antigravity MCP docs](https://antigravity.google/docs/mcp/).
 
 ## Worked example
