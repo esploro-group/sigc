@@ -20,6 +20,7 @@
 
 pub mod core;
 mod library_index;
+mod prompts;
 pub mod reference;
 pub mod session;
 
@@ -28,8 +29,13 @@ use std::sync::Arc;
 
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
-    schemars, tool, tool_handler, tool_router, ServerHandler, ServiceExt,
+    model::{
+        CallToolResult, ContentBlock, GetPromptRequestParams, GetPromptResponse, Implementation,
+        ListPromptsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+    },
+    schemars,
+    service::RequestContext,
+    tool, tool_handler, tool_router, ErrorData as McpError, RoleServer, ServerHandler, ServiceExt,
 };
 use serde::Deserialize;
 
@@ -460,13 +466,34 @@ Fetch a full source with get_example.",
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for SigcMcp {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(
-                Implementation::new("sigc", env!("CARGO_PKG_VERSION"))
-                    .with_title("sigc: the quant's compiler")
-                    .with_website_url("https://sigc.esploro.group"),
-            )
-            .with_instructions(INSTRUCTIONS)
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_prompts()
+                .build(),
+        )
+        .with_server_info(
+            Implementation::new("sigc", env!("CARGO_PKG_VERSION"))
+                .with_title("sigc: the quant's compiler")
+                .with_website_url("https://sigc.esploro.group"),
+        )
+        .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, McpError> {
+        Ok(ListPromptsResult::with_all_items(prompts::list()))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, McpError> {
+        prompts::get(&request).map(Into::into)
     }
 }
 
