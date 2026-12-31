@@ -539,7 +539,12 @@ fn main() -> Result<()> {
             };
 
             if let Some(output_path) = emit {
-                print_info(&format!("Would emit IR to: {}", output_path.display()));
+                let bytes = serialize_ir(&ir)?;
+                if let Some(parent) = output_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&output_path, &bytes)?;
+                print_info(&format!("Wrote IR to {}", output_path.display()));
             }
 
             print_success(&format!(
@@ -1112,9 +1117,15 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+fn serialize_ir(ir: &sig_types::Ir) -> Result<Vec<u8>> {
+    let bytes = rkyv::to_bytes::<_, 1024>(ir)
+        .map_err(|e| anyhow::anyhow!("failed to serialize IR: {e}"))?;
+    Ok(bytes.into_vec())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_trial_sharpe_variance;
+    use super::{parse_trial_sharpe_variance, serialize_ir};
 
     #[test]
     fn trial_sharpe_variance_accepts_zero_and_positive() {
@@ -1127,5 +1138,28 @@ mod tests {
         for bad in ["-0.1", "NaN", "inf", "-inf", "abc", ""] {
             assert!(parse_trial_sharpe_variance(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn emit_ir_roundtrips_with_rkyv() {
+        let source = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/quickstart.sig"
+        ))
+        .expect("read quickstart.sig")
+        .replace("\r\n", "\n");
+        let ir = sig_compiler::Compiler::new()
+            .compile(&source)
+            .expect("compile quickstart.sig");
+        let bytes = serialize_ir(&ir).expect("serialize IR");
+        assert!(!bytes.is_empty());
+        // SAFETY: `bytes` was just produced by `serialize_ir(&ir)` above with
+        // the same build (`ArchivedIr` does not derive `CheckBytes`).
+        let archived = unsafe { rkyv::archived_root::<sig_types::Ir>(&bytes) };
+        let decoded: sig_types::Ir =
+            rkyv::Deserialize::deserialize(archived, &mut rkyv::Infallible)
+                .expect("deserialize IR");
+        assert_eq!(decoded.nodes.len(), ir.nodes.len());
+        assert_eq!(decoded.outputs.len(), ir.outputs.len());
     }
 }

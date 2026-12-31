@@ -22,6 +22,12 @@ fail() { printf 'FAIL %s\n' "$1"; exit 1; }
 "$SIGC" compile examples/leaky/safe_momentum.sig >"$tmp/ok.txt" 2>&1 \
   && pass "compile examples/leaky/safe_momentum.sig" || fail "safe_momentum should compile"
 
+"$SIGC" compile examples/quickstart.sig --emit "$tmp/quickstart.ir" >"$tmp/emit.txt" 2>&1 \
+  || { cat "$tmp/emit.txt"; fail "compile --emit should succeed"; }
+[ -s "$tmp/quickstart.ir" ] && grep -q "Wrote IR to " "$tmp/emit.txt" \
+  && pass "compile --emit writes non-empty IR artifact" \
+  || { cat "$tmp/emit.txt"; fail "expected non-empty IR artifact and 'Wrote IR to'"; }
+
 if "$SIGC" compile examples/leaky/future_return.sig >"$tmp/leak.txt" 2>&1; then
   fail "future_return.sig must be rejected"
 fi

@@ -4654,6 +4654,7 @@ dependencies = [
  "nng",
  "num_cpus",
  "polars",
+ "rkyv",
  "serde",
  "serde_json",
  "sha2 0.10.9",
