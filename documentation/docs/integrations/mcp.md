@@ -28,6 +28,17 @@ block: the sigc version, the IR format version, a blake3 hash of the strategy
 source, the resolved `params`, the dataset and a blake3 fingerprint of the
 data.
 
+## Prompts
+
+The server also exposes reusable MCP prompts (`prompts/list`, `prompts/get`)
+whose Markdown templates live in `crates/sig_mcp/prompts/`:
+
+| Prompt | Arguments | Purpose |
+|--------|-----------|---------|
+| `research_strategy` | `idea` (required), `holdout_start` (required), `dataset` (optional, default `"sample"`) | Run an honest research session: hypothesis, `start_session`, free `check_strategy`, counted `run_backtest(session_id)`, `session_report` with deflated Sharpe ratio and `ledger_head`, and a single `unseal_holdout` |
+| `review_strategy` | `path` (required) | Check a `.sig` file for look-ahead bias, unsupported portfolio features (`#29`), secondary-data timing (`#28`), tuned params, and session discipline |
+| `explain_result` | `session_id` (required) | Summarise `session_report` in plain language with trial count, deflation, holdout result, and dataset caveats without overstating |
+
 **Research sessions.** A session's ledger is one JSON Lines file,
 `<ledger-dir>/<session_id>.jsonl`, with one event per line
 (`session_started`, `trial`, `holdout_unsealed`). It is append-only and is

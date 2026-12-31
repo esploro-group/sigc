@@ -217,3 +217,90 @@ async fn check_backtest_and_reference_round_trip() {
         .await;
     assert!(err, "non-.sig paths must be refused");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_and_renders_prompts() {
+    let mut c = start().await;
+    let list = c.request("prompts/list", json!({})).await;
+    let prompts = list["result"]["prompts"].as_array().expect("prompts array");
+    let mut names: Vec<&str> = prompts
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["explain_result", "research_strategy", "review_strategy"]
+    );
+    for p in prompts {
+        assert!(p["description"].as_str().is_some_and(|d| !d.is_empty()));
+        let args = p["arguments"].as_array().expect("arguments array");
+        assert!(!args.is_empty());
+        for a in args {
+            assert!(a["description"].as_str().is_some_and(|d| !d.is_empty()));
+        }
+    }
+
+    let got = c
+        .request(
+            "prompts/get",
+            json!({
+                "name": "research_strategy",
+                "arguments": {
+                    "idea": "5-day reversal",
+                    "holdout_start": "2024-04-01"
+                }
+            }),
+        )
+        .await;
+    let text = got["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .expect("prompt text");
+    assert!(text.contains("5-day reversal"));
+    assert!(text.contains("2024-04-01"));
+    assert!(text.contains("dataset: \"sample\""));
+
+    let review = c
+        .request(
+            "prompts/get",
+            json!({
+                "name": "review_strategy",
+                "arguments": { "path": "strategies/momentum/time_series_momentum.sig" }
+            }),
+        )
+        .await;
+    assert!(review["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("time_series_momentum.sig"));
+
+    let explain = c
+        .request(
+            "prompts/get",
+            json!({
+                "name": "explain_result",
+                "arguments": { "session_id": "s123" }
+            }),
+        )
+        .await;
+    assert!(explain["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("s123"));
+
+    let missing = c
+        .request(
+            "prompts/get",
+            json!({
+                "name": "research_strategy",
+                "arguments": { "idea": "5-day reversal" }
+            }),
+        )
+        .await;
+    assert!(missing["error"].is_object(), "expected error: {missing}");
+
+    let unknown = c
+        .request("prompts/get", json!({ "name": "no_such_prompt" }))
+        .await;
+    assert!(unknown["error"].is_object(), "expected error: {unknown}");
+}
