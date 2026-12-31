@@ -28,6 +28,24 @@ block: the sigc version, the IR format version, a blake3 hash of the strategy
 source, the resolved `params`, the dataset and a blake3 fingerprint of the
 data.
 
+## Resources
+
+The server also exposes read-only MCP resources (`resources/list`,
+`resources/templates/list`, `resources/read`) so clients can list, cache, and
+attach reference material or session ledgers without spending a tool call.
+Session resources never modify the ledger, list only sessions stored in this
+server's ledger directory, and reject invalid IDs, `..` traversal, and
+absolute-path URIs.
+
+| URI | MIME type | Content |
+|-----|-----------|---------|
+| `sigc://reference/language` | `text/markdown` | Same text as `language_reference` |
+| `sigc://reference/operators` | `text/markdown` | Full operator table (`docs/reference/operators-table.md`) |
+| `sigc://guide/agents` | `text/markdown` | Concise agent guide (`llms.txt`) |
+| `sigc://examples/{category}/{name}` | `text/plain` | Same source text as `get_example` |
+| `sigc://sessions/{session_id}` | `application/x-ndjson` | Read-only JSON Lines ledger for a verified session |
+| `sigc://sessions/{session_id}/report` | `application/json` | Same summary report as `session_report` |
+
 ## Prompts
 
 The server also exposes reusable MCP prompts (`prompts/list`, `prompts/get`)
