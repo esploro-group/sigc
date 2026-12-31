@@ -82,6 +82,36 @@ fn optional_arg(args: Option<&JsonObject>, name: &str, default: &str) -> String 
         .to_string()
 }
 
+/// Replace known `{key}` placeholders in a single pass so substituted values
+/// containing `{other}` placeholders are left literal.
+fn render(template: &str, vars: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let mut matched = false;
+        for &(key, val) in vars {
+            if let Some(after) = rest
+                .strip_prefix('{')
+                .and_then(|s| s.strip_prefix(key))
+                .and_then(|s| s.strip_prefix('}'))
+            {
+                out.push_str(val);
+                rest = after;
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            out.push('{');
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Render a prompt for `prompts/get` with argument validation and substitution.
 pub fn get(req: &GetPromptRequestParams) -> Result<GetPromptResult, McpError> {
     let args = req.arguments.as_ref();
@@ -90,20 +120,24 @@ pub fn get(req: &GetPromptRequestParams) -> Result<GetPromptResult, McpError> {
             let idea = required_arg(args, "research_strategy", "idea")?;
             let dataset = optional_arg(args, "dataset", "sample");
             let holdout_start = required_arg(args, "research_strategy", "holdout_start")?;
-            let rendered = RESEARCH_STRATEGY
-                .replace("{idea}", &idea)
-                .replace("{dataset}", &dataset)
-                .replace("{holdout_start}", &holdout_start);
+            let rendered = render(
+                RESEARCH_STRATEGY,
+                &[
+                    ("idea", &idea),
+                    ("dataset", &dataset),
+                    ("holdout_start", &holdout_start),
+                ],
+            );
             (RESEARCH_DESC, rendered)
         }
         "review_strategy" => {
             let path = required_arg(args, "review_strategy", "path")?;
-            let rendered = REVIEW_STRATEGY.replace("{path}", &path);
+            let rendered = render(REVIEW_STRATEGY, &[("path", &path)]);
             (REVIEW_DESC, rendered)
         }
         "explain_result" => {
             let session_id = required_arg(args, "explain_result", "session_id")?;
-            let rendered = EXPLAIN_RESULT.replace("{session_id}", &session_id);
+            let rendered = render(EXPLAIN_RESULT, &[("session_id", &session_id)]);
             (EXPLAIN_DESC, rendered)
         }
         other => {
