@@ -187,18 +187,128 @@ pub fn probabilistic_sharpe_ratio(stats: &ReturnStats, benchmark_sr: f64) -> f64
     norm_cdf(z)
 }
 
+/// Expected maximum Sharpe ratio across `effective_trials` independent
+/// strategies (continuous version of [`expected_max_sharpe`]), each with
+/// Sharpe variance `variance_of_trial_sr` (Bailey & López de Prado, 2014).
+///
+/// The Gumbel approximation turns negative just above `1.0`, so values are
+/// clamped at `0.0`.
+pub fn expected_max_sharpe_eff(variance_of_trial_sr: f64, effective_trials: f64) -> f64 {
+    if !effective_trials.is_finite() || effective_trials <= 1.0 || variance_of_trial_sr <= 0.0 {
+        return 0.0;
+    }
+    let term = (1.0 - EULER_MASCHERONI) * norm_ppf(1.0 - 1.0 / effective_trials)
+        + EULER_MASCHERONI * norm_ppf(1.0 - 1.0 / (effective_trials * std::f64::consts::E));
+    variance_of_trial_sr.sqrt() * term.max(0.0)
+}
+
 /// Expected maximum Sharpe ratio across `num_trials` independent strategies,
 /// each with Sharpe variance `variance_of_trial_sr` (Bailey & López de Prado).
 ///
 /// `E[max] ≈ √V · [ (1−γ)·Z⁻¹(1 − 1/T) + γ·Z⁻¹(1 − 1/(T·e)) ]`
 pub fn expected_max_sharpe(variance_of_trial_sr: f64, num_trials: usize) -> f64 {
-    if num_trials <= 1 || variance_of_trial_sr <= 0.0 {
+    expected_max_sharpe_eff(variance_of_trial_sr, num_trials as f64)
+}
+
+/// Default maximum length of the per-trial return sketch persisted in session
+/// ledgers for effective-trial correlation estimation.
+pub const RETURN_SKETCH_LEN: usize = 256;
+
+/// Reduce a return series to at most `max_len` observations by contiguous
+/// bucket averaging. Series already at or below `max_len` are returned intact.
+pub fn sketch_returns(returns: &[f64], max_len: usize) -> Vec<f64> {
+    if max_len == 0 || returns.is_empty() {
+        return Vec::new();
+    }
+    if returns.len() <= max_len {
+        return returns.to_vec();
+    }
+    let n = returns.len();
+    (0..max_len)
+        .map(|i| {
+            let start = i * n / max_len;
+            let end = ((i + 1) * n / max_len).max(start + 1).min(n);
+            let slice = &returns[start..end];
+            slice.iter().sum::<f64>() / slice.len() as f64
+        })
+        .collect()
+}
+
+fn pearson_corr(a: &[f64], b: &[f64]) -> f64 {
+    let n = a.len().min(b.len());
+    if n < 2 {
         return 0.0;
     }
-    let t = num_trials as f64;
-    let term = (1.0 - EULER_MASCHERONI) * norm_ppf(1.0 - 1.0 / t)
-        + EULER_MASCHERONI * norm_ppf(1.0 - 1.0 / (t * std::f64::consts::E));
-    variance_of_trial_sr.sqrt() * term
+    let mean_a = a[..n].iter().sum::<f64>() / n as f64;
+    let mean_b = b[..n].iter().sum::<f64>() / n as f64;
+    let mut cov = 0.0;
+    let mut va = 0.0;
+    let mut vb = 0.0;
+    for (&x, &y) in a[..n].iter().zip(&b[..n]) {
+        let dx = x - mean_a;
+        let dy = y - mean_b;
+        cov += dx * dy;
+        va += dx * dx;
+        vb += dy * dy;
+    }
+    if va <= 1e-24 && vb <= 1e-24 {
+        return if a[..n]
+            .iter()
+            .zip(&b[..n])
+            .all(|(x, y)| (x - y).abs() <= 1e-12)
+        {
+            1.0
+        } else {
+            0.0
+        };
+    }
+    if va <= 1e-24 || vb <= 1e-24 {
+        return 0.0;
+    }
+    (cov / (va * vb).sqrt()).clamp(-1.0, 1.0)
+}
+
+/// Effective number of independent trials estimated from the trial return
+/// correlation matrix `R` via the eigenvalue participation ratio:
+///
+/// `N_eff = (Σ λᵢ)² / Σ λᵢ² = m² / ||R||_F² = m² / Σᵢⱼ ρᵢⱼ²`
+///
+/// Always lies in `[1.0, m]`: equals `1.0` when all trials are perfectly
+/// correlated (`|ρᵢⱼ| = 1`) and approaches `m` when trials are mutually
+/// uncorrelated. Returns `None` when fewer than two series with at least two
+/// aligned observations are supplied.
+pub fn effective_num_trials(series: &[&[f64]]) -> Option<f64> {
+    let m = series.len();
+    if m < 2 {
+        return None;
+    }
+    let common_len = series.iter().map(|s| s.len()).min().unwrap_or(0);
+    if common_len < 2 {
+        return None;
+    }
+    let mut frob_sq = 0.0;
+    for i in 0..m {
+        frob_sq += 1.0; // diagonal ρ_ii = 1
+        for j in (i + 1)..m {
+            let rho = pearson_corr(&series[i][..common_len], &series[j][..common_len]);
+            frob_sq += 2.0 * rho * rho;
+        }
+    }
+    if !frob_sq.is_finite() || frob_sq <= 0.0 {
+        return None;
+    }
+    let mf = m as f64;
+    Some((mf * mf / frob_sq).clamp(1.0, mf))
+}
+
+/// Deflated Sharpe Ratio evaluated against a continuous effective trial count.
+pub fn deflated_sharpe_ratio_eff(
+    stats: &ReturnStats,
+    effective_trials: f64,
+    variance_of_trial_sr: f64,
+) -> f64 {
+    let sr_star = expected_max_sharpe_eff(variance_of_trial_sr, effective_trials);
+    probabilistic_sharpe_ratio(stats, sr_star)
 }
 
 /// Deflated Sharpe Ratio: the PSR evaluated against the *expected maximum*
@@ -212,8 +322,7 @@ pub fn deflated_sharpe_ratio(
     num_trials: usize,
     variance_of_trial_sr: f64,
 ) -> f64 {
-    let sr_star = expected_max_sharpe(variance_of_trial_sr, num_trials);
-    probabilistic_sharpe_ratio(stats, sr_star)
+    deflated_sharpe_ratio_eff(stats, num_trials as f64, variance_of_trial_sr)
 }
 
 /// Minimum Track Record Length: the number of observations required before the
@@ -750,5 +859,83 @@ mod tests {
         assert!(rep.psr >= 0.0 && rep.psr <= 1.0);
         assert!(rep.deflated_sharpe >= 0.0 && rep.deflated_sharpe <= 1.0);
         assert!(rep.haircut.haircut_pct >= 0.0);
+    }
+
+    #[test]
+    fn effective_trials_near_one_for_correlated_trials() {
+        let base: Vec<f64> = (0..256)
+            .map(|i| (i as f64 * 0.17).sin() + 0.5 * (i as f64 * 0.41).cos())
+            .collect();
+        let series_owned: Vec<Vec<f64>> = (0..10)
+            .map(|k| {
+                base.iter()
+                    .enumerate()
+                    .map(|(i, &v)| v + 0.01 * ((i + k * 37) as f64 * 0.73).sin())
+                    .collect()
+            })
+            .collect();
+        let refs: Vec<&[f64]> = series_owned.iter().map(Vec::as_slice).collect();
+        let neff = effective_num_trials(&refs).expect("effective_num_trials");
+        assert!(
+            neff >= 1.0 && neff < 1.05,
+            "10 near-identical trials should give N_eff close to 1, got {neff}"
+        );
+        let exact_refs: Vec<&[f64]> = (0..10).map(|_| base.as_slice()).collect();
+        let exact = effective_num_trials(&exact_refs).unwrap();
+        assert!((exact - 1.0).abs() < 1e-12, "identical trials: {exact}");
+    }
+
+    #[test]
+    fn effective_trials_near_raw_count_for_independent_signals() {
+        let mut state: u64 = 0x5EED_CAFE_1234_5678;
+        let mut next_uniform = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state as f64 / u64::MAX as f64) - 0.5
+        };
+        let series_owned: Vec<Vec<f64>> = (0..10)
+            .map(|_| (0..512).map(|_| next_uniform()).collect())
+            .collect();
+        let refs: Vec<&[f64]> = series_owned.iter().map(Vec::as_slice).collect();
+        let neff = effective_num_trials(&refs).expect("effective_num_trials");
+        assert!(
+            neff > 9.0 && neff <= 10.0,
+            "10 independent signals should give N_eff close to 10, got {neff}"
+        );
+    }
+
+    #[test]
+    fn effective_trials_two_orthogonal_blocks_is_two() {
+        let a: Vec<f64> = (0..128)
+            .map(|i| if i % 2 == 0 { 1.0 } else { -1.0 })
+            .collect();
+        let b: Vec<f64> = (0..128)
+            .map(|i| if (i / 2) % 2 == 0 { 1.0 } else { -1.0 })
+            .collect();
+        let mut refs: Vec<&[f64]> = Vec::new();
+        for _ in 0..5 {
+            refs.push(&a);
+        }
+        for _ in 0..5 {
+            refs.push(&b);
+        }
+        let neff = effective_num_trials(&refs).unwrap();
+        assert!((neff - 2.0).abs() < 1e-12, "two orthogonal blocks: {neff}");
+    }
+
+    #[test]
+    fn sketch_returns_and_expected_max_eff_bounds() {
+        let short = vec![0.1, 0.2, 0.3];
+        assert_eq!(sketch_returns(&short, RETURN_SKETCH_LEN), short);
+        let long: Vec<f64> = (0..1024).map(|i| i as f64).collect();
+        let sketched = sketch_returns(&long, RETURN_SKETCH_LEN);
+        assert_eq!(sketched.len(), RETURN_SKETCH_LEN);
+        assert!((sketched[0] - 1.5).abs() < 1e-12);
+        assert_eq!(expected_max_sharpe_eff(0.25, 1.0), 0.0);
+        assert_eq!(expected_max_sharpe_eff(0.25, 1.02), 0.0);
+        assert!(
+            (expected_max_sharpe_eff(0.25, 10.0) - expected_max_sharpe(0.25, 10)).abs() < 1e-12
+        );
     }
 }
