@@ -458,6 +458,28 @@ impl Ledger {
         &self.dir
     }
 
+    /// Return `true` if `id` is a safe session identifier (no separators, dots, or escapes).
+    pub fn is_valid_session_id(id: &str) -> bool {
+        valid_session_id(id)
+    }
+
+    /// Read a verified session's raw JSON Lines ledger strictly inside `self.dir`.
+    /// Read-only: refuses invalid ids, symlinks/paths escaping `self.dir`, and broken chains.
+    pub fn read_jsonl(&self, id: &str) -> Result<String, String> {
+        let candidate = self.path(id)?;
+        let canon_dir = std::fs::canonicalize(&self.dir)
+            .map_err(|e| format!("cannot access ledger dir '{}': {e}", self.dir.display()))?;
+        let canon_file = std::fs::canonicalize(&candidate)
+            .map_err(|e| format!("cannot open session '{id}': {e}"))?;
+        if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
+            return Err(format!("session '{id}' is outside the ledger directory"));
+        }
+        // Verify hash-chain integrity before serving raw lines.
+        let _ = self.load(id)?;
+        std::fs::read_to_string(&canon_file)
+            .map_err(|e| format!("cannot read ledger '{}': {e}", canon_file.display()))
+    }
+
     fn path(&self, id: &str) -> Result<PathBuf, String> {
         if !valid_session_id(id) {
             return Err(format!("'{id}' is not a session id"));

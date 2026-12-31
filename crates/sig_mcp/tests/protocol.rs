@@ -325,3 +325,208 @@ async fn lists_and_renders_prompts() {
         "nested placeholders were expanded: {literal_text}"
     );
 }
+
+async fn start_with_ledger(ledger_dir: std::path::PathBuf) -> Client {
+    let (server_io, client_io) = tokio::io::duplex(1 << 20);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    tokio::spawn(async move {
+        let svc = SigcMcp::with_ledger_dir(root, ledger_dir)
+            .serve(server_io)
+            .await
+            .unwrap();
+        let _ = svc.waiting().await;
+    });
+    let (r, w) = tokio::io::split(client_io);
+    let mut c = Client {
+        w,
+        r: BufReader::new(r),
+        next_id: 0,
+    };
+    let init = c
+        .request(
+            "initialize",
+            json!({
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "sig_mcp-test", "version": "0"}
+            }),
+        )
+        .await;
+    assert_eq!(init["result"]["serverInfo"]["name"], "sigc", "{init}");
+    assert!(
+        init["result"]["capabilities"]["resources"].is_object(),
+        "resources capability missing: {init}"
+    );
+    c.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        .await;
+    c
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_and_reads_resources_and_blocks_traversal() {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let base = std::env::temp_dir().join(format!("sigc-mcp-res-{nonce}"));
+    let ledger_dir = base.join("ledger");
+    std::fs::create_dir_all(&ledger_dir).unwrap();
+    // Place an unrelated file outside the ledger dir to verify traversal is blocked.
+    let secret_path = base.join("secret.jsonl");
+    std::fs::write(&secret_path, "{\"secret\":true}\n").unwrap();
+
+    let mut c = start_with_ledger(ledger_dir.clone()).await;
+
+    // Create one real session via start_session so its ledger exists.
+    let (err, text) = c
+        .call("start_session", json!({"name": "resource-test"}))
+        .await;
+    assert!(!err, "{text}");
+    let sid = serde_json::from_str::<Value>(&text).unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Unrelated non-session file inside ledger_dir must not be listed as a session.
+    std::fs::write(ledger_dir.join("notes.txt"), "ignore me").unwrap();
+
+    let list = c.request("resources/list", json!({})).await;
+    let resources = list["result"]["resources"]
+        .as_array()
+        .expect("resources array");
+    let uris: Vec<&str> = resources
+        .iter()
+        .map(|r| r["uri"].as_str().unwrap())
+        .collect();
+    assert!(uris.contains(&"sigc://reference/language"));
+    assert!(uris.contains(&"sigc://reference/operators"));
+    assert!(uris.contains(&"sigc://guide/agents"));
+    assert!(uris.contains(&"sigc://examples/volatility/low_volatility"));
+    assert!(uris.contains(&format!("sigc://sessions/{sid}").as_str()));
+    assert!(uris.contains(&format!("sigc://sessions/{sid}/report").as_str()));
+    assert!(!uris.iter().any(|u| u.contains("notes.txt")));
+    assert!(!uris.iter().any(|u| u.contains("secret")));
+
+    let templates = c.request("resources/templates/list", json!({})).await;
+    let tpl_uris: Vec<&str> = templates["result"]["resourceTemplates"]
+        .as_array()
+        .expect("resourceTemplates array")
+        .iter()
+        .map(|t| t["uriTemplate"].as_str().unwrap())
+        .collect();
+    assert!(tpl_uris.contains(&"sigc://examples/{category}/{name}"));
+    assert!(tpl_uris.contains(&"sigc://sessions/{session_id}"));
+    assert!(tpl_uris.contains(&"sigc://sessions/{session_id}/report"));
+
+    // Read parity: language_reference, get_example, session_report match tools.
+    let (_, tool_ref) = c.call("language_reference", json!({})).await;
+    let res_ref = c
+        .request(
+            "resources/read",
+            json!({"uri": "sigc://reference/language"}),
+        )
+        .await;
+    assert_eq!(
+        res_ref["result"]["contents"][0]["text"].as_str().unwrap(),
+        tool_ref
+    );
+
+    let res_ops = c
+        .request(
+            "resources/read",
+            json!({"uri": "sigc://reference/operators"}),
+        )
+        .await;
+    assert!(res_ops["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("rolling_mean"));
+
+    let res_guide = c
+        .request("resources/read", json!({"uri": "sigc://guide/agents"}))
+        .await;
+    assert!(res_guide["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("sigc"));
+
+    let (_, tool_ex) = c
+        .call("get_example", json!({"name": "low_volatility"}))
+        .await;
+    let res_ex = c
+        .request(
+            "resources/read",
+            json!({"uri": "sigc://examples/volatility/low_volatility"}),
+        )
+        .await;
+    assert_eq!(
+        res_ex["result"]["contents"][0]["text"].as_str().unwrap(),
+        tool_ex
+    );
+
+    let ledger_path = ledger_dir.join(format!("{sid}.jsonl"));
+    let before_bytes = std::fs::read(&ledger_path).unwrap();
+    let res_ledger = c
+        .request(
+            "resources/read",
+            json!({"uri": format!("sigc://sessions/{sid}")}),
+        )
+        .await;
+    let ledger_text = res_ledger["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(ledger_text.contains("session_started"));
+    assert_eq!(
+        std::fs::read(&ledger_path).unwrap(),
+        before_bytes,
+        "reading a session resource must not mutate the ledger"
+    );
+
+    let (_, tool_rep) = c.call("session_report", json!({"session_id": sid})).await;
+    let res_rep = c
+        .request(
+            "resources/read",
+            json!({"uri": format!("sigc://sessions/{sid}/report")}),
+        )
+        .await;
+    assert_eq!(
+        res_rep["result"]["contents"][0]["text"].as_str().unwrap(),
+        tool_rep
+    );
+
+    // Unknown and crafted traversal / absolute-path URIs must all error.
+    let abs_secret = secret_path.display().to_string();
+    let bad_uris = [
+        "sigc://sessions/..",
+        "sigc://sessions/../secret",
+        "sigc://sessions/../../etc/passwd",
+        "sigc://sessions//etc/passwd",
+        "sigc://sessions/foo%2f..%2fsecret",
+        "sigc://sessions/no_such_session",
+        "sigc://examples/no_cat/no_name",
+        "sigc://no_such/resource",
+    ];
+    for uri in bad_uris {
+        let resp = c.request("resources/read", json!({"uri": uri})).await;
+        assert!(
+            resp["error"].is_object(),
+            "expected error for '{uri}', got: {resp}"
+        );
+    }
+    let abs_uri = format!("sigc://sessions/{abs_secret}");
+    let abs_resp = c.request("resources/read", json!({"uri": abs_uri})).await;
+    assert!(
+        abs_resp["error"].is_object(),
+        "expected error for absolute-path URI '{abs_uri}', got: {abs_resp}"
+    );
+    let abs_report_uri = format!("sigc://sessions/{abs_secret}/report");
+    let abs_report_resp = c
+        .request("resources/read", json!({"uri": abs_report_uri}))
+        .await;
+    assert!(
+        abs_report_resp["error"].is_object(),
+        "expected error for absolute-path report URI '{abs_report_uri}', got: {abs_report_resp}"
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+}

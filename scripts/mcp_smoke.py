@@ -128,6 +128,16 @@ def main():
     check(set(os.listdir(LEDGER)) == {f"{sid}.jsonl", f"{sid}.lock"},
           "ledger and session lock written to --ledger-dir")
 
+    res_uris = [r["uri"] for r in s.request("resources/list", {})["result"]["resources"]]
+    check("sigc://reference/language" in res_uris and f"sigc://sessions/{sid}" in res_uris,
+          f"resources/list -> {len(res_uris)} resources")
+    res_ref = s.request("resources/read", {"uri": "sigc://reference/language"})["result"]["contents"][0]["text"]
+    check("Language Reference" in res_ref, "resources/read sigc://reference/language")
+    res_rep = s.request("resources/read", {"uri": f"sigc://sessions/{sid}/report"})["result"]["contents"][0]["text"]
+    check(json.loads(res_rep)["trials"] == 2, f"resources/read sigc://sessions/{sid}/report")
+    res_bad = s.request("resources/read", {"uri": "sigc://sessions/../secret"})
+    check("error" in res_bad, "resources/read rejects traversal URI")
+
     s.close()
     shutil.rmtree(LEDGER, ignore_errors=True)
     print("MCP smoke test passed")

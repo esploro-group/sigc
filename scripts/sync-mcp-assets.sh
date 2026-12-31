@@ -15,6 +15,7 @@ mkdir -p "$dst/strategies"
 cp docs/reference/operators-table.md "$dst/operators-table.md"
 cp docs/language-reference.md        "$dst/language-reference.md"
 cp docs/examples/data/sample_prices.csv "$dst/sample_prices.csv"
+cp llms.txt                          "$dst/llms.txt"
 
 for f in strategies/*/*.sig; do
   mkdir -p "$dst/$(dirname "$f")"

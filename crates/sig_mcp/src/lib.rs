@@ -22,6 +22,7 @@ pub mod core;
 mod library_index;
 mod prompts;
 pub mod reference;
+mod resources;
 pub mod session;
 
 use std::path::PathBuf;
@@ -31,7 +32,9 @@ use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{
         CallToolResult, ContentBlock, GetPromptRequestParams, GetPromptResponse, Implementation,
-        ListPromptsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+        ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult,
+        PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
+        ServerCapabilities, ServerConfig,
     },
     schemars,
     service::RequestContext,
@@ -470,6 +473,7 @@ impl ServerHandler for SigcMcp {
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_prompts()
+                .enable_resources()
                 .build(),
         )
         .with_server_info(
@@ -494,6 +498,38 @@ impl ServerHandler for SigcMcp {
         _context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, McpError> {
         prompts::get(&request).map(Into::into)
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, McpError> {
+        let ledger = self.ledger.clone();
+        off_runtime(move || resources::list(&ledger))
+            .await
+            .map_err(|e| McpError::internal_error(e, None))?
+    }
+
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, McpError> {
+        Ok(resources::list_templates())
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, McpError> {
+        let ledger = self.ledger.clone();
+        let uri = request.uri;
+        off_runtime(move || resources::read(&ledger, &uri))
+            .await
+            .map_err(|e| McpError::internal_error(e, None))?
+            .map(Into::into)
     }
 }
 

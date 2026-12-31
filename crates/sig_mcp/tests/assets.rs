@@ -29,6 +29,7 @@ fn assets_match_repo() {
     same("operators-table.md", "docs/reference/operators-table.md");
     same("language-reference.md", "docs/language-reference.md");
     same("sample_prices.csv", "docs/examples/data/sample_prices.csv");
+    same("llms.txt", "llms.txt");
 
     let strategies = repo().join("strategies");
     if !strategies.exists() {
