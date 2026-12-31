@@ -303,4 +303,25 @@ async fn lists_and_renders_prompts() {
         .request("prompts/get", json!({ "name": "no_such_prompt" }))
         .await;
     assert!(unknown["error"].is_object(), "expected error: {unknown}");
+
+    // Single-pass substitution must not expand placeholder tokens inside user input.
+    let literal = c
+        .request(
+            "prompts/get",
+            json!({
+                "name": "research_strategy",
+                "arguments": {
+                    "idea": "compare {dataset} against {holdout_start}",
+                    "holdout_start": "2024-04-01"
+                }
+            }),
+        )
+        .await;
+    let literal_text = literal["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .expect("literal prompt text");
+    assert!(
+        literal_text.contains("compare {dataset} against {holdout_start}"),
+        "nested placeholders were expanded: {literal_text}"
+    );
 }
