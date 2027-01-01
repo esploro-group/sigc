@@ -119,14 +119,16 @@ def main():
     check(not err and ids == [sid], f"list_sessions -> {ids}")
     err, text = s.call("session_report", {"session_id": sid})
     rep = json.loads(text)
-    check(not err and rep["trials"] == 2 and rep["holdout_state"] == "sealed",
-          f"session_report: {rep['trials']} trials, DSR {rep['best_trial']['deflated_sharpe_ratio']:.2f}")
+    check(not err and rep["trials"] == 2 and rep["holdout_state"] == "sealed"
+          and rep["pbo"]["probability"] is not None and rep["pbo"]["trials_used"] == 2,
+          f"session_report: {rep['trials']} trials, DSR {rep['best_trial']['deflated_sharpe_ratio']:.2f}, "
+          f"PBO {rep['pbo']['probability']:.2f}")
     err, text = s.call("unseal_holdout", {"session_id": sid, "source": src})
     check(not err and json.loads(text)["record"]["result"]["periods"] > 0, "unseal_holdout")
     err, text = s.call("unseal_holdout", {"session_id": sid, "source": src})
     check(err and "only once" in text, "unseal_holdout refuses a second time")
-    check(set(os.listdir(LEDGER)) == {f"{sid}.jsonl", f"{sid}.lock"},
-          "ledger and session lock written to --ledger-dir")
+    check(set(os.listdir(LEDGER)) == {f"{sid}.jsonl", f"{sid}.returns.jsonl", f"{sid}.lock"},
+          "ledger, returns sidecar, and session lock written to --ledger-dir")
 
     res_uris = [r["uri"] for r in s.request("resources/list", {})["result"]["resources"]]
     check("sigc://reference/language" in res_uris and f"sigc://sessions/{sid}" in res_uris,
