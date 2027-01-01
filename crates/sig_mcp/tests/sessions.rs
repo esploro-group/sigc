@@ -800,4 +800,283 @@ fn session_report_falls_back_to_raw_when_ledger_lacks_sketches() {
     assert!(report
         .deflated_trial_count_reason
         .contains("return sketches"));
+    assert!(report.pbo.probability.is_some());
+    assert_eq!(report.pbo.trials_used, 2);
+}
+
+#[test]
+fn session_report_pbo_low_for_dominant_strategy() {
+    let l = ledger("pbo_dominant");
+    let ws = Workspace::new(repo());
+    let id = l.start(None, None, None, None).unwrap().session_id;
+
+    for _ in 0..5 {
+        l.backtest(
+            &id,
+            &ws,
+            &strategy("  emit ret(prices, 5)", None),
+            Dataset::Sample,
+            1,
+        )
+        .unwrap();
+    }
+
+    // Replace the sidecar with deterministic series where trial 1 strongly
+    // dominates in every split and trials 2..=5 are zero-mean oscillations.
+    let report_before = l.report(&id).unwrap();
+    let sidecar_path = l.dir().join(format!("{id}.returns.jsonl"));
+    let orig_lines: Vec<serde_json::Value> = std::fs::read_to_string(&sidecar_path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let t_len = orig_lines[0]["returns"].as_array().unwrap().len();
+    let mut rebuilt = String::new();
+    for (idx, mut rec) in orig_lines.into_iter().enumerate() {
+        let series: Vec<f64> = (0..t_len)
+            .map(|t| {
+                let wave = ((t as f64 * (idx as f64 + 1.3)).sin()) * 0.01;
+                if idx == 0 {
+                    0.02 + wave * 0.25
+                } else {
+                    wave
+                }
+            })
+            .collect();
+        rec["returns"] = serde_json::json!(series);
+        rebuilt.push_str(&serde_json::to_string(&rec).unwrap());
+        rebuilt.push('\n');
+    }
+    std::fs::write(&sidecar_path, rebuilt).unwrap();
+
+    let report = l.report(&id).unwrap();
+    assert_eq!(report.trials, report_before.trials);
+    assert_eq!(report.pbo.trials_used, 5);
+    assert_eq!(report.pbo.splits_used, 10);
+    assert_eq!(report.pbo.combinations, 252);
+    assert_eq!(report.pbo.periods_used, t_len);
+    assert!(report.pbo.unavailable_reason.is_none());
+    let p = report.pbo.probability.unwrap();
+    assert!(p < 0.05, "dominant strategy should have low PBO, got {p}");
+
+    // Sidecar must never show up as a skipped/corrupt session in Ledger::list().
+    let listed = l.list().unwrap();
+    assert!(
+        listed.skipped.is_empty(),
+        "sidecar leaked into skipped: {:?}",
+        listed.skipped
+    );
+    assert_eq!(listed.sessions.len(), 1);
+}
+
+#[test]
+fn session_report_pbo_near_half_for_pure_noise() {
+    let l = ledger("pbo_noise");
+    let ws = Workspace::new(repo());
+    let id = l.start(None, None, None, None).unwrap().session_id;
+
+    for _ in 0..6 {
+        l.backtest(
+            &id,
+            &ws,
+            &strategy("  emit ret(prices, 5)", None),
+            Dataset::Sample,
+            1,
+        )
+        .unwrap();
+    }
+
+    // Deterministic Box-Muller pseudo-Gaussian noise (same style as rigor.rs).
+    let sidecar_path = l.dir().join(format!("{id}.returns.jsonl"));
+    let orig_lines: Vec<serde_json::Value> = std::fs::read_to_string(&sidecar_path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let t_len = orig_lines[0]["returns"].as_array().unwrap().len();
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next_u = || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((seed >> 11) as f64 / (1u64 << 53) as f64).max(1e-12)
+    };
+    let mut rebuilt = String::new();
+    for mut rec in orig_lines {
+        let series: Vec<f64> = (0..t_len)
+            .map(|_| {
+                let u1 = next_u();
+                let u2 = next_u();
+                (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos() * 0.01
+            })
+            .collect();
+        rec["returns"] = serde_json::json!(series);
+        rebuilt.push_str(&serde_json::to_string(&rec).unwrap());
+        rebuilt.push('\n');
+    }
+    std::fs::write(&sidecar_path, rebuilt).unwrap();
+
+    let report = l.report(&id).unwrap();
+    let p = report.pbo.probability.unwrap();
+    assert!(
+        (0.2..=0.8).contains(&p),
+        "pure-noise trials should yield PBO near 0.5, got {p}"
+    );
+}
+
+#[test]
+fn session_report_pbo_unavailable_for_legacy_ledger_without_sidecar() {
+    let l = ledger("pbo_legacy_no_sidecar");
+    let ws = Workspace::new(repo());
+    let id = l.start(None, None, None, None).unwrap().session_id;
+
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit ret(prices, 5)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit -ret(prices, 3)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+
+    let sidecar_path = l.dir().join(format!("{id}.returns.jsonl"));
+    assert!(sidecar_path.is_file());
+    std::fs::remove_file(&sidecar_path).unwrap();
+
+    let report = l.report(&id).unwrap();
+    assert_eq!(report.trials, 2);
+    assert!(report.pbo.probability.is_none());
+    assert!(report
+        .pbo
+        .unavailable_reason
+        .as_deref()
+        .is_some_and(|r| r.contains("returns.jsonl")));
+}
+
+#[test]
+fn session_report_pbo_unavailable_when_trials_not_comparable() {
+    let l = ledger("pbo_incomparable");
+    let ws = Workspace::new(repo());
+    let id = l.start(None, None, None, None).unwrap().session_id;
+
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit ret(prices, 5)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+    // Single trial cannot form a CSCV matrix.
+    let one = l.report(&id).unwrap();
+    assert!(one.pbo.probability.is_none());
+    assert!(one
+        .pbo
+        .unavailable_reason
+        .as_deref()
+        .is_some_and(|r| r.contains("fewer than two")));
+
+    // Second trial on a different dataset hash should not be grouped with Sample.
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit ret(prices, 5)", None),
+        Dataset::Synthetic,
+        1,
+    )
+    .unwrap();
+    let two = l.report(&id).unwrap();
+    assert_eq!(two.trials, 2);
+    assert!(two.pbo.probability.is_none());
+    assert!(two
+        .pbo
+        .unavailable_reason
+        .as_deref()
+        .is_some_and(|r| r.contains("comparable")));
+}
+
+#[test]
+fn session_report_survives_corrupt_sidecar_line() {
+    let l = ledger("pbo_corrupt_sidecar");
+    let ws = Workspace::new(repo());
+    let id = l
+        .start(Some("corrupt-sidecar".to_string()), None, None, None)
+        .unwrap()
+        .session_id;
+
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit ret(prices, 5)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit ret(prices, 10)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+
+    let clean_report = l.report(&id).unwrap();
+    let clean_dsr = clean_report
+        .best_trial
+        .as_ref()
+        .unwrap()
+        .deflated_sharpe_ratio;
+    assert!(clean_report.pbo.probability.is_some());
+
+    // Simulate a process crash mid-append on trial 3: report and PBO stay healthy.
+    let sidecar = l.dir().join(format!("{id}.returns.jsonl"));
+    let original = std::fs::read_to_string(&sidecar).unwrap();
+    std::fs::write(&sidecar, format!("{original}{{\"trial\":3,\"ret")).unwrap();
+    let trailing_report = l.report(&id).unwrap();
+    assert_eq!(
+        trailing_report
+            .best_trial
+            .as_ref()
+            .unwrap()
+            .deflated_sharpe_ratio,
+        clean_dsr
+    );
+    assert!(trailing_report.pbo.probability.is_some());
+
+    // Simulate a cut-off line replacing trial 2's record: report still succeeds,
+    // DSR is unchanged, and the unavailable reason names the bad line.
+    let first_line = original.lines().next().unwrap();
+    std::fs::write(
+        &sidecar,
+        format!("{first_line}\n{{\"trial\":2,\"returns\":[0.0"),
+    )
+    .unwrap();
+    let damaged_report = l.report(&id).unwrap();
+    assert_eq!(
+        damaged_report
+            .best_trial
+            .as_ref()
+            .unwrap()
+            .deflated_sharpe_ratio,
+        clean_dsr
+    );
+    assert!(damaged_report.pbo.probability.is_none());
+    let reason = damaged_report
+        .pbo
+        .unavailable_reason
+        .as_deref()
+        .expect("expected unavailable_reason mentioning bad sidecar line");
+    assert!(
+        reason.contains("sidecar line 2"),
+        "expected reason to name sidecar line 2, got: {reason}"
+    );
 }

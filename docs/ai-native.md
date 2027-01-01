@@ -186,6 +186,18 @@ Assumptions and limits:
 - Sharpe variance `V` is still taken across all recorded trials rather than cluster representatives.
 - Older ledgers without `return_sketch` fall back to the raw trial count (`"raw"`).
 
+Each trial also appends its date-aligned per-period return series to a sidecar file
+(`<session_id>.returns.jsonl`) beside the ledger so the main ledger stays compact.
+`session_report` groups comparable trials by `(provenance.data.blake3, start_date, end_date)`,
+aligns dated returns on their common dates, picks the largest group, and computes Combinatorially
+Symmetric Cross-Validation Probability of Backtest Overfitting (`pbo_cscv`) with the largest even
+split count in `[10, 8, 6, 4, 2]` giving at least two observations per split. `session_report.pbo`
+reports `probability`, `trials_used`, `splits_used`, `combinations`, `periods_used`, and
+`unavailable_reason` (populated for fewer than two comparable trials, legacy ledgers without the
+sidecar, or too few aligned observations). Malformed or truncated sidecar lines are skipped so
+`session_report` (including DSR and holdout state) still succeeds, and the affected trial is
+treated as not comparable with the bad line number(s) noted in `unavailable_reason`.
+
 The broader research question remains [#14](https://github.com/esploro-group/sigc/issues/14).
 
 ### The sealed holdout
