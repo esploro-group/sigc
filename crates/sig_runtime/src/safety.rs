@@ -231,7 +231,21 @@ impl PositionLimitEnforcer {
             .insert(asset.to_string(), value);
     }
 
-    /// Check if a proposed trade would violate limits
+    /// Current recorded position value in `asset` (0.0 when none is held)
+    pub fn position(&self, asset: &str) -> f64 {
+        self.current_positions
+            .read()
+            .unwrap()
+            .get(asset)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    /// Check whether holding `proposed_value` in `asset` would violate limits.
+    ///
+    /// `proposed_value` is the signed position value after the trade, not the
+    /// size of the trade itself: it replaces the asset's current position in
+    /// the exposure sums.
     pub fn check_trade(
         &self,
         asset: &str,
@@ -521,6 +535,13 @@ impl OrderValidator {
     }
 }
 
+/// True when moving from `current` to `resulting` only shrinks the position
+/// toward zero: no growth in size and no change of sign.
+fn reduces_toward_zero(current: f64, resulting: f64) -> bool {
+    let same_side_or_flat = resulting == 0.0 || resulting.signum() == current.signum();
+    current != 0.0 && same_side_or_flat && resulting.abs() <= current.abs()
+}
+
 /// Rate limiter using token bucket algorithm
 pub struct RateLimiter {
     name: String,
@@ -665,8 +686,21 @@ impl SafetyManager {
             OrderSide::Sell => -order_value,
         };
 
-        self.position_enforcer
-            .check_trade(&order.symbol, signed_value, portfolio_value)?;
+        // `check_trade` takes the resulting position, so add the order to
+        // what is already held; passing the order alone would drop the
+        // existing position from every limit.
+        let current_value = self.position_enforcer.position(&order.symbol);
+        let resulting_value = current_value + signed_value;
+
+        // A trade that only moves the position toward zero always passes the
+        // position and exposure limits, even if the position stays over a
+        // limit: blocking it would stop a desk from cutting risk. A trade
+        // that flips the sign is a close plus a new opening, and the opening
+        // leg (the resulting position) is checked as usual.
+        if !reduces_toward_zero(current_value, resulting_value) {
+            self.position_enforcer
+                .check_trade(&order.symbol, resulting_value, portfolio_value)?;
+        }
 
         Ok(())
     }
@@ -702,8 +736,19 @@ pub struct SafetyStatus {
 mod tests {
     use super::*;
 
+    /// The kill switch is process-wide; tests that switch it on, or that
+    /// need it off, hold this so they do not race each other.
+    static KILL_SWITCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn kill_switch_guard() -> std::sync::MutexGuard<'static, ()> {
+        KILL_SWITCH_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn test_kill_switch() {
+        let _guard = kill_switch_guard();
         deactivate_kill_switch();
         assert!(!is_kill_switch_active());
 
@@ -769,6 +814,7 @@ mod tests {
 
     #[test]
     fn test_position_limits_max_value() {
+        let _guard = kill_switch_guard();
         let limits = PositionLimits {
             max_position_value: 100_000.0,
             ..Default::default()
@@ -786,6 +832,7 @@ mod tests {
 
     #[test]
     fn test_position_limits_max_pct() {
+        let _guard = kill_switch_guard();
         let limits = PositionLimits {
             max_position_pct: 0.05, // 5%
             ..Default::default()
@@ -803,6 +850,7 @@ mod tests {
 
     #[test]
     fn test_order_validation() {
+        let _guard = kill_switch_guard();
         let rules = OrderValidationRules {
             max_order_value: 100_000.0,
             min_order_value: 100.0,
@@ -834,6 +882,7 @@ mod tests {
 
     #[test]
     fn test_blocked_symbols() {
+        let _guard = kill_switch_guard();
         let rules = OrderValidationRules {
             blocked_symbols: vec!["BLOCKED".to_string()],
             ..Default::default()
@@ -872,6 +921,7 @@ mod tests {
 
     #[test]
     fn test_safety_manager() {
+        let _guard = kill_switch_guard();
         let manager =
             SafetyManager::new(PositionLimits::default(), OrderValidationRules::default());
 
@@ -894,8 +944,133 @@ mod tests {
         deactivate_kill_switch();
     }
 
+    fn limit_order(side: OrderSide, quantity: f64) -> Order {
+        Order {
+            symbol: "AAPL".to_string(),
+            side,
+            quantity,
+            price: Some(1_000.0),
+            order_type: OrderType::Limit,
+        }
+    }
+
+    fn manager_holding_aapl(value: f64) -> SafetyManager {
+        let limits = PositionLimits {
+            max_position_pct: 0.10,
+            ..Default::default()
+        };
+        let manager = SafetyManager::new(limits, OrderValidationRules::default());
+        manager.order_validator.set_reference_price("AAPL", 1_000.0);
+        manager.position_enforcer.update_position("AAPL", value);
+        manager
+    }
+
+    #[test]
+    fn pre_trade_check_counts_the_position_already_held() {
+        let _guard = kill_switch_guard();
+        // 90k held + 50k buy = 140k, 14% of 1M, over the 10% limit. The
+        // order alone (5%) is under it, so this must not be what is checked.
+        let manager = manager_holding_aapl(90_000.0);
+        deactivate_kill_switch();
+        let err = manager
+            .pre_trade_check(&limit_order(OrderSide::Buy, 50.0), 1_000_000.0)
+            .unwrap_err();
+        assert!(err.to_string().contains("exceeds limit"), "{err}");
+    }
+
+    #[test]
+    fn pre_trade_check_allows_reducing_an_existing_position() {
+        let _guard = kill_switch_guard();
+        // 90k held - 50k sell = 40k, 4% of 1M.
+        let manager = manager_holding_aapl(90_000.0);
+        deactivate_kill_switch();
+        assert!(manager
+            .pre_trade_check(&limit_order(OrderSide::Sell, 50.0), 1_000_000.0)
+            .is_ok());
+    }
+
+    #[test]
+    fn pre_trade_check_allows_a_reduction_that_stays_over_the_limit() {
+        let _guard = kill_switch_guard();
+        // 150k held (15%, over the 10% limit) - 20k sell = 130k (13%): still
+        // over, but it cuts risk and must not be blocked.
+        let manager = manager_holding_aapl(150_000.0);
+        deactivate_kill_switch();
+        assert!(manager
+            .pre_trade_check(&limit_order(OrderSide::Sell, 20.0), 1_000_000.0)
+            .is_ok());
+        // The same holds for a short being bought back.
+        let manager = manager_holding_aapl(-150_000.0);
+        assert!(manager
+            .pre_trade_check(&limit_order(OrderSide::Buy, 20.0), 1_000_000.0)
+            .is_ok());
+    }
+
+    #[test]
+    fn pre_trade_check_still_validates_a_reducing_order() {
+        let _guard = kill_switch_guard();
+        let manager = manager_holding_aapl(150_000.0);
+        deactivate_kill_switch();
+        // Over the default 500k max order value: order validation still applies.
+        assert!(manager
+            .pre_trade_check(&limit_order(OrderSide::Sell, 600.0), 1_000_000.0)
+            .is_err());
+        activate_kill_switch();
+        let result = manager.pre_trade_check(&limit_order(OrderSide::Sell, 20.0), 1_000_000.0);
+        deactivate_kill_switch();
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn pre_trade_check_checks_the_opening_leg_of_a_flip() {
+        let _guard = kill_switch_guard();
+        // Long 90k, sell 250k: closes the long and opens 160k short (16%).
+        let manager = manager_holding_aapl(90_000.0);
+        deactivate_kill_switch();
+        let err = manager
+            .pre_trade_check(&limit_order(OrderSide::Sell, 250.0), 1_000_000.0)
+            .unwrap_err();
+        assert!(err.to_string().contains("exceeds limit"), "{err}");
+        // Long 90k, sell 150k: opens 60k short (6%), within the limit.
+        assert!(manager
+            .pre_trade_check(&limit_order(OrderSide::Sell, 150.0), 1_000_000.0)
+            .is_ok());
+    }
+
+    #[test]
+    fn reduces_toward_zero_cases() {
+        assert!(reduces_toward_zero(100.0, 40.0));
+        assert!(reduces_toward_zero(100.0, 0.0));
+        assert!(reduces_toward_zero(-100.0, -40.0));
+        assert!(!reduces_toward_zero(100.0, 140.0));
+        assert!(!reduces_toward_zero(100.0, -40.0));
+        assert!(!reduces_toward_zero(0.0, 0.0));
+        assert!(!reduces_toward_zero(0.0, 10.0));
+        assert!(!reduces_toward_zero(100.0, f64::NAN));
+    }
+
+    #[test]
+    fn pre_trade_check_counts_held_position_in_gross_exposure() {
+        let _guard = kill_switch_guard();
+        let limits = PositionLimits {
+            max_position_pct: 1.0,
+            max_gross_exposure: 0.5,
+            ..Default::default()
+        };
+        let manager = SafetyManager::new(limits, OrderValidationRules::default());
+        manager.position_enforcer.update_position("AAPL", 300_000.0);
+        manager.position_enforcer.update_position("MSFT", 100_000.0);
+        deactivate_kill_switch();
+        // AAPL 300k + 200k = 500k, plus MSFT 100k: gross 60% > 50%.
+        let err = manager
+            .pre_trade_check(&limit_order(OrderSide::Buy, 200.0), 1_000_000.0)
+            .unwrap_err();
+        assert!(err.to_string().contains("Gross exposure"), "{err}");
+    }
+
     #[test]
     fn test_safety_status() {
+        let _guard = kill_switch_guard();
         let mut manager =
             SafetyManager::new(PositionLimits::default(), OrderValidationRules::default());
 
