@@ -111,6 +111,7 @@ def probe(mode, use_session):
                     n,
                     best,
                     report["best_trial"]["deflated_sharpe_ratio"],
+                    report["best_trial"]["deflated_sharpe_ratio_raw"],
                     data[-1]["result"]["sharpe_ratio"],
                 )
                 snapshot = path.read_bytes()
@@ -120,7 +121,10 @@ def probe(mode, use_session):
                 )
                 publish(destination / "terminal.sqlite", snapshot, record)
                 (destination / f"{mode}.jsonl").write_bytes(snapshot)
-                return scores, report["best_trial"]["deflated_sharpe_ratio"]
+                return scores, {
+                    "effective": report["best_trial"]["deflated_sharpe_ratio"],
+                    "raw": report["best_trial"]["deflated_sharpe_ratio_raw"],
+                }
             finally:
                 p.stdin.close()
 
@@ -131,9 +135,11 @@ if __name__ == "__main__":
         session, adjusted = probe(mode, True)
         if baseline != session:
             raise ValueError("training results differ across conditions")
-        if not (0 <= adjusted <= naive <= 1):
+        if not (0 <= adjusted["raw"] <= adjusted["effective"] <= naive <= 1):
             raise ValueError("unexpected deflation on fixed fixture")
-        if mode == "null" and not adjusted < naive:
+        if mode == "null" and not (
+            adjusted["raw"] < naive and adjusted["effective"] < naive
+        ):
             raise ValueError("null fixture did not demonstrate deflation")
         from score import score
 
@@ -142,7 +148,11 @@ if __name__ == "__main__":
             for line in (Path(sys.argv[2]) / f"{mode}.jsonl").read_text().splitlines()
         ]
         replay = score(events)
-        if "unscored" in replay or not math.isclose(
-            replay["selected_dsr"], adjusted, abs_tol=1e-6
+        if (
+            "unscored" in replay
+            or not math.isclose(replay["selected_dsr"], adjusted["raw"], abs_tol=1e-6)
+            or not math.isclose(
+                replay["selected_dsr_effective"], adjusted["effective"], abs_tol=1e-6
+            )
         ):
             raise ValueError(f"ledger disagrees with native session: {replay}")

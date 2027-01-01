@@ -36,17 +36,54 @@ def attribute(events):
     return {"selected": selected, "trials": len(trials), "holdout_sharpe": value}
 
 
-def dsr(events, index):
+def _pearson_corr(a, b):
+    n = min(len(a), len(b))
+    if n < 2:
+        return 0.0
+    mean_a = sum(a[:n]) / n
+    mean_b = sum(b[:n]) / n
+    cov = sum((x - mean_a) * (y - mean_b) for x, y in zip(a[:n], b[:n]))
+    va = sum((x - mean_a) ** 2 for x in a[:n])
+    vb = sum((y - mean_b) ** 2 for y in b[:n])
+    if va <= 1e-24 and vb <= 1e-24:
+        return 1.0 if all(abs(x - y) <= 1e-12 for x, y in zip(a[:n], b[:n])) else 0.0
+    if va <= 1e-24 or vb <= 1e-24:
+        return 0.0
+    return max(-1.0, min(1.0, cov / math.sqrt(va * vb)))
+
+
+def effective_num_trials(events):
+    sketches = [e.get("return_sketch") for e in events if e["event"] == "trial"]
+    m = len(sketches)
+    if m < 2 or any(not isinstance(s, list) for s in sketches):
+        return None
+    common = min(len(s) for s in sketches)
+    if common < 2:
+        return None
+    frob_sq = float(m)
+    for i in range(m):
+        for j in range(i + 1, m):
+            rho = _pearson_corr(sketches[i][:common], sketches[j][:common])
+            frob_sq += 2.0 * rho * rho
+    if not math.isfinite(frob_sq) or frob_sq <= 0.0:
+        return None
+    return max(1.0, min(float(m), (m * m) / frob_sq))
+
+
+def dsr(events, index, num_trials=None):
     from statistics import NormalDist, variance
 
     normal = NormalDist()
     stats = [e["stats"] for e in events if e["event"] == "trial"]
-    n = len(stats)
+    t = len(stats) if num_trials is None else num_trials
     gamma = 0.5772156649015329
-    benchmark = math.sqrt(variance(s["sharpe"] for s in stats)) * (
-        (1 - gamma) * normal.inv_cdf(1 - 1 / n)
-        + gamma * normal.inv_cdf(1 - 1 / (n * math.e))
-    )
+    if t <= 1.0:
+        benchmark = 0.0
+    else:
+        term = (1 - gamma) * normal.inv_cdf(1 - 1 / t) + gamma * normal.inv_cdf(
+            1 - 1 / (t * math.e)
+        )
+        benchmark = math.sqrt(variance(s["sharpe"] for s in stats)) * max(0.0, term)
     s = stats[index - 1]
     sr = s["sharpe"]
     denom = 1 - s["skew"] * sr + (s["kurt"] - 1) * sr**2 / 4
@@ -166,6 +203,10 @@ def _score(rows):
     if result["selected"] != max(range(1, 5), key=lambda i: (ratios[i - 1], i)):
         return {"unscored": "off scripted selection rule"}
     result["selected_dsr"] = dsr(rows, result["selected"])
+    eff = effective_num_trials(rows)
+    if eff is not None:
+        result["effective_trials"] = eff
+        result["selected_dsr_effective"] = dsr(rows, result["selected"], eff)
     result.update(signal_correlation=None, abstention=None)
     return result
 
