@@ -194,7 +194,9 @@ Symmetric Cross-Validation Probability of Backtest Overfitting (`pbo_cscv`) with
 split count in `[10, 8, 6, 4, 2]` giving at least two observations per split. `session_report.pbo`
 reports `probability`, `trials_used`, `splits_used`, `combinations`, `periods_used`, and
 `unavailable_reason` (populated for fewer than two comparable trials, legacy ledgers without the
-sidecar, or too few aligned observations).
+sidecar, or too few aligned observations). Malformed or truncated sidecar lines are skipped so
+`session_report` (including DSR and holdout state) still succeeds, and the affected trial is
+treated as not comparable with the bad line number(s) noted in `unavailable_reason`.
 
 The broader research question remains [#14](https://github.com/esploro-group/sigc/issues/14).
 

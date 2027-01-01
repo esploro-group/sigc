@@ -1002,3 +1002,81 @@ fn session_report_pbo_unavailable_when_trials_not_comparable() {
         .as_deref()
         .is_some_and(|r| r.contains("comparable")));
 }
+
+#[test]
+fn session_report_survives_corrupt_sidecar_line() {
+    let l = ledger("pbo_corrupt_sidecar");
+    let ws = Workspace::new(repo());
+    let id = l
+        .start(Some("corrupt-sidecar".to_string()), None, None, None)
+        .unwrap()
+        .session_id;
+
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit ret(prices, 5)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit ret(prices, 10)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+
+    let clean_report = l.report(&id).unwrap();
+    let clean_dsr = clean_report
+        .best_trial
+        .as_ref()
+        .unwrap()
+        .deflated_sharpe_ratio;
+    assert!(clean_report.pbo.probability.is_some());
+
+    // Simulate a process crash mid-append on trial 3: report and PBO stay healthy.
+    let sidecar = l.dir().join(format!("{id}.returns.jsonl"));
+    let original = std::fs::read_to_string(&sidecar).unwrap();
+    std::fs::write(&sidecar, format!("{original}{{\"trial\":3,\"ret")).unwrap();
+    let trailing_report = l.report(&id).unwrap();
+    assert_eq!(
+        trailing_report
+            .best_trial
+            .as_ref()
+            .unwrap()
+            .deflated_sharpe_ratio,
+        clean_dsr
+    );
+    assert!(trailing_report.pbo.probability.is_some());
+
+    // Simulate a cut-off line replacing trial 2's record: report still succeeds,
+    // DSR is unchanged, and the unavailable reason names the bad line.
+    let first_line = original.lines().next().unwrap();
+    std::fs::write(
+        &sidecar,
+        format!("{first_line}\n{{\"trial\":2,\"returns\":[0.0"),
+    )
+    .unwrap();
+    let damaged_report = l.report(&id).unwrap();
+    assert_eq!(
+        damaged_report
+            .best_trial
+            .as_ref()
+            .unwrap()
+            .deflated_sharpe_ratio,
+        clean_dsr
+    );
+    assert!(damaged_report.pbo.probability.is_none());
+    let reason = damaged_report
+        .pbo
+        .unavailable_reason
+        .as_deref()
+        .expect("expected unavailable_reason mentioning bad sidecar line");
+    assert!(
+        reason.contains("sidecar line 2"),
+        "expected reason to name sidecar line 2, got: {reason}"
+    );
+}

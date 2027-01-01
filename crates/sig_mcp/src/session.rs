@@ -545,19 +545,54 @@ fn choose_pbo_splits(t_len: usize) -> Option<usize> {
     [10, 8, 6, 4, 2].into_iter().find(|&s| t_len >= s * 2)
 }
 
+fn unreadable_sidecar_note(bad_lines: &[usize]) -> Option<String> {
+    match bad_lines {
+        [] => None,
+        [line] => Some(format!(
+            "1 trial's returns could not be read (sidecar line {line})"
+        )),
+        lines => {
+            let joined = lines
+                .iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Some(format!(
+                "{} trials' returns could not be read (sidecar lines {joined})",
+                lines.len()
+            ))
+        }
+    }
+}
+
+fn with_bad_lines(reason: impl Into<String>, bad_lines: &[usize]) -> String {
+    let base = reason.into();
+    match unreadable_sidecar_note(bad_lines) {
+        Some(note) => format!("{base}; {note}"),
+        None => base,
+    }
+}
+
 fn compute_session_pbo(
     trials: &[TrialRecord],
     returns_map: &std::collections::BTreeMap<usize, TrialReturnsRecord>,
+    bad_lines: &[usize],
 ) -> PboSummary {
     if trials.len() < 2 {
-        return PboSummary::unavailable(trials.len(), "fewer than two trials recorded");
+        return PboSummary::unavailable(
+            trials.len(),
+            with_bad_lines("fewer than two trials recorded", bad_lines),
+        );
     }
     if returns_map.is_empty() {
-        return PboSummary::unavailable(
-            0,
+        let msg = if let Some(note) = unreadable_sidecar_note(bad_lines) {
+            format!("no readable per-period return series in the sidecar; {note}")
+        } else {
             "ledger has no per-period return sidecar (<session_id>.returns.jsonl); \
-             PBO is unavailable for legacy ledgers",
-        );
+             PBO is unavailable for legacy ledgers"
+                .to_string()
+        };
+        return PboSummary::unavailable(0, msg);
     }
 
     type GroupKey<'a> = (&'a str, &'a str, &'a str);
@@ -591,7 +626,10 @@ fn compute_session_pbo(
     if matched_trials < 2 {
         return PboSummary::unavailable(
             matched_trials,
-            "fewer than two trials have finite per-period return series in the sidecar",
+            with_bad_lines(
+                "fewer than two trials have finite per-period return series in the sidecar",
+                bad_lines,
+            ),
         );
     }
 
@@ -600,13 +638,19 @@ fn compute_session_pbo(
             .cmp(&b.len())
             .then_with(|| b[0].trial.cmp(&a[0].trial))
     }) else {
-        return PboSummary::unavailable(0, "no comparable trial groups found");
+        return PboSummary::unavailable(
+            0,
+            with_bad_lines("no comparable trial groups found", bad_lines),
+        );
     };
 
     if group.len() < 2 {
         return PboSummary::unavailable(
             group.len(),
-            "fewer than two comparable trials share the same dataset (blake3) and date range",
+            with_bad_lines(
+                "fewer than two comparable trials share the same dataset (blake3) and date range",
+                bad_lines,
+            ),
         );
     }
 
@@ -749,11 +793,18 @@ impl Ledger {
     fn load_returns(
         &self,
         id: &str,
-    ) -> Result<std::collections::BTreeMap<usize, TrialReturnsRecord>, String> {
+    ) -> Result<
+        (
+            std::collections::BTreeMap<usize, TrialReturnsRecord>,
+            Vec<usize>,
+        ),
+        String,
+    > {
         let path = self.returns_path(id)?;
         let mut out = std::collections::BTreeMap::new();
+        let mut bad_lines = Vec::new();
         if !path.is_file() {
-            return Ok(out);
+            return Ok((out, bad_lines));
         }
         let canon_dir = std::fs::canonicalize(&self.dir)
             .map_err(|e| format!("cannot access ledger dir '{}': {e}", self.dir.display()))?;
@@ -774,16 +825,16 @@ impl Ledger {
             if line.trim().is_empty() {
                 continue;
             }
-            let rec: TrialReturnsRecord = serde_json::from_str(line).map_err(|e| {
-                format!(
-                    "{}: line {}: invalid return record: {e}",
-                    path.display(),
-                    idx + 1
-                )
-            })?;
-            out.insert(rec.trial, rec);
+            match serde_json::from_str::<TrialReturnsRecord>(line) {
+                Ok(rec) => {
+                    out.insert(rec.trial, rec);
+                }
+                Err(_) => {
+                    bad_lines.push(idx + 1);
+                }
+            }
         }
-        Ok(out)
+        Ok((out, bad_lines))
     }
 
     // Serialize the entire read/check/append transaction across server instances.
@@ -1320,8 +1371,8 @@ impl Ledger {
         };
         let expected_max_eff = sig_runtime::expected_max_sharpe_eff(variance, effective_trials);
         let expected_max_raw = sig_runtime::expected_max_sharpe(variance, n);
-        let returns_map = self.load_returns(id)?;
-        let pbo = compute_session_pbo(&session.trials, &returns_map);
+        let (returns_map, bad_sidecar_lines) = self.load_returns(id)?;
+        let pbo = compute_session_pbo(&session.trials, &returns_map, &bad_sidecar_lines);
         let best = session
             .trials
             .iter()
