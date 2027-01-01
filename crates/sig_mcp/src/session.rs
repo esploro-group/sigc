@@ -312,6 +312,49 @@ pub struct BestTrial {
     pub deflated_sharpe_ratio_raw: f64,
 }
 
+/// Per-period return series stored in `<session_id>.returns.jsonl` next to the
+/// main session ledger so the ledger stays compact and readable.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TrialReturnsRecord {
+    pub trial: usize,
+    pub data_blake3: String,
+    pub start_date: String,
+    pub end_date: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dates: Vec<String>,
+    pub returns: Vec<f64>,
+}
+
+/// Probability of Backtest Overfitting (CSCV) summary for `session_report`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PboSummary {
+    /// Probability in `[0, 1]` when available; `None` otherwise.
+    pub probability: Option<f64>,
+    /// Number of comparable trials evaluated in the largest group.
+    pub trials_used: usize,
+    /// Even number of CSCV partitions used (`n_splits`), or `0` when unavailable.
+    pub splits_used: usize,
+    /// Number of IS/OOS combinations evaluated, or `0` when unavailable.
+    pub combinations: usize,
+    /// Number of aligned return observations used per trial.
+    pub periods_used: usize,
+    /// Plain explanation when `probability` is `None`.
+    pub unavailable_reason: Option<String>,
+}
+
+impl PboSummary {
+    fn unavailable(trials_used: usize, reason: impl Into<String>) -> Self {
+        Self {
+            probability: None,
+            trials_used,
+            splits_used: 0,
+            combinations: 0,
+            periods_used: 0,
+            unavailable_reason: Some(reason.into()),
+        }
+    }
+}
+
 /// Returned by `session_report`.
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionReport {
@@ -339,6 +382,9 @@ pub struct SessionReport {
     pub expected_max_sharpe_per_period: f64,
     /// Per-period Sharpe ratio expected by chance under the raw trial count.
     pub expected_max_sharpe_per_period_raw: f64,
+    /// Probability of backtest overfitting (CSCV) across the largest group of
+    /// comparable trials (same dataset blake3 and date range).
+    pub pbo: PboSummary,
     pub best_trial: Option<BestTrial>,
     pub trial_list: Vec<TrialLine>,
     pub holdout: Option<HoldoutSpec>,
@@ -463,6 +509,181 @@ fn sample_variance(xs: &[f64]) -> f64 {
     xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64
 }
 
+fn trial_dates(report: &sig_types::BacktestReport, prices: &DataFrame) -> Vec<String> {
+    let expected = report.returns_series.len();
+    if expected == 0 {
+        return Vec::new();
+    }
+    if let Some(pos) = &report.positions {
+        if pos.dates.len() == expected && pos.dates.iter().all(|d| !d.is_empty()) {
+            return pos
+                .dates
+                .iter()
+                .map(|d| d.chars().take(10).collect())
+                .collect();
+        }
+    }
+    if let Ok(col) = prices.column("date") {
+        if col.len() == expected {
+            if let Ok(as_str) = col.as_materialized_series().cast(&DataType::String) {
+                if let Ok(ca) = as_str.str() {
+                    let dates: Vec<String> = ca
+                        .into_iter()
+                        .map(|d| d.unwrap_or("").chars().take(10).collect())
+                        .collect();
+                    if dates.iter().all(|d| !d.is_empty()) {
+                        return dates;
+                    }
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn choose_pbo_splits(t_len: usize) -> Option<usize> {
+    [10, 8, 6, 4, 2].into_iter().find(|&s| t_len >= s * 2)
+}
+
+fn compute_session_pbo(
+    trials: &[TrialRecord],
+    returns_map: &std::collections::BTreeMap<usize, TrialReturnsRecord>,
+) -> PboSummary {
+    if trials.len() < 2 {
+        return PboSummary::unavailable(trials.len(), "fewer than two trials recorded");
+    }
+    if returns_map.is_empty() {
+        return PboSummary::unavailable(
+            0,
+            "ledger has no per-period return sidecar (<session_id>.returns.jsonl); \
+             PBO is unavailable for legacy ledgers",
+        );
+    }
+
+    type GroupKey<'a> = (&'a str, &'a str, &'a str);
+    let mut groups: std::collections::BTreeMap<GroupKey<'_>, Vec<&TrialReturnsRecord>> =
+        std::collections::BTreeMap::new();
+    let mut matched_trials = 0usize;
+    for t in trials {
+        let Some(rec) = returns_map.get(&t.trial) else {
+            continue;
+        };
+        if rec.data_blake3 != t.provenance.data.blake3
+            || rec.start_date != t.provenance.start_date
+            || rec.end_date != t.provenance.end_date
+        {
+            continue;
+        }
+        if rec.returns.is_empty() || !rec.returns.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        matched_trials += 1;
+        groups
+            .entry((
+                t.provenance.data.blake3.as_str(),
+                t.provenance.start_date.as_str(),
+                t.provenance.end_date.as_str(),
+            ))
+            .or_default()
+            .push(rec);
+    }
+
+    if matched_trials < 2 {
+        return PboSummary::unavailable(
+            matched_trials,
+            "fewer than two trials have finite per-period return series in the sidecar",
+        );
+    }
+
+    let Some(group) = groups.into_values().max_by(|a, b| {
+        a.len()
+            .cmp(&b.len())
+            .then_with(|| b[0].trial.cmp(&a[0].trial))
+    }) else {
+        return PboSummary::unavailable(0, "no comparable trial groups found");
+    };
+
+    if group.len() < 2 {
+        return PboSummary::unavailable(
+            group.len(),
+            "fewer than two comparable trials share the same dataset (blake3) and date range",
+        );
+    }
+
+    let all_dated = group
+        .iter()
+        .all(|r| !r.dates.is_empty() && r.dates.len() == r.returns.len());
+    let (matrix, trials_used): (Vec<Vec<f64>>, usize) = if all_dated {
+        let mut maps = Vec::with_capacity(group.len());
+        let mut unique_ok = true;
+        for r in &group {
+            let mut m = std::collections::BTreeMap::new();
+            for (d, &v) in r.dates.iter().zip(&r.returns) {
+                m.insert(d.as_str(), v);
+            }
+            if m.len() != r.dates.len() {
+                unique_ok = false;
+                break;
+            }
+            maps.push(m);
+        }
+        if unique_ok {
+            let mut common: Vec<&str> = maps[0].keys().copied().collect();
+            for m in &maps[1..] {
+                common.retain(|d| m.contains_key(d));
+            }
+            let mat: Vec<Vec<f64>> = maps
+                .iter()
+                .map(|m| common.iter().map(|d| m[d]).collect())
+                .collect();
+            let used = mat.len();
+            (mat, used)
+        } else {
+            let len = group[0].returns.len();
+            if !group.iter().all(|r| r.returns.len() == len) {
+                return PboSummary::unavailable(
+                    group.len(),
+                    "comparable trials contain duplicate dates and mismatched return lengths",
+                );
+            }
+            let mat: Vec<Vec<f64>> = group.iter().map(|r| r.returns.clone()).collect();
+            let used = mat.len();
+            (mat, used)
+        }
+    } else {
+        let len = group[0].returns.len();
+        if !group.iter().all(|r| r.returns.len() == len) {
+            return PboSummary::unavailable(
+                group.len(),
+                "comparable trials have mismatched return-series lengths and no dates to align on",
+            );
+        }
+        let mat: Vec<Vec<f64>> = group.iter().map(|r| r.returns.clone()).collect();
+        let used = mat.len();
+        (mat, used)
+    };
+
+    let t_len = matrix[0].len();
+    let Some(n_splits) = choose_pbo_splits(t_len) else {
+        return PboSummary::unavailable(
+            trials_used,
+            format!("fewer than 4 aligned return observations ({t_len}) for CSCV splits"),
+        );
+    };
+
+    match sig_runtime::pbo_cscv(&matrix, n_splits) {
+        Ok(res) => PboSummary {
+            probability: Some(res.pbo),
+            trials_used,
+            splits_used: n_splits,
+            combinations: res.n_combinations,
+            periods_used: t_len,
+            unavailable_reason: None,
+        },
+        Err(e) => PboSummary::unavailable(trials_used, format!("pbo_cscv failed: {e}")),
+    }
+}
+
 impl Ledger {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Ledger {
@@ -502,6 +723,67 @@ impl Ledger {
             return Err(format!("'{id}' is not a session id"));
         }
         Ok(self.dir.join(format!("{id}.jsonl")))
+    }
+
+    fn returns_path(&self, id: &str) -> Result<PathBuf, String> {
+        if !valid_session_id(id) {
+            return Err(format!("'{id}' is not a session id"));
+        }
+        Ok(self.dir.join(format!("{id}.returns.jsonl")))
+    }
+
+    fn append_returns(&self, id: &str, record: &TrialReturnsRecord) -> Result<(), String> {
+        let path = self.returns_path(id)?;
+        let mut line = serde_json::to_string(record).map_err(|e| e.to_string())?;
+        line.push('\n');
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| format!("cannot write returns sidecar '{}': {e}", path.display()))?;
+        f.write_all(line.as_bytes())
+            .and_then(|_| f.sync_data())
+            .map_err(|e| format!("cannot write returns sidecar '{}': {e}", path.display()))
+    }
+
+    fn load_returns(
+        &self,
+        id: &str,
+    ) -> Result<std::collections::BTreeMap<usize, TrialReturnsRecord>, String> {
+        let path = self.returns_path(id)?;
+        let mut out = std::collections::BTreeMap::new();
+        if !path.is_file() {
+            return Ok(out);
+        }
+        let canon_dir = std::fs::canonicalize(&self.dir)
+            .map_err(|e| format!("cannot access ledger dir '{}': {e}", self.dir.display()))?;
+        let canon_file = std::fs::canonicalize(&path)
+            .map_err(|e| format!("cannot open returns sidecar '{id}': {e}"))?;
+        if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
+            return Err(format!(
+                "returns sidecar for session '{id}' is outside the ledger directory"
+            ));
+        }
+        let raw = std::fs::read_to_string(&canon_file).map_err(|e| {
+            format!(
+                "cannot read returns sidecar '{}': {e}",
+                canon_file.display()
+            )
+        })?;
+        for (idx, line) in raw.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let rec: TrialReturnsRecord = serde_json::from_str(line).map_err(|e| {
+                format!(
+                    "{}: line {}: invalid return record: {e}",
+                    path.display(),
+                    idx + 1
+                )
+            })?;
+            out.insert(rec.trial, rec);
+        }
+        Ok(out)
     }
 
     // Serialize the entire read/check/append transaction across server instances.
@@ -706,6 +988,13 @@ impl Ledger {
                 .map_err(|e| format!("cannot read ledger dir '{}': {e}", self.dir.display()))?
                 .path();
             if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".returns.jsonl"))
+            {
                 continue;
             }
             let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -933,6 +1222,17 @@ impl Ledger {
             stats,
             return_sketch,
         };
+        let returns_record = TrialReturnsRecord {
+            trial,
+            data_blake3: prep.provenance.data.blake3.clone(),
+            start_date: prep.provenance.start_date.clone(),
+            end_date: prep.provenance.end_date.clone(),
+            dates: trial_dates(&report, &prep.prices),
+            returns: report.returns_series.clone(),
+        };
+        // Write sidecar before committing the hash-chained ledger event so every
+        // committed trial has its per-period return series available for PBO.
+        self.append_returns(id, &returns_record)?;
         self.append(id, &Event::Trial(record), session.chain.prev())?;
 
         let mut sharpes: Vec<f64> = session.trials.iter().map(|t| t.stats.sharpe).collect();
@@ -1020,6 +1320,8 @@ impl Ledger {
         };
         let expected_max_eff = sig_runtime::expected_max_sharpe_eff(variance, effective_trials);
         let expected_max_raw = sig_runtime::expected_max_sharpe(variance, n);
+        let returns_map = self.load_returns(id)?;
+        let pbo = compute_session_pbo(&session.trials, &returns_map);
         let best = session
             .trials
             .iter()
@@ -1070,6 +1372,7 @@ impl Ledger {
             trial_sharpe_variance: variance,
             expected_max_sharpe_per_period: expected_max_eff,
             expected_max_sharpe_per_period_raw: expected_max_raw,
+            pbo,
             best_trial: best,
             trial_list: session
                 .trials
