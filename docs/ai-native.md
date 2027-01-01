@@ -161,9 +161,32 @@ already deflated. The `trials` argument can raise the count (for trials run else
 lower it.
 
 The DSR assumes the trials are independent. A 20-day and a 21-day lookback are not, so the raw
-count overstates the multiple-testing burden; an effective trial count is planned
-([#78](https://github.com/esploro-group/sigc/issues/78)), and the general question is
-[#14](https://github.com/esploro-group/sigc/issues/14). Overstating is the safe direction.
+count overstates the multiple-testing burden. Each recorded trial stores a compact fixed-length
+sketch of its per-period return series (`return_sketch`, bucket-averaged down to at most 256
+observations). When every trial in a session has a sketch with at least 2 observations,
+`session_report` computes the eigenvalue participation ratio of the `m × m` Pearson correlation
+matrix `R`:
+
+```text
+N_eff = (Σ λᵢ)² / Σ λᵢ² = m² / ||R||_F² = m² / Σᵢⱼ ρᵢⱼ²
+```
+
+`N_eff` is bounded in `[1, m]` (equals `1` for identical/perfectly correlated trials and approaches
+`m` for independent signals). `session_report` reports `trials` (raw) alongside `effective_trials`,
+`deflated_trial_count_basis` (`"effective"` or `"raw"`), `deflated_trial_count_reason`,
+`expected_max_sharpe_per_period`, `expected_max_sharpe_per_period_raw`,
+`best_trial.deflated_sharpe_ratio`, and `best_trial.deflated_sharpe_ratio_raw`.
+
+Assumptions and limits:
+- `effective_num_trials` uses linear Pearson correlation over the common prefix of the return
+  sketches; non-linear dependence and tail co-movement are not captured.
+- Finite-sample noise in independent series slightly lowers `N_eff` below `m` (e.g. `~9.6` for
+  10 independent trials over 256 periods).
+- The Gumbel `expected_max_sharpe_eff` approximation is clamped at `0.0` just above `N_eff = 1.0`.
+- Sharpe variance `V` is still taken across all recorded trials rather than cluster representatives.
+- Older ledgers without `return_sketch` fall back to the raw trial count (`"raw"`).
+
+The broader research question remains [#14](https://github.com/esploro-group/sigc/issues/14).
 
 ### The sealed holdout
 
@@ -225,7 +248,7 @@ Agents with a shell should not scrape coloured text.
 | Issue | |
 |---|---|
 | [#77](https://github.com/esploro-group/sigc/issues/77) | `sigc session`: the same sessions from the CLI, sharing the ledger |
-| [#78](https://github.com/esploro-group/sigc/issues/78) | Deflate by the effective number of correlated trials |
+| [#78](https://github.com/esploro-group/sigc/issues/78) | Deflate by the effective number of correlated trials (implemented via participation ratio over return sketches) |
 | [#79](https://github.com/esploro-group/sigc/issues/79) | Probability of backtest overfitting across a session's trials |
 | [#30](https://github.com/esploro-group/sigc/issues/30) | Parameter sweeps and walk-forward runs that count their own trials |
 | [#14](https://github.com/esploro-group/sigc/issues/14) | Research: how should an interactive search count trials? |

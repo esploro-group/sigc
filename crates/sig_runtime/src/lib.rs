@@ -109,9 +109,11 @@ pub use result_store::{
     ResultMetadata, ResultQuery, ResultStore, ResultStoreRegistry,
 };
 pub use rigor::{
-    bhy_adjust, bonferroni_haircut, deflated_sharpe_ratio, expected_max_sharpe, holm_adjust,
+    bhy_adjust, bonferroni_haircut, deflated_sharpe_ratio, deflated_sharpe_ratio_eff,
+    effective_num_trials, expected_max_sharpe, expected_max_sharpe_eff, holm_adjust,
     min_track_record_length, norm_cdf, norm_ppf, pbo_cscv, permutation_sharpe_pvalue,
-    probabilistic_sharpe_ratio, Haircut, PboResult, ReturnStats, RigorReport,
+    probabilistic_sharpe_ratio, sketch_returns, Haircut, PboResult, ReturnStats, RigorReport,
+    RETURN_SKETCH_LEN,
 };
 pub use risk_models::{
     component_var, generate_risk_report, CVaRCalculator, MarginalVaR, RiskReport, StressScenario,

@@ -715,3 +715,89 @@ fn two_servers_cannot_both_unseal() {
     });
     assert_eq!(ledger_lines(&l, &id).len(), 2);
 }
+
+#[test]
+fn session_report_uses_effective_trials_and_shows_raw_side_by_side() {
+    let l = ledger("effective_trials");
+    let ws = Workspace::new(repo());
+    let id = l.start(None, None, None, None).unwrap().session_id;
+
+    for _ in 0..3 {
+        l.backtest(
+            &id,
+            &ws,
+            &strategy("  emit ret(prices, 5)", None),
+            Dataset::Sample,
+            1,
+        )
+        .unwrap();
+    }
+
+    let report = l.report(&id).unwrap();
+    assert_eq!(report.trials, 3);
+    assert_eq!(report.deflated_trial_count_basis, "effective");
+    assert!(
+        report.effective_trials >= 1.0 && report.effective_trials < 1.05,
+        "identical trials should yield effective_trials near 1, got {}",
+        report.effective_trials
+    );
+    assert!(report.expected_max_sharpe_per_period <= report.expected_max_sharpe_per_period_raw);
+    let best = report.best_trial.unwrap();
+    assert!(best.deflated_sharpe_ratio >= best.deflated_sharpe_ratio_raw);
+    assert!(!report.deflated_trial_count_reason.is_empty());
+}
+
+#[test]
+fn session_report_falls_back_to_raw_when_ledger_lacks_sketches() {
+    let l = ledger("legacy_no_sketch");
+    let ws = Workspace::new(repo());
+    let id = l.start(None, None, None, None).unwrap().session_id;
+
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit ret(prices, 5)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+    l.backtest(
+        &id,
+        &ws,
+        &strategy("  emit -ret(prices, 3)", None),
+        Dataset::Sample,
+        1,
+    )
+    .unwrap();
+
+    // Rewrite ledger removing `return_sketch` while keeping the hash chain valid.
+    let path = l.dir().join(format!("{id}.jsonl"));
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let mut prev = sig_mcp::session::chain_genesis();
+    let mut rebuilt = String::new();
+    for line in raw.lines() {
+        let mut v: serde_json::Value = serde_json::from_str(line).unwrap();
+        let obj = v.as_object_mut().unwrap();
+        obj.remove("return_sketch");
+        obj.insert("prev".to_string(), serde_json::Value::String(prev));
+        let encoded = serde_json::to_string(&v).unwrap();
+        prev = sig_mcp::session::line_hash(&encoded);
+        rebuilt.push_str(&encoded);
+        rebuilt.push('\n');
+    }
+    std::fs::write(&path, rebuilt).unwrap();
+
+    let report = l.report(&id).unwrap();
+    assert_eq!(report.trials, 2);
+    assert_eq!(report.deflated_trial_count_basis, "raw");
+    assert_eq!(report.effective_trials, 2.0);
+    assert_eq!(
+        report.expected_max_sharpe_per_period,
+        report.expected_max_sharpe_per_period_raw
+    );
+    let best = report.best_trial.unwrap();
+    assert_eq!(best.deflated_sharpe_ratio, best.deflated_sharpe_ratio_raw);
+    assert!(report
+        .deflated_trial_count_reason
+        .contains("return sketches"));
+}

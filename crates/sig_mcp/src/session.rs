@@ -122,6 +122,10 @@ pub struct TrialRecord {
     pub holdout_rows_excluded: usize,
     pub metrics: MetricsOut,
     pub stats: StatsRecord,
+    /// Compact fixed-length sketch of the per-period return series used to
+    /// estimate correlation across trials (absent on older ledgers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_sketch: Option<Vec<f64>>,
 }
 
 /// Metrics of the strategy on the holdout rows only.
@@ -300,9 +304,12 @@ pub struct BestTrial {
     pub sharpe_per_period: f64,
     /// P[true Sharpe > 0], ignoring the search.
     pub probabilistic_sharpe_ratio: f64,
-    /// P[true Sharpe > the best Sharpe expected by chance from this many
-    /// trials]. The number to quote.
+    /// P[true Sharpe > the best Sharpe expected by chance from the effective
+    /// number of trials (or raw trials when return sketches are missing)].
     pub deflated_sharpe_ratio: f64,
+    /// P[true Sharpe > the best Sharpe expected by chance from the raw trial
+    /// count], shown alongside `deflated_sharpe_ratio` for comparison.
+    pub deflated_sharpe_ratio_raw: f64,
 }
 
 /// Returned by `session_report`.
@@ -315,13 +322,23 @@ pub struct SessionReport {
     pub started_at_unix: u64,
     pub ledger: String,
     pub trials: usize,
+    /// Correlation-adjusted effective trial count (`m^2 / ||R||_F^2`), or
+    /// `trials` when sketches are missing or fewer than two trials exist.
+    pub effective_trials: f64,
+    /// `"effective"` when `deflated_sharpe_ratio` uses `effective_trials`,
+    /// otherwise `"raw"`.
+    pub deflated_trial_count_basis: String,
+    /// Plain explanation of why `deflated_trial_count_basis` was chosen.
+    pub deflated_trial_count_reason: String,
     pub distinct_strategies: usize,
     /// Sample variance of the trials' per-period Sharpe ratios (0 with
     /// fewer than two trials).
     pub trial_sharpe_variance: f64,
-    /// Per-period Sharpe ratio the best of `trials` unskilled strategies
-    /// would reach by chance; the deflated Sharpe ratio tests against it.
+    /// Per-period Sharpe ratio expected by chance for the trial count used by
+    /// `deflated_sharpe_ratio`.
     pub expected_max_sharpe_per_period: f64,
+    /// Per-period Sharpe ratio expected by chance under the raw trial count.
+    pub expected_max_sharpe_per_period_raw: f64,
     pub best_trial: Option<BestTrial>,
     pub trial_list: Vec<TrialLine>,
     pub holdout: Option<HoldoutSpec>,
@@ -900,6 +917,10 @@ impl Ledger {
         let report = core::execute_at(&prep.plan, prep.prices.clone(), basis)?;
         let stats: StatsRecord =
             sig_runtime::ReturnStats::from_returns(&report.returns_series).into();
+        let return_sketch = Some(sig_runtime::sketch_returns(
+            &report.returns_series,
+            sig_runtime::RETURN_SKETCH_LEN,
+        ));
         let trial = session.trials.len() + 1;
         let record = TrialRecord {
             trial,
@@ -910,6 +931,7 @@ impl Ledger {
             holdout_rows_excluded: excluded,
             metrics: core::metrics_out(&report.metrics),
             stats,
+            return_sketch,
         };
         self.append(id, &Event::Trial(record), session.chain.prev())?;
 
@@ -960,6 +982,44 @@ impl Ledger {
         let sharpes: Vec<f64> = session.trials.iter().map(|t| t.stats.sharpe).collect();
         let n = sharpes.len();
         let variance = sample_variance(&sharpes);
+        let sketches: Option<Vec<&[f64]>> = session
+            .trials
+            .iter()
+            .map(|t| t.return_sketch.as_deref())
+            .collect();
+        let (effective_trials, deflated_trial_count_basis, deflated_trial_count_reason) = if n < 2 {
+            (
+                n as f64,
+                "raw".to_string(),
+                "fewer than two trials recorded; no cross-trial correlation exists".to_string(),
+            )
+        } else if let Some(series) = sketches {
+            match sig_runtime::effective_num_trials(&series) {
+                Some(eff) => (
+                    eff,
+                    "effective".to_string(),
+                    "correlation-adjusted participation ratio (m^2 / ||R||_F^2) over \
+                         per-trial return sketches"
+                        .to_string(),
+                ),
+                None => (
+                    n as f64,
+                    "raw".to_string(),
+                    "return sketches lacked at least two aligned observations; fell back to \
+                         raw trial count"
+                        .to_string(),
+                ),
+            }
+        } else {
+            (
+                n as f64,
+                "raw".to_string(),
+                "older ledger lacks per-trial return sketches; fell back to raw trial count"
+                    .to_string(),
+            )
+        };
+        let expected_max_eff = sig_runtime::expected_max_sharpe_eff(variance, effective_trials);
+        let expected_max_raw = sig_runtime::expected_max_sharpe(variance, n);
         let best = session
             .trials
             .iter()
@@ -977,7 +1037,14 @@ impl Ledger {
                     probabilistic_sharpe_ratio: sig_runtime::probabilistic_sharpe_ratio(
                         &stats, 0.0,
                     ),
-                    deflated_sharpe_ratio: sig_runtime::deflated_sharpe_ratio(&stats, n, variance),
+                    deflated_sharpe_ratio: sig_runtime::deflated_sharpe_ratio_eff(
+                        &stats,
+                        effective_trials,
+                        variance,
+                    ),
+                    deflated_sharpe_ratio_raw: sig_runtime::deflated_sharpe_ratio(
+                        &stats, n, variance,
+                    ),
                 }
             });
         let mut hashes: Vec<&str> = session
@@ -996,9 +1063,13 @@ impl Ledger {
             started_at_unix: session.started_at_unix,
             ledger: self.path(id)?.display().to_string(),
             trials: n,
+            effective_trials,
+            deflated_trial_count_basis,
+            deflated_trial_count_reason,
             distinct_strategies: hashes.len(),
             trial_sharpe_variance: variance,
-            expected_max_sharpe_per_period: sig_runtime::expected_max_sharpe(variance, n),
+            expected_max_sharpe_per_period: expected_max_eff,
+            expected_max_sharpe_per_period_raw: expected_max_raw,
             best_trial: best,
             trial_list: session
                 .trials
@@ -1018,17 +1089,20 @@ impl Ledger {
             ledger_chain: session.chain.label().to_string(),
             ledger_head: session.chain.chained.then(|| session.chain.head.clone()),
             note: if session.chain.chained {
-                "The deflated Sharpe ratio uses every trial recorded in this session and the \
-                 variance of their per-period Sharpe ratios. Quote it, with the trial count and \
-                 ledger_head, instead of the best raw Sharpe. ledger_head commits to every line \
-                 of the ledger; anyone holding it can tell if trials are later removed or edited. \
-                 Trials run outside the session are not counted."
+                "The deflated Sharpe ratio uses effective_trials when every trial carries a \
+                 return_sketch (falling back to raw trials otherwise) and the variance of \
+                 per-period Sharpe ratios. Quote deflated_sharpe_ratio alongside \
+                 deflated_sharpe_ratio_raw, trials, effective_trials, and ledger_head. \
+                 ledger_head commits to every line of the ledger; anyone holding it can tell \
+                 if trials are later removed or edited. Trials run outside the session are \
+                 not counted."
             } else {
-                "The deflated Sharpe ratio uses every trial recorded in this session and the \
-                 variance of their per-period Sharpe ratios. Quote it, with the trial count, \
-                 instead of the best raw Sharpe. Trials run outside the session are not \
-                 counted. This ledger predates the hash chain, so edits to it cannot be \
-                 detected; start a new session for a chained ledger."
+                "The deflated Sharpe ratio uses effective_trials when every trial carries a \
+                 return_sketch (falling back to raw trials otherwise) and the variance of \
+                 per-period Sharpe ratios. Quote deflated_sharpe_ratio alongside \
+                 deflated_sharpe_ratio_raw, trials, and effective_trials. Trials run outside \
+                 the session are not counted. This ledger predates the hash chain, so edits \
+                 to it cannot be detected; start a new session for a chained ledger."
             }
             .into(),
         })
