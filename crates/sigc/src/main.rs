@@ -34,6 +34,50 @@ fn print_warning(msg: &str) {
     eprintln!("{}{}warning:{} {}", BOLD, YELLOW, RESET, msg);
 }
 
+fn json_command_name(cmd: Option<&Commands>) -> &'static str {
+    match cmd {
+        Some(Commands::Compile { .. }) => "compile",
+        Some(Commands::Run { .. }) => "run",
+        Some(Commands::Fetch { .. }) => "fetch",
+        Some(Commands::Daemon { .. }) => "daemon",
+        Some(Commands::Request { .. }) => "request",
+        Some(Commands::Explain { .. }) => "explain",
+        Some(Commands::Diff { .. }) => "diff",
+        Some(Commands::Cache { .. }) => "cache",
+        Some(Commands::Config { .. }) => "config",
+        #[cfg(feature = "mcp")]
+        Some(Commands::Mcp { .. }) => "mcp",
+        None => "sigc",
+    }
+}
+
+fn emit_json(value: &impl serde::Serialize) {
+    match serde_json::to_string_pretty(value) {
+        Ok(s) => println!("{s}"),
+        Err(e) => {
+            println!(
+                r#"{{"schema":"sigc.error/1","ok":false,"error":"failed to serialize JSON: {e}","diagnostics":[]}}"#
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+fn emit_json_error(
+    command: &str,
+    error: impl Into<String>,
+    diagnostics: Vec<sig_runtime::json_out::DiagnosticOut>,
+) -> ! {
+    let payload = serde_json::json!({
+        "schema": format!("sigc.{command}/1"),
+        "ok": false,
+        "error": error.into(),
+        "diagnostics": diagnostics,
+    });
+    emit_json(&payload);
+    std::process::exit(1);
+}
+
 /// Try to open cache with retries (brokerless concurrency handling)
 fn try_open_cache_with_retry(cache_dir: &PathBuf, max_attempts: u32) -> Result<sig_cache::Cache> {
     use std::thread;
@@ -84,6 +128,10 @@ struct Cli {
     /// Enable verbose output
     #[arg(short, long, global = true)]
     verbose: bool,
+
+    /// Emit exactly one JSON document to stdout (logs go to stderr, no ANSI)
+    #[arg(long, global = true)]
+    json: bool,
 
     /// Configuration file (TOML). Defaults to $SIGC_CONFIG, then ./sigc.toml,
     /// then ~/.config/sigc/config.toml. Environment variables override it.
@@ -361,10 +409,17 @@ fn main() -> Result<()> {
         return runtime.block_on(sig_mcp::serve_stdio(root, ledger_dir.clone()));
     }
 
+    let json_mode = cli.json;
+    let json_cmd = json_command_name(cli.command.as_ref());
+
     // Load the configuration once: --config, then SIGC_CONFIG, then the
     // default paths, then environment overrides. A file that was named but
     // cannot be read, or a secret file that cannot be read, stops here.
-    let loaded = sig_runtime::RuntimeConfig::resolve(cli.config.as_deref())?;
+    let loaded = match sig_runtime::RuntimeConfig::resolve(cli.config.as_deref()) {
+        Ok(l) => l,
+        Err(e) if json_mode => emit_json_error(json_cmd, e.to_string(), vec![]),
+        Err(e) => return Err(e.into()),
+    };
     let config = &loaded.config;
 
     // execution.num_threads (SIGC_THREADS) sizes the Rayon pool, unless
@@ -383,16 +438,31 @@ fn main() -> Result<()> {
     } else {
         match EnvFilter::try_from_default_env() {
             Ok(f) => f,
-            Err(_) => EnvFilter::try_new(&config.logging.level).map_err(|e| {
-                anyhow::anyhow!("invalid logging.level {:?}: {e}", config.logging.level)
-            })?,
+            Err(_) => match EnvFilter::try_new(&config.logging.level) {
+                Ok(f) => f,
+                Err(e) => {
+                    let msg = format!("invalid logging.level {:?}: {e}", config.logging.level);
+                    if json_mode {
+                        emit_json_error(json_cmd, msg, vec![]);
+                    }
+                    return Err(anyhow::anyhow!(msg));
+                }
+            },
         }
     };
 
-    tracing_subscriber::registry()
-        .with(fmt::layer())
-        .with(filter)
-        .init();
+    if json_mode {
+        // Keep stdout reserved strictly for the single JSON document.
+        tracing_subscriber::registry()
+            .with(fmt::layer().with_writer(std::io::stderr).with_ansi(false))
+            .with(filter)
+            .init();
+    } else {
+        tracing_subscriber::registry()
+            .with(fmt::layer())
+            .with(filter)
+            .init();
+    }
 
     tracing::info!("sigc v{}", env!("CARGO_PKG_VERSION"));
     match &loaded.file {
@@ -500,6 +570,19 @@ fn main() -> Result<()> {
     // In brokerless architecture, cache should only be opened when daemon is NOT running
     let cache_dir = config.cache.directory.clone();
 
+    if json_mode
+        && !matches!(
+            cli.command,
+            Some(Commands::Compile { .. }) | Some(Commands::Run { .. })
+        )
+    {
+        emit_json_error(
+            json_cmd,
+            format!("--json is not yet supported for '{json_cmd}' (see #80)"),
+            vec![],
+        );
+    }
+
     // Try to open cache with retry/timeout to avoid lock conflicts
     let cache = match try_open_cache_with_retry(&cache_dir, 3) {
         Ok(c) => {
@@ -509,9 +592,16 @@ fn main() -> Result<()> {
         Err(e) => {
             // If cache is locked, suggest using daemon mode
             if e.to_string().contains("lock") || e.to_string().contains("WouldBlock") {
-                print_error("Cache is locked (daemon may be running). Use 'sigc request' commands to communicate with daemon.");
+                let msg = "Cache is locked (daemon may be running). Use 'sigc request' commands to communicate with daemon.";
+                if json_mode {
+                    emit_json_error(json_cmd, msg, vec![]);
+                }
+                print_error(msg);
                 print_info("Example: sigc request compile <file>");
                 std::process::exit(1);
+            }
+            if json_mode {
+                emit_json_error(json_cmd, e.to_string(), vec![]);
             }
             return Err(e);
         }
@@ -519,12 +609,19 @@ fn main() -> Result<()> {
 
     match cli.command {
         Some(Commands::Compile { input, emit }) => {
-            print_info(&format!("Compiling: {}", input.display()));
+            if !json_mode {
+                print_info(&format!("Compiling: {}", input.display()));
+            }
 
+            let file_str = input.display().to_string();
             let source = match std::fs::read_to_string(&input) {
                 Ok(s) => s,
                 Err(e) => {
-                    print_error(&format!("Failed to read file '{}': {}", input.display(), e));
+                    let msg = format!("Failed to read file '{}': {}", input.display(), e);
+                    if json_mode {
+                        emit_json_error("compile", msg, vec![]);
+                    }
+                    print_error(&msg);
                     std::process::exit(1);
                 }
             };
@@ -533,20 +630,45 @@ fn main() -> Result<()> {
             let ir = match compiler.compile(&source) {
                 Ok(ir) => ir,
                 Err(e) => {
-                    print_error(&format!("Compilation failed:\n{}", e));
+                    let rendered = e.to_string();
+                    if json_mode {
+                        let check = sig_runtime::json_out::check_output_err(
+                            Some(file_str),
+                            rendered.clone(),
+                        );
+                        let mut doc = serde_json::to_value(&check)?;
+                        if let Some(obj) = doc.as_object_mut() {
+                            obj.insert("schema".into(), serde_json::json!("sigc.compile/1"));
+                            obj.insert("error".into(), serde_json::json!(rendered));
+                        }
+                        emit_json(&doc);
+                        std::process::exit(1);
+                    }
+                    print_error(&format!("Compilation failed:\n{}", rendered));
                     std::process::exit(1);
                 }
             };
 
             if let Some(output_path) = emit {
-                print_info(&format!("Would emit IR to: {}", output_path.display()));
+                if !json_mode {
+                    print_info(&format!("Would emit IR to: {}", output_path.display()));
+                }
             }
 
-            print_success(&format!(
-                "Compiled {} nodes, {} outputs",
-                ir.nodes.len(),
-                ir.outputs.len()
-            ));
+            if json_mode {
+                let check = sig_runtime::json_out::check_output_ok(Some(file_str), &ir);
+                let mut doc = serde_json::to_value(&check)?;
+                if let Some(obj) = doc.as_object_mut() {
+                    obj.insert("schema".into(), serde_json::json!("sigc.compile/1"));
+                }
+                emit_json(&doc);
+            } else {
+                print_success(&format!(
+                    "Compiled {} nodes, {} outputs",
+                    ir.nodes.len(),
+                    ir.outputs.len()
+                ));
+            }
         }
 
         Some(Commands::Run {
@@ -562,27 +684,39 @@ fn main() -> Result<()> {
                 match path.extension().and_then(|s| s.to_str()) {
                     Some("json" | "csv") => {}
                     Some(ext) => {
-                        print_error(&format!(
-                            "unsupported report format '{ext}' (use .json or .csv)"
-                        ));
+                        let msg = format!("unsupported report format '{ext}' (use .json or .csv)");
+                        if json_mode {
+                            emit_json_error("run", msg, vec![]);
+                        }
+                        print_error(&msg);
                         std::process::exit(1);
                     }
                     None => {
-                        print_error(&format!(
+                        let msg = format!(
                             "report path '{}' has no extension (use .json or .csv)",
                             path.display()
-                        ));
+                        );
+                        if json_mode {
+                            emit_json_error("run", msg, vec![]);
+                        }
+                        print_error(&msg);
                         std::process::exit(1);
                     }
                 }
             }
 
-            print_info(&format!("Running: {}", input.display()));
+            if !json_mode {
+                print_info(&format!("Running: {}", input.display()));
+            }
 
             let source = match std::fs::read_to_string(&input) {
                 Ok(s) => s,
                 Err(e) => {
-                    print_error(&format!("Failed to read file '{}': {}", input.display(), e));
+                    let msg = format!("Failed to read file '{}': {}", input.display(), e);
+                    if json_mode {
+                        emit_json_error("run", msg, vec![]);
+                    }
+                    print_error(&msg);
                     std::process::exit(1);
                 }
             };
@@ -591,7 +725,15 @@ fn main() -> Result<()> {
             let ir = match compiler.compile(&source) {
                 Ok(ir) => ir,
                 Err(e) => {
-                    print_error(&format!("Compilation failed:\n{}", e));
+                    let rendered = e.to_string();
+                    if json_mode {
+                        emit_json_error(
+                            "run",
+                            format!("Compilation failed:\n{rendered}"),
+                            sig_runtime::json_out::parse_diagnostics(&rendered),
+                        );
+                    }
+                    print_error(&format!("Compilation failed:\n{}", rendered));
                     std::process::exit(1);
                 }
             };
@@ -600,31 +742,17 @@ fn main() -> Result<()> {
                 sig_types::resolve_periods(&ir, periods_per_year.map(|n| n.get()))
                     .map(|n| std::num::NonZeroU32::new(n).unwrap())
                     .unwrap_or_else(|e| {
+                        if json_mode {
+                            emit_json_error("run", e, vec![]);
+                        }
                         print_error(&e);
                         std::process::exit(1)
                     });
             let mut runtime =
                 sig_runtime::Runtime::with_cache(cache).with_periods_per_year(periods_per_year);
-            print_info(&format!("Periods per year: {periods_per_year}"));
-            let result = if synthetic {
-                sig_runtime::DataLoader::sample_prices(252, 10).and_then(|prices| {
-                    let mut plan = sig_types::BacktestPlan::for_ir(&ir);
-                    // The synthetic panel has its own dates; the strategy's
-                    // range does not apply to it.
-                    plan.start_date.clear();
-                    plan.end_date.clear();
-                    runtime.execute_on_prices(&plan, prices)
-                })
-            } else {
-                runtime.run_ir(&ir)
-            };
-            let report = match result {
-                Ok(r) => r,
-                Err(e) => {
-                    print_error(&format!("Execution failed: {}", e));
-                    std::process::exit(1);
-                }
-            };
+            if !json_mode {
+                print_info(&format!("Periods per year: {periods_per_year}"));
+            }
             let data_description = if synthetic {
                 "synthetic random walk (252 bars x 10 assets, fixed seed), not market data"
                     .to_string()
@@ -635,67 +763,146 @@ fn main() -> Result<()> {
                     .map(|d| format!("{} ({})", d.path, d.name))
                     .unwrap_or_default()
             };
-
-            // Display results with color
-            println!();
-            println!("{}{}=== Backtest Results ==={}", BOLD, GREEN, RESET);
-            println!();
-            if synthetic {
-                println!("  {}{}Data: {}{}", BOLD, YELLOW, data_description, RESET);
+            let (report, json_meta) = if json_mode {
+                let mut plan = sig_types::BacktestPlan::for_ir(&ir);
+                let (prices, info, data_path) = if synthetic {
+                    plan.start_date.clear();
+                    plan.end_date.clear();
+                    let df = match sig_runtime::DataLoader::sample_prices(252, 10) {
+                        Ok(df) => df,
+                        Err(e) => emit_json_error("run", format!("Execution failed: {e}"), vec![]),
+                    };
+                    let info = sig_runtime::json_out::describe_dataset(
+                        "synthetic",
+                        data_description.clone(),
+                        None,
+                        &df,
+                    );
+                    (df, info, None)
+                } else {
+                    let declared = ir.metadata.data_sources.first();
+                    let df = match runtime.load_prices_for(&plan) {
+                        Ok(df) => df,
+                        Err(e) => emit_json_error("run", format!("Execution failed: {e}"), vec![]),
+                    };
+                    let path_str = declared.map(|d| d.path.clone());
+                    let local_path = path_str
+                        .as_deref()
+                        .filter(|p| !p.contains("://"))
+                        .map(PathBuf::from);
+                    let desc = declared
+                        .map(|d| format!("Data source '{}' declared in the strategy", d.name))
+                        .unwrap_or_default();
+                    let info =
+                        sig_runtime::json_out::describe_dataset("declared", desc, path_str, &df);
+                    (df, info, local_path)
+                };
+                let provenance = sig_runtime::json_out::Provenance {
+                    periods_per_year: periods_per_year.get(),
+                    sigc_version: env!("CARGO_PKG_VERSION").to_string(),
+                    ir_format_version: sig_types::IR_FORMAT_VERSION,
+                    strategy_hash: sig_runtime::json_out::hash_strategy(&source),
+                    params: ir
+                        .metadata
+                        .parameters
+                        .iter()
+                        .map(|p| (p.name.clone(), p.default_value))
+                        .collect(),
+                    dataset: info.kind.clone(),
+                    data: sig_runtime::json_out::fingerprint(data_path.as_deref(), &prices),
+                    start_date: plan.start_date.clone(),
+                    end_date: plan.end_date.clone(),
+                };
+                let report = match runtime.execute_on_prices(&plan, prices) {
+                    Ok(r) => r,
+                    Err(e) => emit_json_error("run", format!("Execution failed: {e}"), vec![]),
+                };
+                (report, Some((info, provenance)))
             } else {
-                println!("  Data:              {}", data_description);
+                let result = if synthetic {
+                    sig_runtime::DataLoader::sample_prices(252, 10).and_then(|prices| {
+                        let mut plan = sig_types::BacktestPlan::for_ir(&ir);
+                        // The synthetic panel has its own dates; the strategy's
+                        // range does not apply to it.
+                        plan.start_date.clear();
+                        plan.end_date.clear();
+                        runtime.execute_on_prices(&plan, prices)
+                    })
+                } else {
+                    runtime.run_ir(&ir)
+                };
+                let report = match result {
+                    Ok(r) => r,
+                    Err(e) => {
+                        print_error(&format!("Execution failed: {}", e));
+                        std::process::exit(1);
+                    }
+                };
+                (report, None)
+            };
+
+            if !json_mode {
+                // Display results with color
+                println!();
+                println!("{}{}=== Backtest Results ==={}", BOLD, GREEN, RESET);
+                println!();
+                if synthetic {
+                    println!("  {}{}Data: {}{}", BOLD, YELLOW, data_description, RESET);
+                } else {
+                    println!("  Data:              {}", data_description);
+                }
+                println!();
+
+                let ret_color = if report.metrics.total_return >= 0.0 {
+                    GREEN
+                } else {
+                    RED
+                };
+                println!(
+                    "  Total Return:      {}{:>8.2}%{}",
+                    ret_color,
+                    report.metrics.total_return * 100.0,
+                    RESET
+                );
+                println!(
+                    "  Annualized Return: {}{:>8.2}%{}",
+                    ret_color,
+                    report.metrics.annualized_return * 100.0,
+                    RESET
+                );
+
+                let sharpe_color = if report.metrics.sharpe_ratio >= 1.0 {
+                    GREEN
+                } else if report.metrics.sharpe_ratio >= 0.0 {
+                    YELLOW
+                } else {
+                    RED
+                };
+                println!(
+                    "  Sharpe Ratio:      {}{:>8.2}{}",
+                    sharpe_color, report.metrics.sharpe_ratio, RESET
+                );
+
+                let dd_color = if report.metrics.max_drawdown <= 0.1 {
+                    GREEN
+                } else if report.metrics.max_drawdown <= 0.2 {
+                    YELLOW
+                } else {
+                    RED
+                };
+                println!(
+                    "  Max Drawdown:      {}{:>8.2}%{}",
+                    dd_color,
+                    report.metrics.max_drawdown * 100.0,
+                    RESET
+                );
+
+                println!(
+                    "  Turnover:          {:>8.2}%",
+                    report.metrics.turnover * 100.0
+                );
+                println!();
             }
-            println!();
-
-            let ret_color = if report.metrics.total_return >= 0.0 {
-                GREEN
-            } else {
-                RED
-            };
-            println!(
-                "  Total Return:      {}{:>8.2}%{}",
-                ret_color,
-                report.metrics.total_return * 100.0,
-                RESET
-            );
-            println!(
-                "  Annualized Return: {}{:>8.2}%{}",
-                ret_color,
-                report.metrics.annualized_return * 100.0,
-                RESET
-            );
-
-            let sharpe_color = if report.metrics.sharpe_ratio >= 1.0 {
-                GREEN
-            } else if report.metrics.sharpe_ratio >= 0.0 {
-                YELLOW
-            } else {
-                RED
-            };
-            println!(
-                "  Sharpe Ratio:      {}{:>8.2}{}",
-                sharpe_color, report.metrics.sharpe_ratio, RESET
-            );
-
-            let dd_color = if report.metrics.max_drawdown <= 0.1 {
-                GREEN
-            } else if report.metrics.max_drawdown <= 0.2 {
-                YELLOW
-            } else {
-                RED
-            };
-            println!(
-                "  Max Drawdown:      {}{:>8.2}%{}",
-                dd_color,
-                report.metrics.max_drawdown * 100.0,
-                RESET
-            );
-
-            println!(
-                "  Turnover:          {:>8.2}%",
-                report.metrics.turnover * 100.0
-            );
-            println!();
 
             // --- Statistical rigor -------------------------------------------------
             // A raw Sharpe ignores non-normality, sample length, and how many
@@ -713,65 +920,67 @@ fn main() -> Result<()> {
             } else {
                 Some(rigor.deflated_sharpe)
             };
-            println!("{}{}=== Statistical Rigor ==={}", BOLD, GREEN, RESET);
-            println!();
-            let psr_color = if rigor.psr >= 0.95 {
-                GREEN
-            } else if rigor.psr >= 0.9 {
-                YELLOW
-            } else {
-                RED
-            };
-            println!(
-                "  Prob. Sharpe Ratio:{}{:>8.2}{}  (P[true Sharpe > 0])",
-                psr_color, rigor.psr, RESET
-            );
-            if trials > 1 {
-                match deflated_sharpe {
-                    Some(dsr) => {
-                        let dsr_color = if dsr >= 0.95 {
-                            GREEN
-                        } else if dsr >= 0.9 {
-                            YELLOW
-                        } else {
-                            RED
-                        };
-                        println!(
-                            "  Deflated Sharpe:   {}{:>8.2}{}  (deflated for {} trials)",
-                            dsr_color, dsr, RESET, trials
-                        );
+            if !json_mode {
+                println!("{}{}=== Statistical Rigor ==={}", BOLD, GREEN, RESET);
+                println!();
+                let psr_color = if rigor.psr >= 0.95 {
+                    GREEN
+                } else if rigor.psr >= 0.9 {
+                    YELLOW
+                } else {
+                    RED
+                };
+                println!(
+                    "  Prob. Sharpe Ratio:{}{:>8.2}{}  (P[true Sharpe > 0])",
+                    psr_color, rigor.psr, RESET
+                );
+                if trials > 1 {
+                    match deflated_sharpe {
+                        Some(dsr) => {
+                            let dsr_color = if dsr >= 0.95 {
+                                GREEN
+                            } else if dsr >= 0.9 {
+                                YELLOW
+                            } else {
+                                RED
+                            };
+                            println!(
+                                "  Deflated Sharpe:   {}{:>8.2}{}  (deflated for {} trials)",
+                                dsr_color, dsr, RESET, trials
+                            );
+                        }
+                        None => println!(
+                            "  Deflated Sharpe:   {:>8}   (pass --trial-sharpe-variance)",
+                            "n/a"
+                        ),
                     }
+                    println!(
+                        "  Haircut Sharpe:    {:>8.2}   ({:.0}% haircut, Bonferroni)",
+                        rigor.haircut.haircut_sharpe,
+                        rigor.haircut.haircut_pct * 100.0
+                    );
+                }
+                let p_color = if rigor.permutation_pvalue <= 0.05 {
+                    GREEN
+                } else {
+                    RED
+                };
+                println!(
+                    "  Permutation p-val: {}{:>8.3}{}  (1000 sign-flips)",
+                    p_color, rigor.permutation_pvalue, RESET
+                );
+                match rigor.min_track_record {
+                    Some(n) => println!(
+                        "  Min Track Record:  {:>8.0}   periods for 95% confidence",
+                        n
+                    ),
                     None => println!(
-                        "  Deflated Sharpe:   {:>8}   (pass --trial-sharpe-variance)",
+                        "  Min Track Record:  {:>8}   (Sharpe <= 0; never significant)",
                         "n/a"
                     ),
                 }
-                println!(
-                    "  Haircut Sharpe:    {:>8.2}   ({:.0}% haircut, Bonferroni)",
-                    rigor.haircut.haircut_sharpe,
-                    rigor.haircut.haircut_pct * 100.0
-                );
+                println!();
             }
-            let p_color = if rigor.permutation_pvalue <= 0.05 {
-                GREEN
-            } else {
-                RED
-            };
-            println!(
-                "  Permutation p-val: {}{:>8.3}{}  (1000 sign-flips)",
-                p_color, rigor.permutation_pvalue, RESET
-            );
-            match rigor.min_track_record {
-                Some(n) => println!(
-                    "  Min Track Record:  {:>8.0}   periods for 95% confidence",
-                    n
-                ),
-                None => println!(
-                    "  Min Track Record:  {:>8}   (Sharpe <= 0; never significant)",
-                    "n/a"
-                ),
-            }
-            println!();
 
             // Export report if requested
             if let Some(output_path) = output {
@@ -808,8 +1017,24 @@ fn main() -> Result<()> {
                             "provenance": report.plan_hash,
                             "executed_at": report.executed_at
                         });
-                        std::fs::write(&output_path, serde_json::to_string_pretty(&json)?)?;
-                        print_success(&format!("Report exported to: {}", output_path.display()));
+                        if let Err(e) =
+                            std::fs::write(&output_path, serde_json::to_string_pretty(&json)?)
+                        {
+                            if json_mode {
+                                emit_json_error(
+                                    "run",
+                                    format!("Failed to write report: {e}"),
+                                    vec![],
+                                );
+                            }
+                            return Err(e.into());
+                        }
+                        if !json_mode {
+                            print_success(&format!(
+                                "Report exported to: {}",
+                                output_path.display()
+                            ));
+                        }
                     }
                     "csv" => {
                         let csv = format!(
@@ -820,8 +1045,22 @@ fn main() -> Result<()> {
                             report.metrics.max_drawdown,
                             report.metrics.turnover, periods_per_year
                         );
-                        std::fs::write(&output_path, csv)?;
-                        print_success(&format!("Report exported to: {}", output_path.display()));
+                        if let Err(e) = std::fs::write(&output_path, csv) {
+                            if json_mode {
+                                emit_json_error(
+                                    "run",
+                                    format!("Failed to write report: {e}"),
+                                    vec![],
+                                );
+                            }
+                            return Err(e.into());
+                        }
+                        if !json_mode {
+                            print_success(&format!(
+                                "Report exported to: {}",
+                                output_path.display()
+                            ));
+                        }
                     }
                     _ => unreachable!("report extension is checked before the run"),
                 }
@@ -833,13 +1072,51 @@ fn main() -> Result<()> {
                     &weights_path.to_string_lossy(),
                 ) {
                     Ok(()) => {
-                        print_success(&format!("Weights exported to: {}", weights_path.display()))
+                        if !json_mode {
+                            print_success(&format!(
+                                "Weights exported to: {}",
+                                weights_path.display()
+                            ));
+                        }
                     }
                     Err(e) => {
-                        print_error(&format!("Failed to write weights: {e}"));
+                        let msg = format!("Failed to write weights: {e}");
+                        if json_mode {
+                            emit_json_error("run", msg, vec![]);
+                        }
+                        print_error(&msg);
                         std::process::exit(1);
                     }
                 }
+            }
+
+            if let Some((dataset, provenance)) = json_meta {
+                let weights_total_rows = report
+                    .positions
+                    .as_ref()
+                    .map(|p| p.dates.len() * p.assets.len())
+                    .unwrap_or(0);
+                let out = serde_json::json!({
+                    "schema": "sigc.run/1",
+                    "ok": true,
+                    "file": input.display().to_string(),
+                    "dataset": dataset,
+                    "periods": report.returns_series.len(),
+                    "metrics": sig_runtime::json_out::metrics_out(&report.metrics),
+                    "rigor": sig_runtime::json_out::rigor_at(
+                        &report.returns_series,
+                        trials,
+                        trial_sharpe_variance.unwrap_or(0.0),
+                        periods_per_year.get(),
+                    ),
+                    "provenance": provenance,
+                    "weights": [],
+                    "provenance_hash": report.plan_hash,
+                    "weights_total_rows": weights_total_rows,
+                    "weights_truncated": weights_total_rows > 0,
+                    "note": sig_runtime::json_out::BACKTEST_NOTE,
+                });
+                emit_json(&out);
             }
         }
 

@@ -19,6 +19,7 @@ pub mod engine;
 pub mod factors;
 pub mod incremental;
 pub mod integrations;
+pub mod json_out;
 pub mod kernels;
 pub mod market_data;
 pub mod metrics;
